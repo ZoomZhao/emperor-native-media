@@ -186,6 +186,24 @@ cargo and both stocks. Both branches check the orders, three-load limits
 and all 300 units. Only the chooser path is supplied by the harness.
 Omit `--warehouse` to run the separate mill Get and cancellation suite.
 
+The cart line is a snapshot at right-click. It follows only the building's
+registered slots, checking the live figure's identity, owner and type
+against the update and cleanup paths. A visiting market buyer does not
+count. Empty starts in a waiting state even if it can dispatch later.
+Show no reachable receiver only when the current native target selector
+has data and actually finds none, not simply because the cart is waiting.
+Unknown links or unclassified actions are not evidence of an idle cart.
+
+Set `EMPEROR_TEST_CART_STATUS=1` on four separate `--storage-world` runs:
+the ordinary mill Get, mill Empty with `EMPEROR_TEST_EMPTY=wait`, and each
+of the two warehouse runs above. The harness right-clicks during transport,
+reads the modal line and cancels without changing city revision or update
+count. At the mill's first pickup the primary cart carries 100 units
+back while the secondary cart is still fetching. Both lines must appear;
+the cargo in transit is not yet counted in the receiving mill's bays.
+The ordinary window suite separately exercises stale slots, a
+visiting buyer, multiple cart roles and missing movement data.
+
 For Empty, run the same `--storage-world` test with `EMPEROR_TEST_EMPTY=direct`
 and `EMPEROR_TEST_EMPTY=wait`. The second run changes the target to Accept
 by right click after observing 48 loaded waiting updates. Both runs check

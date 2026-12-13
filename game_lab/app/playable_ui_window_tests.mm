@@ -212,6 +212,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSString* _marketSummary;
     NSString* _objectTitle;
     NSString* _objectSummary;
+    NSString* _cartScreenshot;
     NSString* _storageTitle;
     NSString* _storageSummary;
     OriginalStoragePanel* _storagePanel;
@@ -251,6 +252,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
     OriginalStorageRow* row=panel.rows.firstObject;
     requireUI(row&&row.order.enabled,"storage has no editable commodity");
+    if(_storageRequest==-4){
+        requireUI(NSContainsRect(panel.contentView.bounds,panel.carts.frame)&&
+            !NSIntersectsRect(panel.summary.frame,panel.carts.frame)&&panel.carts.stringValue.length,
+            "storage cart line missing or obscured");
+        [self captureWindowPNG:_cartScreenshot content:panel.contentView];
+        [self clickStorageButton:panel.cancel];return;
+    }
     if(_storageRequest>=10){
         row=nil;
         for(OriginalStorageRow* candidate in panel.rows)if(candidate.resource==_storageResource){row=candidate;break;}
@@ -2970,6 +2978,41 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: commerce "<<_cityCommerce.rows.entries.count<<" rows, selected resource "<<r
         <<" units "<<stock.rows[r].units<<"; separate scroll, unchanged world, detached trade fixture\n";
 }
+- (void)checkCartAt:(size_t)slot expected:(NSString*)state file:(NSString*)file {
+    const auto revision=_originalMapSurface->worldRevision();const auto updates=_cityPlayback->status().updates;
+    const auto& b=_originalMapSurface->cityPlaybackState()->figures.buildings->at(slot);
+    [self renderCityPlaybackFrame];[self centerCityCameraOnX:b.x y:b.y];
+    auto* map=(OriginalCityMapView*)_originalMapImage;
+    NSPoint p=[self viewPointForCellX:b.x y:b.y];
+    _storagePanel=nil;_storageRequest=-4;_cartScreenshot=file;
+    [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseDown point:p]];
+    [_window sendEvent:[self mouseEventForView:map type:NSEventTypeRightMouseUp point:p]];
+    NSString* text=_storagePanel.carts.stringValue;
+    requireUI([text isEqualToString:state]&&revision==_originalMapSurface->worldRevision()&&updates==_cityPlayback->status().updates,
+        "expected "+std::string(state.UTF8String)+"; got "+std::string(text.UTF8String?:"no panel"));
+    std::cout<<"PASS: cart panel slot "<<slot<<" "<<text.UTF8String<<std::endl;
+}
+- (void)exerciseCartIdentity {
+    auto c=std::make_unique<game_lab::OriginalFigureUpdateContext>();
+    auto& home=c->buildings.emplace()[23];home.type=54;home.alive=1;home.workers=4;
+    auto& buyer=c->figures[77];buyer.slot=77;buyer.type=24;buyer.alive=1;buyer.owner=90;buyer.delivery=23;
+    auto lines=[&]{return game_lab::storageCartLines(*c,23,&home,[self cityGoalNames]);};
+    requireUI([lines() isEqualToArray:@[@"运货员待命"]],"market buyer visiting warehouse must not count");
+    home.primaryFigure=77;
+    requireUI([lines() isEqualToArray:@[@"运货员状态不明"]],"stale market slot mislabelled");
+    buyer.type=21;buyer.resource=19;buyer.action=11;
+    requireUI([lines() isEqualToArray:@[@"运货员状态不明"]],"another owner's cart counted");
+    home.primaryFigure=0;home.secondaryFigures[1]=77;buyer.owner=23;buyer.delivery=90;
+    auto& supply=c->figures[88];supply.slot=88;supply.type=22;supply.alive=1;supply.owner=23;
+    supply.subtype=19;supply.amount=100;supply.action=7;home.secondaryFigures[0]=88;
+    requireUI([lines() isEqualToArray:@[@"运货员正在取货　苎麻",@"运货员正在供货　苎麻 100 件"]],"secondary slots dropped");
+    buyer.alive=2;home.secondaryFigures[0]=0;
+    requireUI([lines() isEqualToArray:@[@"运货员状态不明"]],"retiring cart counted as active");
+    buyer.alive=1;buyer.action=6;buyer.amount=50;buyer.subtype=19;buyer.delivery=0;buyer.watchCoverage=1;
+    requireUI([lines() isEqualToArray:@[@"运货员载货等候本处卸货　苎麻 50 件"]],"retained Get cargo labelled empty");
+    buyer.action=game_lab::storageEmptyWaiting;buyer.resource=0;
+    requireUI([lines() isEqualToArray:@[@"运货员载货等候接收方　苎麻 50 件"]],"missing route data must not imply a refusal");
+}
 - (void)exerciseWarehouseTransfers:(unsigned)r {
     requireUI(r==19||r==25,"unsupported warehouse test commodity");
     if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_COMMERCE"]){
@@ -3072,6 +3115,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         const auto owner=empty?from:to,other=empty?to:from;
         unsigned id=resumedCart,credit=0,returned=0;
         bool loaded=false,inTransit=false;
+        const bool inspect=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_CART_STATUS"]!=nil;
+        bool inspected=false;
         for(unsigned n=0;n<=650;++n){
             if(n){
                 _testNow+=cadence;
@@ -3092,6 +3137,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                     if(cargo){
                         requireUI(cargo==100&&cart.subtype==r&&total(source)==(empty?0u:100u),"wrong warehouse load");
                         if(cart.delivery==int(other))loaded=true;
+                        if(inspect&&!inspected&&loaded){
+                            NSString* state=empty?@"运货员正在送货":@"运货员正在载货返回";
+                            [self checkCartAt:owner expected:[NSString stringWithFormat:@"%@　%@ 100 件",state,r==19?@"苎麻":@"瓷器"]
+                                file:empty?@"warehouse-empty.png":@"warehouse-get.png"];
+                            inspected=true;
+                        }
                         if((cart.x!=source.roadX||cart.y!=source.roadY)&&
                            (cart.x!=dest.roadX||cart.y!=dest.roadY))inTransit=true;
                     }
@@ -3132,6 +3183,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 }
             }
             if(returned&&n==returned+32){
+                requireUI(!inspect||inspected,"missing warehouse status");
                 requireUI(!home.primaryFigure&&total(dest)==(empty?300u:200u),"duplicate warehouse delivery");
                 std::cout<<"PASS: warehouse "<<(empty?"Empty":"Get")<<" r="<<r<<" cart="<<id
                     <<" owner="<<owner<<" credit="<<credit<<" return="<<returned<<" final="<<n<<std::endl;
@@ -3305,6 +3357,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
         requireUI(total(src)+total(dest)+cargo==100,"Empty stock and cargo must balance on every update");
         if(wait&&waiting==48){
+            if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_CART_STATUS"])
+                [self checkCartAt:from expected:@"运货员载货等候：暂无可到达的接收方　野味肉 100 件" file:@"mill-wait.png"];
             [self renderCityPlaybackFrame];issue(6);++waiting;
         }
         if(returned&&tick==returned+32){
@@ -3325,7 +3379,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     };
     NSString* action=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_STORAGE"];
     const bool resume=cartId!=0;
-    bool loaded=false,delivered=false;
+    bool loaded=false,delivered=false,inspected=false;
+    const bool inspect=NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_CART_STATUS"]!=nil;
     unsigned tail=0;
     for(unsigned tick=resume?0:1;tick<=500&&tail<32;++tick){
         if(tick){
@@ -3359,7 +3414,22 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 requireUI(cart.owner==int(to)&&cart.type==21&&cart.resource==4&&dest.primaryFigure==int(cartId),
                     "Get lost its owner, home link or resource");
                 cargo=unsigned(cart.amount);
+                if(inspect&&!inspected&&cart.action==11){
+                    [self checkCartAt:to expected:@"运货员正在取货　野味肉" file:@"mill-get.png"];
+                    inspected=true;
+                }
                 if(!loaded&&cargo==100&&total(src)==0&&total(dest)==0){
+                    if(inspect){
+                        // At first pickup the mill has also dispatched a
+                        // second Get. Confirm both registered carts, not just
+                        // an arbitrary one whose text matches the assertion.
+                        const auto secondary=dest.secondaryFigures[1];
+                        requireUI(secondary>0&&secondary!=int(cartId),"missing second mill registration");
+                        const auto& second=current->figures.figures.at(size_t(secondary));
+                        requireUI(second.owner==int(to)&&second.alive==1&&second.type==21&&second.resource==4&&
+                            !second.amount&&(second.action==11||second.action==12),"wrong second mill cart");
+                        [self checkCartAt:to expected:@"运货员正在载货返回　野味肉 100 件\n运货员正在取货　野味肉" file:@"mill-return.png"];
+                    }
                     requireUI(cart.delivery==int(from),"wrong Get source");
                     pickup=loaded=true;
                 }
@@ -3402,6 +3472,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
     }
     requireUI(delivered&&tail==32,"Get did not settle exactly once");
+    if(inspect){
+        requireUI(inspected||resume,"missed outbound Get cart");
+        [self checkCartAt:to expected:@"运货员待命" file:@"mill-idle.png"];
+    }
 }
 // Optional self-authored fixture: an occupied city with a visible walker.
 // This entry reads the file only. It does not save or change the checkpoint.
@@ -3971,6 +4045,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self exercisePopulationOverlay];
     [self exerciseCommerce:0];
     [self exerciseGovernment:nil];
+    [self exerciseCartIdentity];
     // The historical geometry fixture audits inactive slots too; leave
     // their normal disabled policy in place for all player-facing captures.
     _originalMapSurface->enforcePlayerMissionConstruction(false);

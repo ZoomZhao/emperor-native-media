@@ -3,6 +3,7 @@
 #import <AppKit/AppKit.h>
 #include "../original_player_building.hpp"
 #include "map_surface.hpp"
+#include "original_mission_goals_view.hpp"
 #include "original_advisors_panel.hpp"
 #include "original_build_palette.hpp"
 
@@ -18,6 +19,63 @@ struct StoragePanelItem {
     bool editable;
     bool canGet=false;
 };
+// Mirror the registration checks in original_figure_update.hpp. A market
+// buyer can visit the same bay, but is not a cart owned by this building.
+inline NSArray<NSString*>* storageCartLines(const OriginalFigureUpdateContext& c,size_t owner,
+        const OriginalFigureBuildingLink* home,const MissionGoalNames& names){
+    NSString* unknown=@"运货员状态不明";
+    if(!home||!owner||home->alive!=1||(home->type!=53&&home->type!=54))return @[unknown];
+    auto describe=[&](int slot,int type)->NSString*{
+        if(slot<=0)return unknown;
+        const auto it=c.figures.find(size_t(slot));if(it==c.figures.end())return unknown;
+        const auto& f=it->second;
+        if(f.alive!=1||f.slot!=size_t(slot)||f.owner<=0||size_t(f.owner)!=owner||f.type!=type||f.amount<0)
+            return unknown;
+        auto item=[&](unsigned r){return [NSString stringWithUTF8String:names.commodity(r).c_str()];};
+        auto loaded=[&](NSString* state)->NSString*{
+            if(!f.amount||!f.subtype||f.subtype>27)return unknown;
+            return [NSString stringWithFormat:@"%@　%@ %d 件",state,item(f.subtype),f.amount];
+        };
+        if(type==22){
+            if(f.action==7||f.action==8)return loaded(@"运货员正在供货");
+            if(f.action==9&&!f.amount)return @"运货员正在空车返回";
+            if(f.action==6&&f.amount)return loaded(@"运货员正在等候供货");
+            return unknown;
+        }
+        if(f.action>=storageEmptyWaiting&&f.action<=storageEmptyArrival){
+            if(f.resource||f.amount>100||!originalStorageGetResource(home->type,f.subtype))return unknown;
+            if(f.action==storageEmptyWaiting&&!f.delivery){
+                // The initial dispatch also starts in Waiting, before the
+                // first lookup. Never infer a refusal from the action alone.
+                if(c.goods&&c.buildings&&c.passability&&c.cropBase&&c.passability->cells.size()==51984&&
+                   f.cell<c.passability->cells.size()&&!originalStorageEmptyTarget(f,c))
+                    return loaded(@"运货员载货等候：暂无可到达的接收方");
+                return loaded(@"运货员载货等候接收方");
+            }
+            if(f.delivery>0&&f.delivery!=f.owner)return loaded(@"运货员正在送货");
+            return unknown;
+        }
+        if(f.action==9&&!f.amount)return @"运货员正在空车返回";
+        if(!originalStorageGetResource(home->type,f.resource))return unknown;
+        if((f.action==11||f.action==12)&&!f.amount&&f.delivery>0&&f.delivery!=f.owner)
+            return [NSString stringWithFormat:@"运货员正在取货　%@",item(f.resource)];
+        if(f.amount&&f.subtype==f.resource){
+            if(!f.delivery&&f.x==f.homeX&&f.y==f.homeY&&f.watchCoverage==1&&(f.action==6||f.action==10))
+                return loaded(@"运货员载货等候本处卸货");
+            if(f.action==10)return loaded(@"运货员正在载货返回");
+        }
+        if(f.action==14&&f.resource==25&&!f.amount)return @"运货员准备取货";
+        if(f.action==6&&!f.amount)return @"运货员正在寻找货源";
+        return unknown;
+    };
+    NSMutableArray* lines=[NSMutableArray array];
+    if(home->primaryFigure)[lines addObject:describe(home->primaryFigure,21)];
+    if(home->secondaryFigures[1]&&home->secondaryFigures[1]!=home->primaryFigure)
+        [lines addObject:describe(home->secondaryFigures[1],21)];
+    if(home->type==54&&home->secondaryFigures[0])[lines addObject:describe(home->secondaryFigures[0],22)];
+    if(!lines.count)[lines addObject:home->workers>0?@"运货员待命":@"本处尚未出车"];
+    return lines;
+}
 }
 static inline NSTextField* storageLabel(NSView* parent,NSString* text,NSRect frame,
         NSTextAlignment alignment,CGFloat size,BOOL heading=NO){
@@ -115,16 +173,18 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @property(nonatomic,readonly) ImperialChromeButton* confirm;
 @property(nonatomic,readonly) ImperialChromeButton* cancel;
 @property(nonatomic,readonly) NSTextField* summary;
-- (instancetype)initWithTitle:(NSString*)title summary:(NSString*)summary
+@property(nonatomic,readonly) NSTextField* carts;
+- (instancetype)initWithTitle:(NSString*)title summary:(NSString*)summary carts:(NSArray<NSString*>*)carts
     items:(const std::vector<game_lab::StoragePanelItem>&)items;
 - (std::vector<game_lab::AppStorageIntakeChange>)changes;
 @end
 
 @implementation OriginalStoragePanel
 - (BOOL)canBecomeKeyWindow {return YES;}
-- (instancetype)initWithTitle:(NSString*)title summary:(NSString*)summary
+- (instancetype)initWithTitle:(NSString*)title summary:(NSString*)summary carts:(NSArray<NSString*>*)carts
     items:(const std::vector<game_lab::StoragePanelItem>&)items {
-    const CGFloat visible=32*std::clamp<size_t>(items.size(),1,9),width=496,height=visible+188;
+    const CGFloat cartHeight=22*carts.count;
+    const CGFloat visible=32*std::clamp<size_t>(items.size(),1,9),width=496,height=visible+188+cartHeight;
     const NSRect bounds=NSMakeRect(0,0,width,height);
     if(!(self=[super initWithContentRect:bounds styleMask:NSWindowStyleMaskBorderless
         backing:NSBackingStoreBuffered defer:NO]))return nil;
@@ -133,10 +193,14 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     auto* body=[[OriginalAdvisorBackdropView alloc] initWithFrame:bounds];self.contentView=body;
     storageLabel(body,title,NSMakeRect(16,height-42,width-32,28),NSTextAlignmentCenter,20,YES);
     _summary=storageLabel(body,summary,NSMakeRect(12,height-69,width-24,23),NSTextAlignmentCenter,14);
-    storageLabel(body,@"存量（件）",NSMakeRect(15,height-99,86,22),NSTextAlignmentCenter,13,YES);
-    storageLabel(body,@"物资",NSMakeRect(109,height-99,100,22),NSTextAlignmentLeft,13,YES);
-    storageLabel(body,@"定货方式",NSMakeRect(228,height-99,90,22),NSTextAlignmentCenter,13,YES);
-    storageLabel(body,@"存储限制（担）",NSMakeRect(321,height-99,137,22),NSTextAlignmentCenter,13,YES);
+    _carts=storageLabel(body,[carts componentsJoinedByString:@"\n"],NSMakeRect(12,height-69-cartHeight,width-24,cartHeight),
+        NSTextAlignmentCenter,13,YES);
+    _carts.maximumNumberOfLines=carts.count;_carts.cell.wraps=YES;
+    _carts.accessibilityIdentifier=@"storage-owned-carts";
+    storageLabel(body,@"存量（件）",NSMakeRect(15,height-cartHeight-99,86,22),NSTextAlignmentCenter,13,YES);
+    storageLabel(body,@"物资",NSMakeRect(109,height-cartHeight-99,100,22),NSTextAlignmentLeft,13,YES);
+    storageLabel(body,@"定货方式",NSMakeRect(228,height-cartHeight-99,90,22),NSTextAlignmentCenter,13,YES);
+    storageLabel(body,@"存储限制（担）",NSMakeRect(321,height-cartHeight-99,137,22),NSTextAlignmentCenter,13,YES);
     auto* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(20,86,width-40,visible)];
     scroll.hasVerticalScroller=items.size()>9;scroll.backgroundColor=OriginalAdvisorLacquerWellColor();
     const CGFloat total=32*std::max<size_t>(items.size(),1);
