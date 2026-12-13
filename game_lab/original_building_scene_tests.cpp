@@ -25,7 +25,7 @@ OriginalBuildingProfile profile(std::vector<OriginalBuildingFootprint> f){Origin
     p.status=OriginalBuildingStatus::Complete;p.liveSizedRecords=f.size();p.footprints=std::move(f);return p;
 }
 SG3Archive archive(const std::filesystem::path& file){
-    SG3Archive a;a.version=213;a.numImages=217;a.sprites.resize(a.numImages);a.bitmaps.resize(4);
+    SG3Archive a;a.version=213;a.numImages=218;a.sprites.resize(a.numImages);a.bitmaps.resize(4);
     a.bitmaps[0].filename="China_Safety.bmp";a.bitmaps[1].filename="China_StorNDist.bmp";a.bitmaps[2].filename="China_Government2.bmp";
     std::vector<uint8_t> bytes;
     const auto add=[&](unsigned id,unsigned side,uint16_t color,unsigned bitmap,unsigned topRows){
@@ -46,6 +46,12 @@ SG3Archive archive(const std::filesystem::path& file){
         for(unsigned y=0;y<100;++y){bytes.push_back(100);for(unsigned x=0;x<100;++x){bytes.push_back(id==211?0x1f:0);bytes.push_back(id==211?0:0x7c);}}
         s.length=uint32_t(bytes.size())-s.offset;s.uncompressedLength=s.length;
     }
+    auto& walker=a.sprites[217];walker.type=256;walker.width=100;walker.height=100;walker.offset=uint32_t(bytes.size());
+    for(unsigned y=0;y<100;++y){
+        bytes.push_back(255);bytes.push_back(20);bytes.push_back(80);
+        for(unsigned x=20;x<100;++x){bytes.push_back(0);bytes.push_back(0x7c);}
+    }
+    walker.length=uint32_t(bytes.size())-walker.offset;
     std::ofstream out(file,std::ios::binary);out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
     need(bool(out),"authored companion written outside repository");return a;
 }
@@ -165,6 +171,38 @@ void authored(const std::filesystem::path& temp){
     c.scale=1;ordered.surface.image[cell+228]=(2u<<14)|2u;ordered.surface.draw[cell+228]=0x40;
     auto orderView=renderOriginalBuildingScene(t,ordered,a,(temp/"own.555").string(),c);
     need(orderView.image.pixelsBGRA[200*c.width+270]==0xff0000ffu,"later surface cell occludes earlier object; objects cannot be a final pass");
+    {
+        // Native overlap regression, not an original priority claim. Both the
+        // body and roof paint the same pixels; only painter order changes.
+        auto query=ordered;
+        std::vector<uint16_t> owners(t.flags.size());
+        owners[cell+228]=41;
+        const auto companion=(temp/"own.555").string();
+        for(unsigned scale:{1u,2u})for(bool inFront:{false,true})for(bool artPresent:{true,false}){
+            c.scale=scale;
+            query.overlays[0]={"DATA/SprMain.sg3",218,38,10,uint16_t(10+inFront),
+                -8+40*int(inFront),-53-20*int(inFront),{unsigned(20+inFront),10,3,0},0,4,81};
+            const std::vector<MapImageGridTileset> tiles{
+                {2,&a,companion,201},{38,&a,artPresent?companion:(temp/"absent.555").string(),1}};
+            DecodedImage raster;raster.width=c.width;raster.height=c.height;
+            raster.pixelsBGRA.resize(size_t(c.width)*c.height);
+            OriginalBuildingSceneView paint;
+            need(renderOriginalSceneOverlays(t,query,tiles,c,paint,raster),"authored body and roof can render");
+            for(bool transparent:{false,true}){
+                // Scaled offsets relative to the same centered cell.
+                const int x=300+(transparent?-30:-20)*int(scale),y=250-50*int(scale);
+                OriginalScenePointPick hit{x,y,&owners};
+                OriginalBuildingSceneView pick;
+                const bool showBody=inFront&&artPresent&&!transparent;
+                need(renderOriginalSceneOverlays(t,query,tiles,c,pick,raster,nullptr,nullptr,false,&hit)&&
+                    hit.hit.slot==(showBody?81u:41u)&&hit.hit.figure==showBody,
+                    "overlap picks top opaque pixel; transparency or missing walker art falls through");
+                need(raster.pixelsBGRA[size_t(y)*raster.width+x]==(showBody?0xffff0000u:0xff0000ffu),
+                    "picked owner agrees with independently colored rendered pixel");
+            }
+        }
+        c.scale=1;
+    }
     ordered.surface.image[cell+228]=0;
     ordered.overlays.push_back({"DATA/China_General.sg3",211,2,10,10,-8,-53,{20,10,4,0},8,2,2});
     auto modeView=renderOriginalBuildingScene(t,ordered,a,(temp/"own.555").string(),c);
