@@ -101,8 +101,9 @@ inline const std::vector<OriginalBuildingCatalogRow>& originalBuildingCatalogRow
         // Infrastructure
         {22,  1, 0x061e, -1, 0,  0,  OriginalBuildingSiteKind::DrySquare,         OriginalBuildingUICategory::Infrastructure, "Road",                 "道路"},
         {126, 1, 0x0492, -1, 0,  0,  OriginalBuildingSiteKind::RoadCell,          OriginalBuildingUICategory::Infrastructure, "Roadblock",            "路障"},
-        {123, 1, 0x0491,  4, 0,  0,  OriginalBuildingSiteKind::WaterBridge,       OriginalBuildingUICategory::Infrastructure, "Bridge",               "桥梁"},
-        {210, 2, 0x048c, -1, 0,  0,  OriginalBuildingSiteKind::ShoreWater,        OriginalBuildingUICategory::Infrastructure, "Ferry",                "渡口"},
+        // Retain catalog order; both crossing tools belong to Government (manual p. 68).
+        {123, 1, 0x0491,  4, 0,  0,  OriginalBuildingSiteKind::WaterBridge,       OriginalBuildingUICategory::Government,     "Bridge",               "桥梁"},
+        {210, 2, 0x048c, -1, 0,  0,  OriginalBuildingSiteKind::ShoreWater,        OriginalBuildingUICategory::Government,     "Ferry",                "渡口"},
         {202, 1, 0x0435, -1, 0,  0,  OriginalBuildingSiteKind::IrrigationChannel, OriginalBuildingUICategory::Infrastructure, "Irrigation Ditch",     "灌溉渠"},
         {203, 2, 0x0439,  0, 0,  0,  OriginalBuildingSiteKind::ShoreWater,        OriginalBuildingUICategory::Infrastructure, "Irrigation Pump",      "水泵"},
         // Housing

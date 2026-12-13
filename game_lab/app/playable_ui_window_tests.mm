@@ -2037,6 +2037,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // hunter is not reshuffled into an earlier column.
     [self requirePaletteSlotForType:33 x:965 top:372 width:54 height:53
         context:"food/hunting last slot"];
+    [self requirePaletteSlotForType:123 x:857 top:372 width:54 height:53 context:"government bridge"];
+    [self requirePaletteSlotForType:210 x:911 top:372 width:54 height:53 context:"government ferry"];
     // 2045 supplies the cabinet through 1223's transparent ministry wells.
     // Draw actual controls over clear pixels, independently of their parents:
     // only the source face should be opaque, never an extra native bezel.
@@ -2052,12 +2054,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // rim in the parent, plus the slots that move with a scrolling document.
     const auto panel=_media->sprite(archive,1223-1,"DATA/China_Interface.555").image;
     requireUI(panel.valid()&&panel.width==226&&panel.height==458,"missing original cabinet");
-    NSButton* pump=[self paletteButtonForType:203];
-    NSScrollView* shelf=pump.enclosingScrollView;
-    requireUI(pump&&NSContainsRect(pump.visibleRect,pump.bounds)&&
+    // Crossings moved out of Infrastructure, so use another real third row.
+    NSButton* overflow=[self paletteButtonForType:131];
+    NSScrollView* shelf=overflow.enclosingScrollView;
+    requireUI(overflow&&NSContainsRect(overflow.visibleRect,overflow.bounds)&&
         NSEqualSizes(shelf.contentView.bounds.size,NSMakeSize(162,107))&&
         NSHeight(shelf.documentView.bounds)==161&&NSMinY(shelf.contentView.bounds)==0,
-        "seventh Infrastructure entry must scroll into the two-row shelf");
+        "last military entry must scroll into the two-row shelf");
     for(const int k:{1,2})for(NSView* layer in @[_cityPalette,shelf.documentView]){
         const bool parent=layer==_cityPalette;
         const int w=int(NSWidth(layer.bounds)),h=int(NSHeight(layer.bounds));
@@ -5595,6 +5598,121 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"PASS: rates cancel, tax + wage modal and Game menu, "<<changes
         <<" advisor adjustments, 4 limits x 3 disabled clicks; treasury "<<initial<<" unchanged\n";
 }
+- (void)exerciseGovernmentCrossings {
+    using namespace game_lab;
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    const auto& categories=originalBuildPaletteCategories();
+    const auto government=std::find_if(categories.begin(),categories.end(),[](const auto& c){
+        return c.uiCategory==OriginalBuildingUICategory::Government;
+    });
+    requireUI(government!=categories.end(),"no Government category");
+    for(int type:{125,209,110,123,210}){
+        unsigned copies=0;
+        for(const auto& c:categories)for(const auto& e:c.entries)if(e.type==type){
+            requireUI(c.uiCategory==OriginalBuildingUICategory::Government,"misrouted government tool");++copies;
+        }
+        requireUI(copies==1,"missing or duplicate government tool");
+    }
+    [self onChooseOriginalCampaign:nil];
+    for(const bool enabled:{false,true}){
+        const char* package=enabled?"Campaigns/2 Warring States.pak":"Campaigns/1 Xia Dynasty - Tutorials.pak";
+        std::vector<std::string> seen;
+        for(const auto& source:_originalMapSources){
+            if(source.kind!=OriginalMapSourceKind::PakCity||!source.mission||*source.mission!=0)continue;
+            if(std::find(seen.begin(),seen.end(),source.relativePath)!=seen.end())continue;
+            seen.push_back(source.relativePath);
+            if(source.relativePath==package)break;
+        }
+        requireUI(!seen.empty()&&seen.back()==package,"missing campaign");
+        [self startCampaignRow:NSInteger(seen.size()-1) difficulty:0];
+        if(_campaignBrowserPanel)[_campaignBrowserPanel orderOut:nil];
+        [_window makeKeyAndOrderFront:nil];[self showTab:7];[self layoutOriginalCityUI];
+        const auto view=_originalMapSurface->campaignCityView();
+        requireUI(view&&view->package==package&&view->mission==0&&_cityPlayback->prepared(),"wrong opening");
+        [self clickConstructionMenuItem:@"基础设施工具"];
+        requireUI(!findViewWithIdentifier(_cityPalette,@"original-palette-123")&&
+            !findViewWithIdentifier(_cityPalette,@"original-palette-210"),"duplicated Infrastructure shortcut");
+        auto button=[&](NSInteger type){
+            return (NSButton*)findViewWithIdentifier(_cityPalette,[NSString stringWithFormat:@"original-palette-%ld",(long)type]);
+        };
+        [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,
+            [NSString stringWithFormat:@"original-palette-cat-%zu",size_t(government-categories.begin())])];
+        requireUI(!_cityGovernment.hidden&&button(125)&&button(209)&&button(110),"government controls displaced");
+        [self captureWindowPNG:enabled?@"government-open.png":@"government-locked.png"];
+        const auto context=[&]() -> const OriginalBuildingUpdateContext& {
+            return *_originalMapSurface->cityPlaybackState()->buildingContext;
+        };
+        const auto cell=[&](int x,int y){return size_t(*context().cropBase)+x+228*y;};
+        // Same river map, two separate shoreline sites. The ferry backend
+        // presently chooses the peer, rather than asking for a second click.
+        struct Site {int type,x,y,price;};
+        for(const Site site: {Site{123,88,21,12},Site{210,66,29,40}}){
+            const int type=site.type;
+            const auto refusal=_originalMapSurface->missionConstructionRefusal(type);
+            requireUI(button(type)&&button(type).enabled==enabled&&
+                (enabled?refusal==AppMissionConstructionRefusal::None:
+                    (refusal==AppMissionConstructionRefusal::Mission&&[button(type).toolTip containsString:@"本关"])),
+                "crossing eligibility mismatch");
+            std::cout<<package<<" tool "<<type<<" allowed="<<enabled<<std::endl;
+            if(!enabled)continue;
+            [self requirePaletteSlotForType:type x:type==123?857:911 top:372 width:54 height:53 context:"crossing"];
+            [self clickButton:button(type)];
+            requireUI(_cityConstructionTool.selectedItem.tag==type,"wrong construction mode");
+            requireUI([self setCityConstructionRotation:2],"rotation not applied");
+            const int funds=*context().treasury;
+            bool inland=false;
+            for(int y=5;y+5<int(*context().activeSide)&&!inland;++y)for(int x=5;x+5<int(*context().activeSide)&&!inland;++x){
+                auto plain=[&](int a,int b){return context().terrain->at(cell(a,b))==0x80&&!context().terrainOwners->at(cell(a,b));};
+                if(!plain(x,y)||!plain(x+1,y)||!plain(x,y+1)||!plain(x+1,y+1))continue;
+                [self centerCityCameraOnX:x y:y];
+                const auto rev=_originalMapSurface->worldRevision();
+                [self clickMapAtX:x y:y];
+                requireUI(_originalMapSurface->worldRevision()==rev&&*context().treasury==funds,"invalid inland click charged or built");
+                inland=true;
+            }
+            requireUI(inland,"no inland control");
+            [self centerCityCameraOnX:site.x y:site.y];
+            [self onCityMapHover:[self viewPointForCellX:site.x y:site.y]];
+            const auto revisionBeforeClick=_originalMapSurface->worldRevision();
+            [self clickMapAtX:site.x y:site.y];
+            requireUI(_originalMapSurface->worldRevision()==revisionBeforeClick+1&&funds-*context().treasury==site.price,
+                "wrong crossing cost or transaction count: "+_cityPlaybackMessage);
+            [self cancelCityConstruction];
+            [self captureWindowPNG:type==123?@"bridge.png":@"ferry.png"];
+        }
+        if(!enabled)continue;
+        const auto verify=[&](){
+            const auto& c=context();
+            for(int y:{21,22}){
+                const auto at=cell(88,y);
+                requireUI((c.terrain->at(at)&0x44)==0x44&&c.movement->cells[at]==4,"missing bridge segment");
+            }
+            const auto& sites=_originalMapSurface->cityPlaybackState()->buildings;
+            const auto a=c.terrainOwners->at(cell(66,29));
+            requireUI(a&&sites.at(a).state.building.type==210,"missing ferry");
+            const int b=sites.at(a).state.inputs.nextPart.value_or(0);
+            requireUI(b>0&&size_t(b)!=a&&int(c.terrainOwners->at(cell(66,35)))==b&&
+                sites.at(b).state.building.type==210&&sites.at(b).state.inputs.nextPart==int(a),
+                "unpaired ferry");
+            std::cout<<"PASS: bridge at (88,21) 2 cells / 12; ferry at (66,29) / 40 peer "
+                <<sites.at(b).state.building.x<<","<<sites.at(b).state.building.y<<std::endl;
+        };
+        verify();
+        const auto revision=_originalMapSurface->worldRevision();
+        _checkpointURL=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+        [self clickFileMenuItem:@"保存城市…"];
+        requireUI(_worldReceipt.savedRevision==revision&&[NSFileManager.defaultManager fileExistsAtPath:_checkpointURL.path],
+            "crossing checkpoint not saved");
+        [self advanceUpdates:5];
+        [self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlayback&&_cityPlayback->status().updates==0&&_originalMapSurface->worldRevision()==revision,
+            "crossing checkpoint not restored");
+        verify();
+        [NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nil];_checkpointURL=nil;
+    }
+}
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
     [_window makeKeyAndOrderFront:nil];
@@ -6455,6 +6573,7 @@ int main(int argc,char** argv) {
             requireImperialArtUsesNearestSampling();
             exerciseNativeShovelAsset();
             auto harness=[[PlayableUIWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
+            if(argc==2&&std::string(argv[1])=="--government-crossings"){[harness exerciseGovernmentCrossings];return 0;}
             if(argc==3&&(std::string(argv[1])=="--population-world"||std::string(argv[1])=="--storage-world")){
                 [harness exercisePopulatedWorld:[NSString stringWithUTF8String:argv[2]]
                     storage:std::string(argv[1])=="--storage-world"];return 0;

@@ -471,6 +471,25 @@ the gift test uses the recipient's cash-gift timer, not the display.
 On this fixture both switch to pending at N38000 and clear at N39168.
 These are observed native ticks, not a hard-coded original travel time.
 
+### Government crossings
+
+The manual's Government diagram (p. 68) places Bridge and Ferry at the
+left and centre of the second row. Use the existing China_Interface
+faces 1575 and 1578; the Infrastructure shortcut no longer duplicates
+them. These are tools 123 and 210, not new placement operations. The
+two-step ferry placement and multiple candidate shores in the manual
+(pp. 71–72) remain distinct from the current automatic straight-across
+pairing hypothesis. This change does not alter how either tool builds.
+
+Run the AppKit harness with `--government-crossings`. Confirm Xia I
+locks both entries under mission permission. On the Warring States
+opening, click the Government tab and each original face. Inland clicks
+must leave revision and treasury unchanged. The bridge at (88,21)
+adds two traversable water-road cells for 12; the ferry at (66,29)
+creates two reciprocal landings with (66,35) for 40. Save via File,
+advance five updates and reload the disposable checkpoint; check the
+same crossing cells and reciprocal links again.
+
 ### Government and city finances
 
 The Options → 税/薪 alert, Game menu and 大臣 → 人口与财政 controls

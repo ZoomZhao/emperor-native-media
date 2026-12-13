@@ -216,6 +216,7 @@ constexpr size_t kOriginalSelectorColumns=3;
 inline bool originalPaletteHasSlotPins(OriginalBuildingUICategory category) {
     return category==OriginalBuildingUICategory::Housing||
            category==OriginalBuildingUICategory::Agriculture||
+           category==OriginalBuildingUICategory::Government||
            category==OriginalBuildingUICategory::SafetyWater;
 }
 
@@ -237,19 +238,15 @@ inline constexpr unsigned kOriginalCityUndoFace=1287;
 // watchtower with the sixth slot empty. Hunting is last in its 3x2 selector.
 struct OriginalPaletteSlotPin {NSInteger type;size_t slot;unsigned physicalID;};
 inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
+    // Government diagram (manual p.68): bridge and ferry at lower left and center.
     static const std::vector<OriginalPaletteSlotPin> pins={
-        {2,0,1491},{11,1,1494},{72,0,1551},{207,1,1554},{208,2,1557},{124,3,1560},{127,4,1563},{33,5,1512}};
+        {2,0,1491},{11,1,1494},{72,0,1551},{207,1,1554},{208,2,1557},{124,3,1560},{127,4,1563},
+        {33,5,1512},{123,3,1575},{210,4,1578}};
     return pins;
 }
 inline unsigned originalPaletteInterfaceID(NSInteger type) {
     for(const auto& pin:originalPaletteSlotPins())if(pin.type==type)return pin.physicalID;
-    // Verified art without a slot pin. The original manual pp. 71/95
-    // corroborates the faces without proving their exact physical shelf slots.
-    switch(type){
-        case 123:return 1575; // Bridge
-        case 210:return 1578; // Ferry
-        default:return 0;
-    }
+    return 0;
 }
 
 // Places each pinned entry at its slot and fills the remaining slots with the
