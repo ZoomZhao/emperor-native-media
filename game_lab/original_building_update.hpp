@@ -3727,7 +3727,13 @@ inline void originalBuildingMonthlyUnblockCity(OriginalBuildingUpdateContext& c,
     const int target=detail::i16(record.data()+28);
     if(target<0||target>=int(c.trade->partners.size()))return;
     auto& partner=c.trade->partners[size_t(target)];
-    if(!partner.alive||partner.kind!=2||partner.enabled||!(partner.blocked&4))return;
+    if(!partner.alive||partner.kind!=2||!(partner.blocked&4))return;
+    // HYPOTHESIS(monthly-visible-city-unblock): Xia IV also schedules
+    // subtype 20 for a visible, enabled foreign city. As on Proceed, clear
+    // only the embargo; do not enable a city or award a trade agreement.
+    if(partner.enabled&&(partner.enabled!=1||partner.faction!=target||
+       partner.access.placeVisible!=1||!c.statistics||c.statistics->currentFaction<0||
+       c.statistics->currentFaction>=22||c.statistics->currentFaction==target))return;
     // HYPOTHESIS(monthly-city-unblock): notice history has no further modeled effects.
     record[40]|=4;
     partner.blocked&=uint8_t(~4u);

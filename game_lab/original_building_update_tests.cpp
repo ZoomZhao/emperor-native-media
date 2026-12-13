@@ -1978,6 +1978,34 @@ void authored(){
              "monthly unblock completes the event, preserves other target flags and emits OK");
         originalBuildingMonthlyEventCounters(c,&messages);
         need(c.notificationEffects.size()==notices+1,"completed status does not emit a second notice");}
+    {auto context=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*context;
+        c.elapsedYears=c.scenarioStartYears=-1934;c.month=4;c.trade.emplace();c.statistics->currentFaction=0;
+        auto& target=c.trade->partners[13];target.alive=1;target.enabled=1;target.kind=2;target.faction=13;
+        target.blocked=4;target.access.placeVisible=1;target.access.sourceGrid=13;
+        target.relationship=target.relations[0].previousState=1;target.sells={6,17,0,0};target.access.sell[17]=1;
+        auto& other=c.trade->partners[3];other=target;other.faction=3;other.access.sourceGrid=3;
+        OriginalBuildingScenarioMessages messages;messages.count=2;auto& r=messages.records[0];
+        r[2]=22;r[3]=5;r[28]=13;r[36]=r[37]=255;r[96]=20;
+        auto& later=messages.records[1];later=r;later[3]=10;later[28]=3;const auto future=later;
+        const auto notices=c.notificationEffects.size();
+        const auto wait=[&]{
+            originalBuildingMonthlyEventCounters(c,&messages);
+            need(!r[40]&&target.blocked==4&&target.access.sell[17]&&c.notificationEffects.size()==notices,
+                 "scheduled embargo remains intact outside admitted foreign city events");
+        };
+        wait();c.month=6;c.monthlyRolloverHypotheses=false;wait();
+        c.monthlyRolloverHypotheses=true;target.access.placeVisible=0;wait();
+        target.access.placeVisible=1;target.faction=12;wait();target.faction=13;
+        c.statistics->currentFaction=13;wait();c.statistics->currentFaction=0;
+        r[96]=21;wait();r[96]=20;r[42]=2;wait();r[42]=0;
+        originalBuildingMonthlyEventCounters(c,&messages);
+        need(r[40]==4&&!target.blocked&&target.enabled==1&&target.relationship==1&&
+             target.relations[0].previousState==1&&!target.access.sell[17]&&messages.notificationPending&&
+             c.notificationEffects.size()==notices+1&&c.notificationEffects.back()==224,
+             "due visible foreign city event lifts embargo without granting trade");
+        originalBuildingMonthlyEventCounters(c,&messages);
+        need(c.notificationEffects.size()==notices+1&&later==future&&other.blocked==4&&other.enabled==1&&
+             other.relationship==1&&other.access.sell[17],"one notice and no change to the future partner or event");}
     {auto eventContext=std::make_unique<OriginalBuildingUpdateContext>(rollover);auto& c=*eventContext;c.trade.emplace();
         c.monthlyRolloverHypotheses=true;c.statistics->currentFaction=0;c.labor->difficulty=2;
         auto& partner=c.trade->partners[5];partner.alive=1;partner.enabled=1;partner.kind=2;partner.faction=5;
