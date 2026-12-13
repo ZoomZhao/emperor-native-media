@@ -249,6 +249,10 @@ def _dump(m, s, why):
         png.write_png(path, w, h, rgb)
         m.log("FRAME %d %dx%d %dbpp (%s) -> %s" % (
             m.frame_count, w, h, s["bpp"], why, path))
+        mode = getattr(m, "diagnostic_capture_mode", None)
+        if mode is not None:
+            m.log("FRAME_OBSERVATION frame=%d guest_ms=%d screen=%d update=%d mode=%d" %
+                  (m.frame_count, now, m.screen_updates, m.update_count, mode))
     except Exception as e:
         m.log("FRAME dump failed: %s" % e)
 
