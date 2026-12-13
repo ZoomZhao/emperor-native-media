@@ -162,6 +162,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 @interface PlayableUIWindowHarness : EmperorAppDelegate
 - (void)exercisePlayableWindow;
 - (void)exercisePopulatedWorld:(NSString*)path storage:(BOOL)storage;
+- (void)exerciseGovernment:(NSString*)path;
 - (void)exerciseAgricultureWorld:(NSString*)positive zero:(NSString*)zero;
 - (void)exerciseReturnSavedCity;
 - (void)exerciseEmpireDiplomacy;
@@ -2825,6 +2826,90 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // Same occupied test world as the mill suite. Only the initial commodity is
 // authored, via the regular storage callback before the checkpoint is opened.
 // Do not edit workers, flags, roads, mission data, carts, routes or transfers.
+- (void)exerciseGovernment:(NSString*)path {
+    if(path){
+        [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
+        [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+        _checkpointURL=[NSURL fileURLWithPath:path];
+        [self clickFileMenuItem:@"读取存档…"];
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read finance fixture: "+_cityPlaybackMessage);
+    }
+    const auto revision=_originalMapSurface->worldRevision(),digest=_originalMapSurface->installedSceneDigest();
+    const auto updates=_cityPlayback->status().updates;
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-7")];
+    [_window.contentView layoutSubtreeIfNeeded];
+    NSButton* heading=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
+    requireUI(!_cityGovernment.hidden&&_cityGovernment.tiles.count==49&&_cityCommerce.hidden&&
+        !NSIntersectsRect(heading.frame,_cityGovernment.frame)&&NSContainsRect(_cityPalette.bounds,_cityGovernment.frame)&&
+        NSMinY(_cityGovernment.frame)>=NSMaxY([_cityPalette selectorGridFrame]),"government panel layout");
+    [self clickButton:heading];
+    requireUI(_cityGovernment.report.visible&&!_cityAdvisorsPanel.visible,"government heading did not open city finances");
+    const auto check=[&](NSUInteger row,NSString* last,NSString* now){
+        auto cells=_cityGovernment.cells[row];
+        requireUI([cells[1].stringValue isEqualToString:last]&&[cells[2].stringValue isEqualToString:now],
+            std::string(cells[0].stringValue.UTF8String)+": "+cells[1].stringValue.UTF8String+"/"+cells[2].stringValue.UTF8String);
+    };
+    check(0,@"去年",@"今年");
+    if(path){
+        // Unmodified checkpoint from the second original sample, N=2.
+        check(1,@"0",@"0");check(3,@"1206",@"825");check(7,@"1793",@"1326");check(8,@"-587",@"-501");
+        requireUI([_cityGovernment.lines[3] isEqualToString:@"0%"]&&[_cityGovernment.lines[5] isEqualToString:@"516"]&&
+            [_cityGovernment.lines[7] isEqualToString:@"0"],"missed taxes confused with receipts or no coverage");
+        [self captureWindowPNG:@"government.png" content:_cityPalette];
+        [self captureWindowPNG:@"finance.png" content:_cityGovernment.report.contentView];
+    }else{
+        requireUI([_cityGovernment.lines[3] isEqualToString:@"—"]&&[_cityGovernment.lines[5] isEqualToString:@"0"],
+            "empty city must distinguish undefined coverage and measured zero missed taxes");
+        auto sample=std::make_unique<game_lab::OriginalCombinedState>();
+        auto& c=sample->buildingContext.emplace(game_lab::OriginalBuildingUpdateScope::AdmittedTicks,true);
+        auto& a=c.accounting.emplace();a.taxReceived=8;a.taxOther=11;a.wagesPaid=9;a.incomeOther=37;
+        a.income=300;a.taxForecast=777;a.incomeReceived=29;a.expensesPaid=40;
+        auto f=game_lab::cityFinance(sample.get());
+        requireUI(!f.missed&&!f.last.tax&&f.now.income==56&&f.now.tax==19&&f.now.net==47&&f.last.net==-11&&a.income==300,
+            "legacy missing buckets or stale cached budget");
+        c.accounting.reset();f=game_lab::cityFinance(sample.get());
+        requireUI(!f.now.income&&!f.last.income&&!f.rate&&!f.coverage,"missing finance treated as zero");
+    }
+    [_cityGovernment.report close];[_window makeKeyAndOrderFront:nil];
+    requireUI(_originalMapSurface->worldRevision()==revision&&_originalMapSurface->installedSceneDigest()==digest&&
+        _cityPlayback->status().updates==updates,"viewing finances changed the city");
+    if(path){
+        // Independent seeded checkpoint: the original samples have no tax
+        // receipts. Give one occupied home a recent visit, not all homes.
+        std::string error;auto saved=_cityPlayback->appWorld(error);requireUI(saved.has_value(),error);
+        auto& city=saved->world.city;auto& a=*city.buildingContext->accounting;
+        a.taxReceived=11;a.taxOther=17;a.buckets->priorTax=22;a.buckets->priorExports-=22;
+        a.buckets->taxScratchA=5;a.buckets->taxScratchB=4;a.taxForecast=999;
+        int visited=0;
+        for(auto& entry:*city.figures.buildings){
+            auto& b=entry.second;
+            if(!game_lab::originalBuildingIsHouse(b.type)||!b.taxService||!city.buildings.count(entry.first))continue;
+            const auto& h=city.buildings.at(entry.first).state.inputs;
+            if(h.alive==1&&h.residents>=12){visited=h.residents;b.taxService->at(0)=50;break;}
+        }
+        requireUI(visited&&game_lab::originalCombinedSyncBuildings(city).empty(),"no occupied house for tax visit");
+        NSString* temp=[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]];
+        auto result=game_lab::writeOriginalAppWorldNew(temp.UTF8String,_resourceRoot.configuredDirectory(),*saved);
+        requireUI(result.state==game_lab::OriginalWorldPublication::PublishedDurable,result.error);
+        _checkpointURL=[NSURL fileURLWithPath:temp];[self clickFileMenuItem:@"读取存档…"];
+        requireUI([NSFileManager.defaultManager removeItemAtPath:temp error:nullptr],"finance fixture cleanup");
+        requireUI(_cityPlaybackMessage.find("已读取存档")==0,"load seeded finance fixture: "+_cityPlaybackMessage);
+        [self clickButton:heading];check(1,@"22",@"28");check(2,@"1184",@"825");check(3,@"1206",@"853");check(8,@"-587",@"-473");
+        requireUI([_cityGovernment.lines[3] isEqualToString:[NSString stringWithFormat:@"%d%%",visited*100/572]]&&
+            [_cityGovernment.lines[5] isEqualToString:@"9"]&&[_cityGovernment.lines[7] isEqualToString:@"28"],
+            "resident-weighted coverage, received and missed tax must be distinct");
+        [self captureWindowPNG:@"government-seeded.png" content:_cityPalette];
+        [self captureWindowPNG:@"finance-seeded.png" content:_cityGovernment.report.contentView];
+        [_cityGovernment.report close];[_window makeKeyAndOrderFront:nil];
+        std::cout<<"PASS: actual 825/1326 vs last 1206/1793, uncollected 516, received 0; seeded visit "
+                 <<visited<<"/572 uncollected 9 received 28, forecast excluded\n";
+    }
+    [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1")];
+    requireUI(_cityGovernment.hidden&&!_cityGovernment.report.visible,"finance panel remained open");
+    if(path)[_window orderOut:nil];
+    std::cout<<"PASS: Government ministry and city finances, read-only navigation\n";
+}
 - (void)exerciseCommerce:(unsigned)r {
     const auto revision=_originalMapSurface->worldRevision();
     const auto updates=_cityPlayback->status().updates;
@@ -3885,6 +3970,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self captureWindowPNG:@"xia_housing_palette.png"];
     [self exercisePopulationOverlay];
     [self exerciseCommerce:0];
+    [self exerciseGovernment:nil];
     // The historical geometry fixture audits inactive slots too; leave
     // their normal disabled policy in place for all player-facing captures.
     _originalMapSurface->enforcePlayerMissionConstruction(false);
@@ -4625,6 +4711,9 @@ int main(int argc,char** argv) {
             if(argc==4&&std::string(argv[1])=="--agriculture-world"){
                 [harness exerciseAgricultureWorld:[NSString stringWithUTF8String:argv[2]]
                     zero:[NSString stringWithUTF8String:argv[3]]];return 0;
+            }
+            if(argc==3&&std::string(argv[1])=="--government-world"){
+                [harness exerciseGovernment:[NSString stringWithUTF8String:argv[2]]];return 0;
             }
             [harness exercisePlayableWindow];
             std::cout<<"PASS: campaign browser, live player goals, Esc / return / reload, palette road/tent/demolish/Dynasty/special-site placements, rotated 7x4 market and 8x4 administrative city, irrigation pump/ditch, residential gate, overlay, advisors, empire 5-action diplomacy, Options-menu music toggle, HUD zodiac/element, emworld round trip, return-to-saved-city guards, exact DATA1024 798x40/798x720/798x8/226xH geometry at 1024x768, 1280x800 and 1440x900, 4-direction edge scroll, minimap click/drag and right-click live-messages toggle, 12 SG3 ministry tabs (48 variants) plus Infrastructure in Options, 5 original utility faces, English+Shuangpin IME hotkeys, Chinese-filename checkpoint focus, default x0.75 and 0.5/0.75/1/1.5 zoom hover parity, real SG3 construction ghosts with red blocked cells, 6-cell L-road drag with exact debit and right-click/Esc zero-cost cancel, hover-preview cancel/placement parity and startup-intro skip-to-main-menu\n";

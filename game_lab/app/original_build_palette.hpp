@@ -609,6 +609,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,strong) NSView* populationPanel;
 @property(nonatomic,strong) NSView* agriculturePanel;
 @property(nonatomic,strong) NSView* commercePanel;
+@property(nonatomic,strong) NSView* governmentPanel;
 - (void)layoutConstructionReadout;
 // Plain department title in palette coordinates, aligned under the roof.
 - (NSRect)headingFrame;
@@ -758,6 +759,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _populationPanel.hidden=_selectedCategory!=1||_activeType!=0;
     _agriculturePanel.hidden=_selectedCategory!=2||_activeType!=0;
     _commercePanel.hidden=_selectedCategory!=4||_activeType!=0;
+    _governmentPanel.hidden=_selectedCategory!=7||_activeType!=0;
     self.needsLayout=YES;
     [self updateTabStates];
     [self refreshHeading];
@@ -802,6 +804,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _populationPanel.hidden=_selectedCategory!=1||activeType!=0;
     _agriculturePanel.hidden=_selectedCategory!=2||activeType!=0;
     _commercePanel.hidden=_selectedCategory!=4||activeType!=0;
+    _governmentPanel.hidden=_selectedCategory!=7||activeType!=0;
     for(size_t i=0;i<_buttons.size();++i){
         NSButton* button=_buttons[i];
         button.state=(activeType&&button.tag==activeType)?NSControlStateValueOn:NSControlStateValueOff;
@@ -937,6 +940,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _populationPanel.frame=NSMakeRect(57,height-301,160,264);
     _agriculturePanel.frame=NSMakeRect(57,height-301,160,224);
     _commercePanel.frame=NSMakeRect(57,height-301,160,224);
+    _governmentPanel.frame=NSMakeRect(57,height-301,160,224);
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);
     const CGFloat offsetFromTop=std::max<CGFloat>(0.0,
         NSHeight(_rows.frame)-NSMaxY(_scroll.contentView.bounds));

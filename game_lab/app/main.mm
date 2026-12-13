@@ -50,6 +50,7 @@
 #include "city_mission_construction.hpp"
 #include <bitset>
 #include "original_advisors_panel.hpp"
+#include "original_government_ministry.hpp"
 #include "original_mission_goals_view.hpp"
 #include "original_empire_panel.hpp"
 #include "original_mission_browser_panel.hpp"
@@ -1350,6 +1351,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     OriginalPopulationView* _cityPopulation;
     OriginalAgricultureView* _cityAgriculture;
     OriginalCommerceView* _cityCommerce;
+    OriginalGovernmentView* _cityGovernment;
     std::bitset<273> _cityMissionDisabledTools;
     // Authentic China_Interface.sg3 chrome (top bar, carved panels, buttons).
     NSImage* _cityTopBarArt;
@@ -3616,6 +3618,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityCommerce.hidden=YES;
     _cityPalette.commercePanel=_cityCommerce;
     [_cityPalette addSubview:_cityCommerce];
+    _cityGovernment=[[OriginalGovernmentView alloc] initWithFrame:NSMakeRect(0,0,160,224)];
+    _cityGovernment.hidden=YES;
+    _cityPalette.governmentPanel=_cityGovernment;
+    [_cityPalette addSubview:_cityGovernment];
     for(NSButton* button in @[_cityPopulation.supplies,_cityPopulation.walkers]){
         button.target=self;button.action=@selector(onPopulationOverlay:);
     }
@@ -3633,7 +3639,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
             if(!tile)break;
             [tiles addObject:tile];
         }
-        if(tiles.count==49)_cityCommerce.tiles=_cityAgriculture.tiles=_cityPopulation.tiles=tiles;
+        if(tiles.count==49)_cityGovernment.tiles=_cityCommerce.tiles=_cityAgriculture.tiles=_cityPopulation.tiles=tiles;
         _cityPopulation.walkers.faceArt=_cityPopulation.supplies.faceArt=face(1379,154,18);
     }
     _cityPalette.constructionReadout=_cityHoverLabel;
@@ -3674,7 +3680,12 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         }
     };
     _cityPalette.onHeading=^{
-        EmperorAppDelegate* owner=weakSelf;if(!owner)return;[owner onCityAdvisors:nil];
+        EmperorAppDelegate* owner=weakSelf;if(!owner)return;
+        if(owner->_cityPalette.selectedCategoryIndex==7){
+            [owner->_cityGovernment showReport:owner->_originalMapSurface?owner->_originalMapSurface->cityPlaybackState():nullptr];
+            return;
+        }
+        [owner onCityAdvisors:nil];
     };
     _cityPalette.categoryIconProvider=^NSImage*(NSInteger categoryIndex,NSInteger state){
         EmperorAppDelegate* owner=weakSelf;if(!owner)return nil;
@@ -6457,7 +6468,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
 - (void)cityAuxiliaryWindowDidClose:(NSNotification*)notification {
     id object=notification.object;
     if(object==_cityGoalsPanel||object==_cityNoticesPanel||object==_cityDevPanel||
-       object==_cityAdvisorsPanel||object==_cityEmpirePanel||object==_window)
+       object==_cityAdvisorsPanel||object==_cityGovernment.report||object==_cityEmpirePanel||object==_window)
         [self restoreCityMapFocusIfActive];
 }
 - (void)centerCityCameraOnX:(double)x y:(double)y {
@@ -6676,9 +6687,9 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         if(context.cityHouseFree)finance+=" · 空置 "+std::to_string(*context.cityHouseFree);
         snapshot.financeSummary=finance;
         if(context.accounting){
-            const auto& a=*context.accounting;
+            auto a=*context.accounting;game_lab::originalCityRefreshActualBudget(a);
             snapshot.financeSummary+="\n收入 "+std::to_string(a.income)+" · 支出 "+std::to_string(a.expenses)+
-                " · 利润 "+std::to_string(a.profit)+"\n税收入 "+std::to_string(a.taxTotal)+" · 工资 "+std::to_string(a.wageTotal);
+                " · 利润 "+std::to_string(a.profit)+"\n税收入 "+std::to_string(game_lab::originalBuildingAdd32(a.taxReceived,a.taxOther))+" · 工资 "+std::to_string(a.wagesPaid);
         }
         if(context.serviceCombinedRating)snapshot.financeSummary+="\n城市服务评分 "+std::to_string(*context.serviceCombinedRating)+"/100";
     }
@@ -7119,6 +7130,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
         date=[NSString stringWithFormat:@"来源 %@",[NSString stringWithUTF8String:_originalSourceRelative.c_str()]];
     }
     [_cityAgriculture updateFrom:city];
+    if(!_cityGovernment.hidden||_cityGovernment.report.visible)[_cityGovernment updateFrom:city];
     if(!_cityCommerce.hidden)[_cityCommerce updateFrom:city names:[self cityGoalNames]];
     [_cityPopulation updateFrom:city&&city->buildingContext?&*city->buildingContext:nullptr mode:_cityOverlayMode];
     _cityHUDTreasury.stringValue=treasury;_cityHUDPopulation.stringValue=population;_cityHUDDate.stringValue=date;
@@ -7750,7 +7762,7 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
 }
 
 - (void)showTab:(NSInteger)idx {
-    if(idx!=7)[_cityPlayerGoals removeFromSuperview];
+    if(idx!=7){[_cityPlayerGoals removeFromSuperview];[_cityGovernment.report orderOut:nil];}
     if(idx!=2){[self stopSpriteSequence];[self renderSpriteSequence];}
     [_navBar setSelectedSegment:idx];
     // Data-browser controls stay in the explicit Development surface. The home

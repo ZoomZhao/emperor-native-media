@@ -199,3 +199,29 @@ bays occupied it also checks that space in a bay reserved for another
 commodity cannot receive a ninth bay's cargo. For future cart tests, assert
 stock and cargo independently of the delivery function's return: physical
 exhaustion can return zero after writing part of a delivery.
+
+### Government and city finances
+
+Manual pp. 68–69: select Government for this year's collected vs uncollected
+tax and the share of residents in recently visited homes. Click the title
+for a last-year / year-to-date comparison. The report lists selected
+verified categories, not an exhaustive breakdown. The uncollected amount
+comes from the two missed-tax buckets in originalBuildingMonthlyTaxes,
+not the tax forecast minus receipts. Coverage weights the current residents
+of live houses with an active tax visit; no residents means no percentage.
+A partial administrative staff can leave missed tax even at a visited home.
+
+The live current totals use originalCityRefreshActualBudget on a copy
+because a cold save may have a stale summary. originalBuildingAnnualFinance
+puts last year's income and expenses in incomeReceived and expensesPaid.
+Unavailable detail in older checkpoints is shown as a dash, not zero.
+
+For the focused AppKit test, run the window harness with
+`--government-world PATH` on the read-only N=2 checkpoint derived from
+the second original sample (572 residents). It checks the actual balances
+and 516 uncollected with zero receipts. A disposable second checkpoint
+seeds one visited home and distinct received, missed and forecast values
+to exercise the display, not to demonstrate naturally collected taxes.
+The standard window run covers the empty city and detached missing-ledger
+and stale-summary cases. This does not verify the original display's exact
+rounding, tax overlays or a tax-rate control in the sidebar.
