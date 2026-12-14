@@ -1699,9 +1699,98 @@ void checkXiaMilletImport(game_lab::AppMapSurface& surface,game_lab::AppCityPlay
     receipt();
 }
 
+// The market's stage is west of the estates. The two schools at the far
+// end of the street send their performers past the occupied lots en route.
+void buildXiaEstateDistrict(game_lab::AppCityPlayback& player){
+    const auto build=[&](unsigned type,unsigned x,unsigned y){
+        if(!player.placeBuildingByType(type,x,y))
+            throw std::runtime_error("Xia V placement "+std::to_string(type)+" at "+std::to_string(x)+","+std::to_string(y));
+    };
+    const auto houses=[&](unsigned x,unsigned y,unsigned count){
+        for(unsigned i=0;i<count;++i)need(player.placeHouse(x+2*i,y),"Xia V workers' housing");
+    };
+    need(player.setBuildingWorking(61,69,false)==false&&player.setBuildingWorking(65,69,false)==false,
+         "release silkworm workers after the annual target");
+    build(65,51,72);build(67,49,77);build(69,51,77);
+    build(35,72,66);build(43,63,66);build(54,65,60);build(192,62,60);
+    for(unsigned y=62;y<=65;++y)for(unsigned x=60;x<=64;++x)
+        need(player.placeHempField(x,y),"Xia V hemp fields");
+    for(unsigned x=57;x>=40;--x)need(player.placeRoad(x,62),"north residential street");
+    for(unsigned y=63;y<=68;++y)need(player.placeRoad(40,y),"connect housing to the old loop");
+    build(124,41,60);build(72,48,60);build(124,55,63);
+    houses(43,60,2);houses(50,60,3);houses(41,63,7);
+
+    build(11,54,81);build(11,59,81);
+    need(player.clearTrees(62,77)&&player.clearTrees(62,78),"clear two trees beside the south road");
+    build(11,59,76);build(124,59,85);
+    build(126,58,69);build(126,41,74);
+    build(11,54,92);build(11,59,87);
+    build(211,59,93);build(214,59,91);build(207,59,95);build(212,55,96);build(126,58,99);
+    // The player tool declines occupied ground and composite gardens.
+    unsigned gardens=0;
+    for(unsigned y=71;y<=97;++y)for(unsigned x=48;x<=65;++x)
+        if(player.placeGarden(x,y))++gardens;
+    need(gardens==180,"Xia V south street gardens");
+
+    for(unsigned y=61;y>=57;--y)need(player.placeRoad(40,y),"extend north");
+    for(unsigned x=41;x<=56;++x)need(player.placeRoad(x,57),"second residential street");
+    for(unsigned y=58;y<62;++y)need(player.placeRoad(56,y),"close the second loop");
+    build(124,41,55);houses(43,55,4);houses(41,58,7);
+    for(unsigned x=39;x>=31;--x)need(player.placeRoad(x,62),"west residential street");
+    build(72,38,60);houses(31,60,3);houses(31,63,4);
+    need(player.setBuildingWorking(75,61,false)==false&&player.setBuildingWorking(72,56,false)==false,
+         "use food reserves while immigrants arrive");
+}
+
+int xiaEstatePopulation(const game_lab::OriginalCombinedState& city){
+    int residents=0;
+    for(const auto& [slot,b]:city.buildings){
+        (void)slot;
+        const auto& s=b.state;
+        if(s.building.type>=14&&s.building.type<=17&&s.inputs.house&&s.inputs.houseInUse&&
+            (s.inputs.alive==1||s.inputs.alive==3))residents+=s.inputs.residents;
+    }
+    return residents;
+}
+
+void winXiaEstates(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player){
+    using namespace game_lab;
+    const auto city=[&]() -> const OriginalCombinedState& {return *surface.cityPlaybackState();};
+    const auto ctx=[&]() -> const OriginalBuildingUpdateContext& {return *city().buildingContext;};
+    const auto& first=city().figures.buildings->at(93);
+    need(first.type==13&&first.residents>0&&first.foodQuality==60&&
+         !xiaEstatePopulation(city())&&!city().activeGoals->at(0).current&&
+         surface.pendingCampaignChoice()==AppCampaignChoice::None&&!city().goalCompletionObserved,
+         "Xia V starts with an occupied elite lot and unfinished housing");
+    const int funds=*ctx().treasury;
+    buildXiaEstateDistrict(player);
+    need(*ctx().treasury==funds-2863,"paid Xia V estate district and production chain");
+    for(unsigned n=0;n<131;++n)stepCampaign(player);
+    for(unsigned category:{3u,1u,5u,6u})
+        need(player.adjustLaborPriority(category,1)==4,"staff Xia V services and industry");
+    const unsigned resume=(1+player.status().updates/9792)*9792-204;
+    const unsigned limit=player.status().updates+3*9792;
+    while(surface.pendingCampaignChoice()==AppCampaignChoice::None&&player.status().updates<limit){
+        if(player.status().updates==resume)
+            need(player.setBuildingWorking(72,56,true)==true&&player.setBuildingWorking(75,61,true)==true,
+                "resume wheat farming and fishing");
+        stepCampaign(player);
+        if(player.status().updates%816==0){
+            std::cout<<"Xia V N="<<player.status().updates<<" population="<<*ctx().populationTotal
+                <<" treasury="<<*ctx().treasury<<" qualified residents="<<xiaEstatePopulation(city())
+                <<" silk="<<city().activeGoals->at(1).current<<std::endl;
+        }
+    }
+    need(surface.pendingCampaignChoice()==AppCampaignChoice::Proceed&&city().goalCompletionObserved&&
+         xiaEstatePopulation(city())>=40&&xiaEstatePopulation(city())==city().activeGoals->at(0).current,
+         "Xia V earns Proceed with forty qualifying residents");
+}
+
+void enterEarnedXiaSix(const game_lab::ResourceRoot&,game_lab::AppMapSurface&,game_lab::AppCityPlayback&);
+
 enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV,
                       TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV, DevelopV, SettledV, SilkV, WovenV, AnnualV,
-                      ImportV, ImportedV, MealsV, MealsWheatV, MealsMarketV, MealsEliteV, MealsFinalV };
+                      ImportV, ImportedV, MealsV, MealsWheatV, MealsMarketV, MealsEliteV, MealsFinalV, EstatesV, WonV, ReturnVI };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1734,6 +1823,16 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         const auto world=decodeOriginalAppWorld(*bytes,error);need(bool(world),error.c_str());
         auto player=AppCityPlayback::fromAppWorld(surface,*world,0,&session,error);need(bool(player),error.c_str());
         const auto view=surface.campaignCityView();
+        if(stage==XiaStage::ReturnVI){
+            need(view&&view->package==xiaTutorials&&view->mission==5&&world->opening&&world->opening->mission==5&&
+                 surface.pendingCampaignChoice()==AppCampaignChoice::None&&xiaEstatePopulation(world->world.city)>=40,
+                 "cold Xia VI reload keeps the qualifying homes");
+            for(unsigned i=0;i<100;++i)stepCampaign(*player);
+            need(surface.pendingCampaignChoice()==AppCampaignChoice::None&&
+                 player->status().updates==world->world.continuation.updates+100,"advance the returned city");
+            std::cout<<"Xia VI earned live return, cold reload and 100 updates N="<<player->status().updates<<std::endl;
+            return 0;
+        }
         const auto checkThird=[&](const OriginalAppWorld& after){
             const auto& goals=after.world.city.activeGoals;
             need(goals&&goals->size()==2&&goals->at(0).kind==OriginalScenarioGoal::Kind::Housing&&
@@ -1757,7 +1856,7 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         };
         // Direct entry from an earned, pre-dispatch contact checkpoint;
         // an earlier Xia IV opening first runs the shared embargo controls below.
-        const bool fifth=stage>=XiaStage::FreshV&&stage<=XiaStage::MealsFinalV;
+        const bool fifth=stage>=XiaStage::FreshV&&stage<=XiaStage::WonV;
         if((stage==XiaStage::HemuduIV&&player->status().updates==36720)||stage==XiaStage::JadeIV||stage==XiaStage::WonIV||fifth){
             need(view&&view->package==xiaTutorials&&view->mission==(fifth?4u:3u)&&
                  world->opening&&world->opening->mission==(fifth?4u:0u),"earned Xia campaign origin");
@@ -1780,6 +1879,19 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                 need(goals().size()==2&&goals()[0].kind==K::Housing&&goals()[0].selector==14&&goals()[0].target==40&&
                      goals()[1].kind==K::YearlyProduction&&goals()[1].selector==24&&goals()[1].target==500,
                      "Xia V targets high-level housing and annual silk production");
+                if(stage==XiaStage::EstatesV||stage==XiaStage::WonV){
+                    need(goals()[1].current>=500,"retain the earned annual silk goal across year boundaries");
+                    if(stage==XiaStage::EstatesV){
+                        winXiaEstates(surface,*player);
+                        saveAndReload(*player,std::string(filename)+".won.emworld","--xia-earned-v");
+                    }else{
+                        need(city().goalCompletionObserved&&goals()[0].current>=40&&
+                             goals()[0].current==xiaEstatePopulation(city()),"verify actual residents after reloading Xia V");
+                        enterEarnedXiaSix(root,surface,*player);
+                        saveAndReload(*player,std::string(filename)+".vi.emworld","--xia-return-vi");
+                    }
+                    return 0;
+                }
                 if(stage>=XiaStage::MealsV&&stage<=XiaStage::MealsFinalV){
                     constexpr size_t station=63,mill=64,quay=65,farm=66,market=87,stall=88,elite=93;
                     const auto stock=[&](size_t slot,unsigned resource){
@@ -3362,6 +3474,27 @@ void compareReturnCityEntry(const game_lab::OriginalAppWorld& source,const game_
     for(size_t n=0;n<religion->worship.size();++n)
         need(after.religion->worship[n].enabled==bool(religion->worship[n]),"target worship availability");
 }
+void enterEarnedXiaSix(const game_lab::ResourceRoot& root,game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player){
+    using namespace game_lab;
+    constexpr auto slot=returnCitySlots[2];
+    static_assert(slot.source==4&&slot.target==5);
+    Bytes package;std::string error;
+    need(detail::readFile(root.resolve(xiaTutorials),128u<<20,package),"read Xia VI campaign");
+    const auto mission=originalCampaignMissionData(package,slot.target,&error,&root);
+    need(mission&&mission->savedCitySource==slot.source,"Xia VI returns to the city built in V");
+    need(surface.pendingCampaignChoice()==AppCampaignChoice::Proceed&&!player.startNextCampaignCity(2)&&
+         player.proceedCampaignVictory()&&surface.pendingCampaignChoice()==AppCampaignChoice::EnterCity,
+         "cold victory reload requires Proceed before entering Xia VI");
+    const auto before=player.appWorld(error);need(bool(before),error.c_str());
+    need(player.startNextCampaignCity(2),surface.cityPlaybackError().c_str());
+    const auto after=player.appWorld(error);need(bool(after),error.c_str());
+    compareReturnCityEntry(*before,*after,slot,*mission);
+    need(after->opening&&after->opening->mission==5&&
+         before->world.continuation.updates==after->world.continuation.updates&&
+         before->world.city.buildingContext->populationTotal==after->world.city.buildingContext->populationTotal&&
+         surface.pendingCampaignChoice()==AppCampaignChoice::None,"Xia VI resets the mission and keeps the living city");
+}
+
 int returnCityChild(const game_lab::ResourceRoot& root,const ReturnCitySlot& slot,
     const std::filesystem::path& sourcePath,const std::filesystem::path& targetPath,bool reload){
     using namespace game_lab;
@@ -4175,6 +4308,9 @@ int main(int argc,char** argv){try{
     if(argc==3&&std::string(argv[1])=="--xia-silk-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::SilkV);
     if(argc==3&&std::string(argv[1])=="--xia-woven-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::WovenV);
     if(argc==3&&std::string(argv[1])=="--xia-annual-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::AnnualV);
+    if(argc==3&&std::string(argv[1])=="--xia-estates-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::EstatesV);
+    if(argc==3&&std::string(argv[1])=="--xia-earned-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonV);
+    if(argc==3&&std::string(argv[1])=="--xia-return-vi")return xiaPlaythrough(argv[0],argv[2],XiaStage::ReturnVI);
     if(argc==3&&std::string(argv[1])=="--xia-meals-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsV);
     if(argc==3&&std::string(argv[1])=="--xia-meals-wheat")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsWheatV);
     if(argc==3&&std::string(argv[1])=="--xia-meals-market")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsMarketV);

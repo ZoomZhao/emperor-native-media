@@ -2,12 +2,14 @@
 import os
 import sys
 CAMPAIGN_TESTS=('campaign-opening-test','campaign-all-missions-test')
-XIA_FIVE_TESTS=('xia-five-playthrough-test','xia-silk-playthrough-test','xia-import-playthrough-test','xia-meals-playthrough-test')
+XIA_MEALS_TESTS=('xia-meals-playthrough-test','xia-six-playthrough-test')
+XIA_IMPORT_TESTS=('xia-import-playthrough-test',*XIA_MEALS_TESTS)
+XIA_FIVE_TESTS=('xia-five-playthrough-test','xia-silk-playthrough-test',*XIA_IMPORT_TESTS)
 PLAYTHROUGH_TESTS={'non-qin-playthrough-test':'xia','xia-millet-playthrough-test':'xia-millet',
                    'xia-hero-playthrough-test':'xia-hero','xia-trade-playthrough-test':'xia-trade',
                    'xia-hemudu-playthrough-test':'xia-hemudu','xia-five-playthrough-test':'xia-five',
                    'xia-silk-playthrough-test':'xia-silk','xia-import-playthrough-test':'xia-import',
-                   'xia-meals-playthrough-test':'xia-meals',
+                   'xia-meals-playthrough-test':'xia-meals','xia-six-playthrough-test':'xia-six',
                    'xia-food-playthrough-test':'xia-food','shang-natural-playthrough-test':'shang',
                    'zhou-natural-playthrough-test':'zhou','han-natural-playthrough-test':'han'}
 if len(sys.argv)>1 and sys.argv[1] in ('metrics','constraints','playback','walker-turn-test','primary-metric','refusal-census',*CAMPAIGN_TESTS,*PLAYTHROUGH_TESTS,'return-city-test','mission-construction-test','dynasty-buildings-test','special-buildings-test') and not os.environ.get('EMPEROR_GAMEDATA_ROOT'):
@@ -98,13 +100,17 @@ def main():
                        help='start the Xia V import test from a copy of the earned annual silk checkpoint')
     entry.add_argument('--xia-import-entry',type=Path,metavar='PATH',
                        help='start the Xia V meals test from a copy of the earned first millet receipt')
+    entry.add_argument('--xia-elite-entry',type=Path,metavar='PATH',
+                       help='use a copy of the Xia V meals test’s first-move-in checkpoint with its original layout')
     a=p.parse_args();cache='emperor-app-surface-'+hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     if a.xia_five_entry and (a.task not in XIA_FIVE_TESTS or not a.xia_five_entry.is_file()):
         p.error('--xia-five-entry requires a Xia V test and an existing checkpoint')
-    if a.xia_annual_entry and (a.task not in ('xia-import-playthrough-test','xia-meals-playthrough-test') or not a.xia_annual_entry.is_file()):
+    if a.xia_annual_entry and (a.task not in XIA_IMPORT_TESTS or not a.xia_annual_entry.is_file()):
         p.error('--xia-annual-entry requires a Xia V import or meals test and an existing checkpoint')
-    if a.xia_import_entry and (a.task!='xia-meals-playthrough-test' or not a.xia_import_entry.is_file()):
-        p.error('--xia-import-entry requires xia-meals-playthrough-test and an existing checkpoint')
+    if a.xia_import_entry and (a.task not in XIA_MEALS_TESTS or not a.xia_import_entry.is_file()):
+        p.error('--xia-import-entry requires a Xia V meals or Xia VI test and an existing checkpoint')
+    if a.xia_elite_entry and (a.task!='xia-six-playthrough-test' or not a.xia_elite_entry.is_file()):
+        p.error('--xia-elite-entry requires xia-six-playthrough-test and an existing checkpoint')
     build=(a.build_dir or Path(tempfile.gettempdir())/cache).resolve()
     configured=os.environ.get('EMPEROR_GAMEDATA_ROOT')
     if configured and build.is_relative_to(Path(configured).resolve()):p.error('--build-dir must be outside the data root')
@@ -119,26 +125,35 @@ def main():
             return subprocess.run([str(binary),'--stall-test',str(Path(directory)/'stalls.emworld')],check=False).returncode
     if a.task in PLAYTHROUGH_TESTS:
         dynasty=PLAYTHROUGH_TESTS[a.task]
+        def meals(entry):
+            result=subprocess.run([str(binary),'--xia-meals-v',entry],check=False)
+            if result.returncode or a.task!='xia-six-playthrough-test':return result.returncode
+            elite=str(Path(entry).with_name('occupied.emworld'))
+            shutil.copyfile(entry+'.fish.emworld.three.emworld.market.emworld.elite.emworld',elite)
+            return subprocess.run([str(binary),'--xia-estates-v',elite],check=False).returncode
         def import_city(entry):
             result=subprocess.run([str(binary),'--xia-import-v',entry],check=False)
-            if result.returncode or a.task!='xia-meals-playthrough-test':return result.returncode
+            if result.returncode or a.task not in XIA_MEALS_TESTS:return result.returncode
             # Keep nested checkpoint names below filesystem component limits even
             # when the full I–V path supplied the earned receipt.
             receipt=str(Path(entry).with_name('meals-receipt.emworld'))
             shutil.copyfile(entry+'.grain.emworld',receipt)
-            return subprocess.run([str(binary),'--xia-meals-v',receipt],check=False).returncode
+            return meals(receipt)
         def settle(entry):
             result=subprocess.run([str(binary),'--xia-develop-v',entry],check=False)
             if result.returncode or a.task=='xia-five-playthrough-test':return result.returncode
             settled=entry+'.settled.emworld'
             result=subprocess.run([str(binary),'--xia-silk-v',settled],check=False)
-            if result.returncode or a.task not in ('xia-import-playthrough-test','xia-meals-playthrough-test'):return result.returncode
+            if result.returncode or a.task not in XIA_IMPORT_TESTS:return result.returncode
             return import_city(settled+'.silk.emworld.annual.emworld')
         with tempfile.TemporaryDirectory(prefix=f'emperor-{dynasty}-',dir=build) as directory:
             path=str(Path(directory)/f'{dynasty}.emworld')
+            if a.xia_elite_entry:
+                shutil.copyfile(a.xia_elite_entry,path)
+                return subprocess.run([str(binary),'--xia-estates-v',path],check=False).returncode
             if a.xia_import_entry:
                 shutil.copyfile(a.xia_import_entry,path)
-                return subprocess.run([str(binary),'--xia-meals-v',path],check=False).returncode
+                return meals(path)
             if a.xia_annual_entry:
                 shutil.copyfile(a.xia_annual_entry,path)
                 return import_city(path)

@@ -679,6 +679,51 @@ and pause the two weavers at (59,66) and (61,66). The occupied lot's
 desirability was 4 against an upgrade threshold of 50. Hemp, ceramics,
 silk, herbalist, music, acrobat and ancestor service were still missing.
 
+### Develop the Xia V estate district
+
+Run `python3 -B scripts/app_map_surface.py xia-six-playthrough-test`
+with the same data root. To replay only the last stretch, pass
+`--xia-elite-entry PATH` with the first move-in checkpoint from
+`xia-meals-playthrough-test` (N74969 in the recorded run). The shortcut
+copies that file and assumes the same lots, priorities and open ground.
+It cannot establish how an arbitrary input save was created.
+
+The route spends 2863 and keeps the market's three-food setting.
+
+* Pause the two silkworm sheds. Open pottery, hemp and silk stalls in the
+  existing market. The clay pit at (72,66), kiln at (63,66) and warehouse
+  at (65,60) share the mill's road network. The hemp farm at (62,60)
+  has 20 fields on its south side.
+* Add 30 common homes on connected streets to the north and west.
+  Use stored food while the workforce grows. After 131 updates raise
+  priorities for inspectors and services, industry, entertainment and
+  religion. Restart the fishery and wheat farm before the year turns.
+* Add five elite lots along the road at x=58. Plant gardens around
+  the lots and keep the performers' route to the market stage open.
+  The music and acrobat schools are at (59,93) and (55,96).
+  Their route runs past the homes before turning west at y=75.
+
+At N76704 the occupied homes at (54,81) and (59,81) had quality-60 food,
+silk and active music, acrobat and ancestor service. The first pottery
+delivery reached homes by N80376. At N81600 all five new lots held
+pottery, but the occupants had fallen to one per house while waiting
+for hemp. The farm started after the planting season, so its first
+crop needed the next year.
+
+The warehouse held 200 hemp at N84864. By N85680 the market held 180
+and two homes had received 10 each. The five new homes reached level 14
+by N86496 with nine residents between them. At N87312 each had ten.
+The goal check counted **50/40**, retained the best silk year of
+**1400/500** and offered Proceed. This is a native playthrough with
+the normal player settings. Original update timing is still unverified.
+
+**Optional patrol.** The automated route lost its first elite lot at
+(54,71) before the harvest. In a separate run, reopen the occupied
+city at N81600 and place an inspector tower at (44,73) for 16.
+With this change both original lots survived. All five new homes
+again held ten residents each at N87312. The city reached 707 residents
+and had 2141 in the treasury before proceeding.
+
 ### Return from Xia V to Xia VI
 
 The campaign package points Xia VI to Xia V. After a settled victory
@@ -687,12 +732,33 @@ The map browser uses the source MAP while the live goals and campaign
 label follow VI. For other links, choose the requested earlier city's
 checkpoint. The explicit saved-city command remains available.
 
-`--xia-five-seeded-return PATH` in the campaign window harness takes
-an occupied Xia V checkpoint, sets the victory flag in a temporary copy
-and exercises both buttons without providing a checkpoint picker result.
-It checks the carried city, reopens VI and advances 100 updates. This
-is a transition test. The earned city still needs 40 residents in
-level-14 or better housing for a natural victory.
+`xia-six-playthrough-test` saves the earned victory and reopens it in
+a new process. After Proceed and Enter City, the test compares terrain,
+buildings, figures, goods, orders and construction with the outgoing
+city, then cold-loads VI and advances 100 updates. The N87312 route
+carried 671 residents into 1876 BCE with a treasury of 6000. VI has
+two new goals, 1500 population and 2000 annual production of resource 21.
+The alternate patrol run carried 707 residents and all seven estate lots
+through the same window and cold-load checks. VI initially displays zero
+progress on its new goals. Its first monthly check updates the population
+counter, so compare the actual population on entry to verify continuity.
+
+In the 707-person city, the first month without new construction ended
+with 623 residents. Twelve common homes lost water service and each went
+from 14 residents to seven. To keep this neighborhood supplied, place
+wells at (39,69) and (38,66) on entry to VI. The two wells cost 50.
+The first two monthly counts in this run were 679 and 701. All twelve
+homes had water at the second check, and the five level-14 homes still
+held 50 residents. VI's annual production goal remained at zero.
+
+Run `sh game_lab/app/build.sh --campaign-window-test --xia-five-earned-return PATH`
+on the pre-Proceed victory. It counts qualifying residents independently,
+compares goals with the package, clicks both buttons without choosing
+a file, checks the camera and construction permissions, and saves VI
+through the window. It reopens both saves and advances VI by 100 updates.
+An unfinished V save must fail this check. The separate
+`--xia-five-seeded-return PATH` control sets a temporary victory flag
+to test the transition in isolation.
 
 ### Empire city identity and map selection
 
