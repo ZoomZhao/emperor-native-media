@@ -18,6 +18,18 @@ struct CampaignBrowserRow {
     std::string package;
     std::string missionLabel;
 };
+inline NSString* campaignCategoryBadgeForPackage(const std::string& package) {
+    std::string name = package;
+    const std::string prefix = "Campaigns/";
+    if (name.rfind(prefix, 0) == 0) name = name.substr(prefix.size());
+    if (name.size() >= 2 && name[0] >= '1' && name[0] <= '7' && name[1] == ' ') {
+        if (name.find("Dynast") != std::string::npos) return @"历史朝代";
+    }
+    if (name.size() >= 2 && ((name[0] >= '1' && name[0] <= '8') || name[0] == 'X') && name[1] == ' ') {
+        return @"征服战役";
+    }
+    return @"开放沙盒";
+}
 }
 
 // Warm bronze selection/row treatment for the campaign table.
@@ -60,15 +72,19 @@ struct CampaignBrowserRow {
 }
 @end
 
-@interface OriginalCampaignBrowserPanel : NSPanel <NSTableViewDataSource,NSTableViewDelegate> {
+@interface OriginalCampaignBrowserPanel : NSPanel <NSTableViewDataSource,NSTableViewDelegate,NSSearchFieldDelegate> {
     NSImageView* _background;
     NSView* _overlay;
     NSTextField* _title;
+    NSTextField* _countLabel;
+    NSSearchField* _searchField;
     NSScrollView* _scroll;
     NSTableView* _table;
     NSPopUpButton* _difficulty;
+    ImperialChromeButton* _cancel;
     ImperialChromeButton* _start;
     std::vector<game_lab::CampaignBrowserRow> _rows;
+    std::vector<size_t> _filteredIndices;
 }
 @property(nonatomic,copy) void (^onStart)(NSInteger row,NSInteger difficulty);
 @property(nonatomic,strong) NSImage* backgroundImage;
@@ -84,38 +100,57 @@ struct CampaignBrowserRow {
     self.title=@"开始历史战役";
     self.releasedWhenClosed=NO;self.hidesOnDeactivate=NO;
     self.minSize=NSMakeSize(760,560);
-    self.backgroundColor=[NSColor colorWithCalibratedRed:.08 green:.06 blue:.04 alpha:1];
+    self.backgroundColor=[NSColor colorWithCalibratedRed:.06 green:.04 blue:.025 alpha:1];
     NSView* content=self.contentView;
+    content.wantsLayer=YES;
+    content.layer.backgroundColor=[NSColor colorWithCalibratedRed:.06 green:.04 blue:.025 alpha:1].CGColor;
     _background=[[NSImageView alloc] initWithFrame:content.bounds];
-    _background.imageScaling=NSImageScaleAxesIndependently;
+    _background.imageScaling=NSImageScaleProportionallyUpOrDown;
+    _background.imageAlignment=NSImageAlignCenter;
     _background.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
     [content addSubview:_background];
     _overlay=[[CampaignOverlayView alloc] initWithFrame:NSMakeRect(28,34,904,652)];
     _overlay.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
     [content addSubview:_overlay];
     _title=[NSTextField labelWithString:@"选择战役"];
-    _title.frame=NSMakeRect(24,596,600,34);
+    _title.frame=NSMakeRect(24,598,260,34);
     _title.autoresizingMask=NSViewMaxYMargin;
     _title.font=[NSFont systemFontOfSize:24 weight:NSFontWeightBold];
     _title.textColor=[NSColor colorWithCalibratedRed:1 green:.88 blue:.55 alpha:1];
     [_overlay addSubview:_title];
-    NSView* rule=[[NSView alloc] initWithFrame:NSMakeRect(24,590,856,1)];
+    _countLabel=[NSTextField labelWithString:@""];
+    _countLabel.frame=NSMakeRect(290,602,220,24);
+    _countLabel.autoresizingMask=NSViewMaxYMargin;
+    _countLabel.font=[NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+    _countLabel.textColor=[NSColor colorWithCalibratedRed:.90 green:.76 blue:.46 alpha:.90];
+    [_overlay addSubview:_countLabel];
+    _searchField=[[NSSearchField alloc] initWithFrame:NSMakeRect(616,600,264,28)];
+    _searchField.autoresizingMask=NSViewMinXMargin|NSViewMaxYMargin;
+    _searchField.placeholderString=@"筛选战役名称或类型…";
+    _searchField.delegate=self;
+    _searchField.target=self;
+    _searchField.action=@selector(onSearchChanged:);
+    _searchField.accessibilityIdentifier=@"original-campaign-search";
+    [_overlay addSubview:_searchField];
+    NSView* rule=[[NSView alloc] initWithFrame:NSMakeRect(24,588,856,1)];
     rule.autoresizingMask=NSViewWidthSizable|NSViewMaxYMargin;
     rule.wantsLayer=YES;
     rule.layer.backgroundColor=[NSColor colorWithCalibratedRed:.82 green:.63 blue:.30 alpha:.75].CGColor;
     [_overlay addSubview:rule];
-    _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,96,856,488)];
+    _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,92,856,488)];
     _scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
     _scroll.hasVerticalScroller=YES;_scroll.borderType=NSNoBorder;
     _scroll.drawsBackground=NO;
     _table=[[NSTableView alloc] initWithFrame:_scroll.bounds];
     NSTableColumn* column=[[NSTableColumn alloc] initWithIdentifier:@"战役"];
-    column.title=@"战役";column.width=700;
+    column.title=@"战役";column.width=560;
+    NSTableColumn* category=[[NSTableColumn alloc] initWithIdentifier:@"类型"];
+    category.title=@"类型";category.width=140;
     NSTableColumn* mission=[[NSTableColumn alloc] initWithIdentifier:@"任务"];
     mission.title=@"首关";mission.width=120;
-    [_table addTableColumn:column];[_table addTableColumn:mission];
+    [_table addTableColumn:column];[_table addTableColumn:category];[_table addTableColumn:mission];
     _table.headerView=nil;
-    _table.rowHeight=27;_table.intercellSpacing=NSMakeSize(0,2);
+    _table.rowHeight=29;_table.intercellSpacing=NSMakeSize(0,2);
     _table.backgroundColor=[NSColor clearColor];
     _table.usesAlternatingRowBackgroundColors=NO;
     _table.gridStyleMask=NSTableViewGridNone;
@@ -138,6 +173,14 @@ struct CampaignBrowserRow {
     _difficulty.font=[NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
     _difficulty.accessibilityIdentifier=@"original-campaign-difficulty";
     [_overlay addSubview:_difficulty];
+    _cancel=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(592,26,112,38)];
+    _cancel.autoresizingMask=NSViewMinXMargin|NSViewMaxYMargin;
+    _cancel.title=@"取消";
+    _cancel.chromeFontSize=14.0;
+    _cancel.target=self;_cancel.action=@selector(cancelCampaign:);
+    _cancel.keyEquivalent=@"\e";
+    _cancel.accessibilityIdentifier=@"original-campaign-cancel";
+    [_overlay addSubview:_cancel];
     _start=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(716,26,164,38)];
     _start.autoresizingMask=NSViewMinXMargin|NSViewMaxYMargin;
     _start.title=@"开始战役";
@@ -153,21 +196,66 @@ struct CampaignBrowserRow {
     _backgroundImage=image;
     _background.image=image;
 }
-- (NSInteger)numberOfRowsInTableView:(NSTableView*)tableView {(void)tableView;return NSInteger(_rows.size());}
+- (void)rebuildFilter {
+    NSString* query=[[_searchField.stringValue ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] lowercaseString];
+    const NSInteger prevSelected=_table.selectedRow;
+    const size_t prevRow=(prevSelected>=0&&size_t(prevSelected)<_filteredIndices.size())?_filteredIndices[size_t(prevSelected)]:SIZE_MAX;
+    _filteredIndices.clear();
+    NSInteger restoredIndex=-1;
+    for(size_t i=0;i<_rows.size();++i){
+        const auto& campaign=_rows[i];
+        NSString* title=[NSString stringWithUTF8String:campaign.title.c_str()] ?: @"";
+        NSString* pkg=[NSString stringWithUTF8String:campaign.package.c_str()] ?: @"";
+        NSString* badge=game_lab::campaignCategoryBadgeForPackage(campaign.package);
+        if(query.length){
+            const BOOL match=[[title lowercaseString] containsString:query] ||
+                             [[pkg lowercaseString] containsString:query] ||
+                             [[badge lowercaseString] containsString:query];
+            if(!match)continue;
+        }
+        if(i==prevRow)restoredIndex=NSInteger(_filteredIndices.size());
+        _filteredIndices.push_back(i);
+    }
+    [_table reloadData];
+    const BOOL has=!_filteredIndices.empty();
+    _start.enabled=has;
+    if(has){
+        [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:size_t(restoredIndex>=0?restoredIndex:0)] byExtendingSelection:NO];
+    }
+    if(query.length){
+        _countLabel.stringValue=[NSString stringWithFormat:@"共 %zu / %zu 个战役",_filteredIndices.size(),_rows.size()];
+    }else{
+        _countLabel.stringValue=[NSString stringWithFormat:@"共 %zu 个战役",_rows.size()];
+    }
+}
+- (void)onSearchChanged:(id)sender {(void)sender;[self rebuildFilter];}
+- (void)controlTextDidChange:(NSNotification*)notification {
+    if(notification.object==_searchField)[self rebuildFilter];
+}
+- (NSInteger)numberOfRowsInTableView:(NSTableView*)tableView {(void)tableView;return NSInteger(_filteredIndices.size());}
 - (NSView*)tableView:(NSTableView*)tableView viewForTableColumn:(NSTableColumn*)column row:(NSInteger)row {
-    if(row<0||size_t(row)>=_rows.size())return nil;
+    if(row<0||size_t(row)>=_filteredIndices.size())return nil;
     NSString* identifier=column.identifier;
     NSTextField* cell=[tableView makeViewWithIdentifier:identifier owner:self];
     if(!cell){
         cell=[NSTextField labelWithString:@""];cell.identifier=identifier;
-        cell.font=[NSFont systemFontOfSize:14 weight:NSFontWeightMedium];
-        cell.textColor=[NSColor colorWithCalibratedRed:.98 green:.90 blue:.68 alpha:1];
+        cell.font=[NSFont systemFontOfSize:[identifier isEqualToString:@"类型"]?12:14
+            weight:[identifier isEqualToString:@"类型"]?NSFontWeightSemibold:NSFontWeightMedium];
+        cell.textColor=[identifier isEqualToString:@"类型"]
+            ?[NSColor colorWithCalibratedRed:.94 green:.74 blue:.38 alpha:.95]
+            :[NSColor colorWithCalibratedRed:.98 green:.90 blue:.68 alpha:1];
+        cell.alignment=[identifier isEqualToString:@"类型"]||[identifier isEqualToString:@"任务"]
+            ?NSTextAlignmentCenter:NSTextAlignmentLeft;
         cell.lineBreakMode=NSLineBreakByTruncatingTail;
     }
-    const auto& campaign=_rows[size_t(row)];
-    cell.stringValue=[identifier isEqualToString:@"任务"]
-        ?[NSString stringWithUTF8String:campaign.missionLabel.c_str()]
-        :[NSString stringWithUTF8String:campaign.title.c_str()];
+    const auto& campaign=_rows[_filteredIndices[size_t(row)]];
+    if([identifier isEqualToString:@"任务"]){
+        cell.stringValue=[NSString stringWithUTF8String:campaign.missionLabel.c_str()] ?: @"";
+    }else if([identifier isEqualToString:@"类型"]){
+        cell.stringValue=game_lab::campaignCategoryBadgeForPackage(campaign.package);
+    }else{
+        cell.stringValue=[NSString stringWithUTF8String:campaign.title.c_str()] ?: @"";
+    }
     return cell;
 }
 - (NSTableRowView*)tableView:(NSTableView*)tableView rowViewForRow:(NSInteger)row {
@@ -177,15 +265,19 @@ struct CampaignBrowserRow {
     return view;
 }
 - (void)applyCampaigns:(const std::vector<game_lab::CampaignBrowserRow>&)rows {
-    _rows=rows;[_table reloadData];
-    const BOOL has=!_rows.empty();_start.enabled=has;
-    if(has&&_table.selectedRow<0)[_table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+    _rows=rows;
+    [self rebuildFilter];
+}
+- (void)cancelCampaign:(id)sender {
+    (void)sender;
+    [self orderOut:nil];
 }
 - (void)startCampaign:(id)sender {
     (void)sender;
     const NSInteger row=_table.selectedRow;
-    if(row<0||size_t(row)>=_rows.size())return;
-    if(self.onStart)self.onStart(row,_difficulty.indexOfSelectedItem);
+    if(row<0||size_t(row)>=_filteredIndices.size())return;
+    const NSInteger originalRow=NSInteger(_filteredIndices[size_t(row)]);
+    if(self.onStart)self.onStart(originalRow,_difficulty.indexOfSelectedItem);
     [self orderOut:nil];
 }
 - (void)showCentered {[self center];[self makeKeyAndOrderFront:nil];}

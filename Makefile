@@ -301,3 +301,27 @@ building-preview-test:
 	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/building_preview.py
 building-preview-test-undefined:
 	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/building_preview.py --mode undefined
+
+.PHONY: campaign-all-missions-test return-city-test dynasty-buildings-test special-buildings-test playable-ui-window-test world-checkpoint-test icon-test release-package-test xia-six-playthrough-test zhou-natural-playthrough-test han-natural-playthrough-test
+campaign-all-missions-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py campaign-all-missions-test --updates $(or $(UPDATES),100)
+return-city-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py return-city-test
+dynasty-buildings-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py dynasty-buildings-test
+special-buildings-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py special-buildings-test
+playable-ui-window-test:
+	EMPEROR_BUILD_DIR="$(or $(EMPEROR_BUILD_DIR),$$(mktemp -d /tmp/emperor-playable-ui-XXXXXXXX))" /bin/sh game_lab/app/build.sh --playable-ui-window-test
+world-checkpoint-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/test_original_world_checkpoint.py --mode $(or $(MODE),release) --build-dir "$(or $(WORLD_BUILD_DIR),$$(mktemp -u /tmp/emperor-world-checkpoint-XXXXXXXX))"
+icon-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -I -B scripts/create_app_icon_tests.py -v
+release-package-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -I -B scripts/package_native_release_tests.py -v
+xia-six-playthrough-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py xia-six-playthrough-test
+zhou-natural-playthrough-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py zhou-natural-playthrough-test
+han-natural-playthrough-test:
+	PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 scripts/app_map_surface.py han-natural-playthrough-test

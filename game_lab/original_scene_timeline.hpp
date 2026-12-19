@@ -1035,7 +1035,7 @@ inline bool originalCombinedTreeRedraw(OriginalCombinedState& city,const Origina
 // their virtual predicates; their existing reservation state is retained.
 inline void originalCombinedRebuildKilnReservations(OriginalBuildingUpdateContext& c){
     if(!c.buildingLinks||!c.figures)return;
-    for(auto& entry:*c.buildingLinks)if((entry.second.type==43||entry.second.type==44||entry.second.type==47||entry.second.type==125||entry.second.type==219||originalDynastyWorkshopInput(entry.second.type))&&(entry.second.alive==1||entry.second.alive==3)){
+    for(auto& entry:*c.buildingLinks)if((entry.second.type==43||entry.second.type==44||entry.second.type==47||entry.second.type==125||entry.second.type==219||entry.second.type==226||originalDynastyWorkshopInput(entry.second.type))&&(entry.second.alive==1||entry.second.alive==3)){
         auto& kiln=entry.second;kiln.incomingFigures=0;kiln.incomingAmount=0;
         for(const auto& figure:*c.figures)if(figure.alive&&figure.amount&&figure.delivery==int(entry.first))
             kiln.incomingFigures=originalFigureWord(int(kiln.incomingFigures)+1);
@@ -1079,7 +1079,7 @@ inline OriginalBuildingUpdateBlocker originalCombinedWarehouseHook(OriginalBuild
     const int16_t exporter=detail::i16(s.inputs.hookIndustry->data()+0x6a-4);
     if(!exporter&&percent){bool mismatch=false;c.storageSupplierMismatch[s.building.slot]=0;
         for(const auto& e:*c.buildingInputs){const auto& target=e.second;const auto& link=c.buildingLinks->at(e.first);
-            if((target.alive!=1&&target.alive!=3)||!target.workers||!target.enabled||(link.type!=43&&link.type!=44&&link.type!=47&&link.type!=125&&link.type!=219&&!originalDynastyWorkshopInput(link.type)))continue;
+            if((target.alive!=1&&target.alive!=3)||!target.workers||!target.enabled||(link.type!=43&&link.type!=44&&link.type!=47&&link.type!=125&&link.type!=219&&link.type!=226&&!originalDynastyWorkshopInput(link.type)))continue;
             for(const auto& bay:*b.storage){const unsigned raw=bay.resource;
                 if(raw>=29||!originalFigureIndustryTakes(link,raw)||!bay.amount||c.goods->unavailable[raw])continue;
                 const int stock=link.type==42&&raw==18?link.hunterReturnGoods:target.stock;
@@ -3987,7 +3987,7 @@ inline bool originalFigureSortDrawCell(OriginalFigureUpdateContext& context,uint
     if(context.cellHeads.size()!=51984||cell>=51984)return false;
     std::vector<std::pair<int,size_t>> order;std::set<size_t> visited;
     for(size_t slot=context.cellHeads[cell];slot;){const auto found=context.figures.find(slot);
-        if(found==context.figures.end()||!visited.insert(slot).second||visited.size()>50||
+        if(found==context.figures.end()||!visited.insert(slot).second||visited.size()>256||
             originalFigureDrawCell(found->second)!=cell)return false;
         const auto score=originalFigureDepthScore(found->second);if(!score)return false;
         order.emplace_back(*score,slot);slot=found->second.next;}
@@ -4454,6 +4454,8 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
                     const size_t cell=*timeline.context->cropBase+(p.footprint.y+component.y+y)*228+p.footprint.x+component.x+x;
                     if(cell>=next.surface.image.size())return false;next.surface.image[cell]=(component.binding.tileset<<14)|(component.binding.physicalId-201);}}}}
     for(auto& p:next.placed){const auto house=timeline.buildingHouses.find(p.footprint.slot);if(house==timeline.buildingHouses.end())continue;
+        if(timeline.combinedState){const auto b=timeline.combinedState->buildings.find(p.footprint.slot);
+            if(b!=timeline.combinedState->buildings.end()&&b->second.state.inputs.alive==0)continue;}
         if(!p.footprint.imageInputs||!timeline.context->cropBase)return false;
         p.footprint.type=house->second.first;p.footprint.imageInputs->word20=house->second.second;
         const auto components=bindOriginalBuildingComponents(p.footprint,"DATA/China_General.sg3",general);if(!components)return false;

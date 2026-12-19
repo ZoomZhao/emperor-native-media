@@ -2551,10 +2551,10 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         if(dynasty&&!descriptor)return false;
         const bool paving=type==111||type==113;
         const bool wallType=type==129||type==231;
-        const bool fortOrDefense=type==131||type==220||type==221||type==223||type==224||type==225||type==226;
+        const bool fortOrDefense=type==131||type==220||type==221||type==223||type==224||type==225;
         const bool extraReligion=type==216||type==217||type==218;
         const int16_t initialHouseModel=type==11?8:0;
-        if(!special&&!dynasty&&!house&&!wallType&&!fortOrDefense&&!extraReligion&&type!=31&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=72&&type!=119&&type!=122&&type!=124&&type!=125&&type!=126&&type!=127&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=233&&type!=235&&type!=236)return false;
+        if(!special&&!dynasty&&!house&&!wallType&&!fortOrDefense&&!extraReligion&&type!=31&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=52&&type!=53&&type!=54&&type!=58&&type!=72&&type!=119&&type!=122&&type!=124&&type!=125&&type!=126&&type!=127&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=209&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=226&&type!=233&&type!=235&&type!=236)return false;
         const unsigned side=descriptor?descriptor->side:(cropField||type==126||wallType)?1:(type==53||type==122)?5:(type==233||type==11||type==58||type==216||type==218)?4:(type==40||type==54||type==212||type==219||foodFarm)?3:2;
         auto& city=candidate->chainCombined;
         if(!city.buildingContext||!city.figures.buildings)return false;
@@ -2598,6 +2598,30 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         if((type==215||type==216||type==217||type==218||type==219)&&(!c.religion||!c.religion->worship[(type==215||type==216)?1:(type==217||type==218)?2:3].enabled))return false;
         std::optional<int16_t> academyInput;
         if(type==219||type==125){academyInput=originalPlayerAcademyInput(c);if(!academyInput)return false;}
+        // HYPOTHESIS(player-weaponsmith-production): choose available metal input
+        // (local bronze 11 / iron 15 / steel 16, else trade seller) matching
+        // city_mission_construction.hpp:106. Constructor preference order and
+        // exact progress cap still require live DATA1024 comparison.
+        std::optional<int16_t> weaponsmithInput;
+        if(type==226){
+            if(c.empireProduction){
+                for(unsigned r:{11u,15u,16u})if(c.empireProduction->at(r)){weaponsmithInput=int16_t(r);break;}
+                if(!weaponsmithInput&&c.trade&&c.statistics&&
+                   c.statistics->currentFaction>=0&&c.statistics->currentFaction<22){
+                    const auto own=size_t(c.statistics->currentFaction);
+                    for(unsigned r:{11u,15u,16u}){
+                        for(size_t n=0;n<c.trade->partners.size();++n){
+                            const auto& p=c.trade->partners[n];
+                            if(n==own||!p.alive||!p.enabled||(p.blocked&4)||p.kind==6||
+                               (p.kind==0&&p.faction==own)||p.access.placeVisible==0)continue;
+                            if(std::find(p.sells.begin(),p.sells.end(),r)!=p.sells.end()){weaponsmithInput=int16_t(r);break;}
+                        }
+                        if(weaponsmithInput)break;
+                    }
+                }
+            }else weaponsmithInput=int16_t(11);
+            if(!weaponsmithInput)return false;
+        }
         if(!c.disasters||!c.disasters->freeBuildingSlots||
            !c.disasters->buildingSerial||!c.buildings||!c.buildingInputs||
            !c.terrainRandom||!c.terrainOwners||!c.cropBase||!c.activeSide||!c.buildingModels||!c.buildingModels->count(type)||
@@ -2790,6 +2814,7 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         // original Qin save one update after placement has output 20.
         if(type==36)i.output=20;
         if(type==219||type==125)i.model=*academyInput; // 5AB8C0/508090: selected paper or wood input.
+        if(type==226){i.output=21;i.model=*weaponsmithInput;} // HYPOTHESIS(player-weaponsmith-production): output weapons 21 from selected metal.
         if(type==38)i.output=10; // 7C06FC+260 = 4F14E0
         // HYPOTHESIS(player-hemp-initial-state): new crop payload and the
         // two farm worker counts start empty; only the field produces resource 19.
@@ -2871,13 +2896,14 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         // HYPOTHESIS(player-hunter-initial-state): the newly built tent
         // starts with empty production, a zero dispatch count and no prey link.
         if(originalDynastyOre(type)||originalDynastyWorkshop(type)||type==48||
-           type==31||type==33||type==35||type==36||type==38||type==40||type==43||type==44||type==47){
+           type==31||type==33||type==35||type==36||type==38||type==40||type==43||type==44||type==47||type==226){
             production.emplace();
             production->enabled=1;
             production->industry=*i.hookIndustry;
             if(descriptor)production->primaryResource=descriptor->inputResource;
             if(type==42)production->secondaryResource=18; // 7BFEE0+268 -> 5F5130
             if(type==43||type==44||type==47)production->primaryResource=type==47?12:type==44?14:18;
+            if(type==226)production->primaryResource=*weaponsmithInput;
         }
         OriginalBuildingUpdateContext local(OriginalBuildingUpdateScope::AdmittedTicks,true);
         local.phase=city.phase;local.month=c.month;local.monthPart=c.monthPart;local.cycle=c.cycle;
@@ -2898,6 +2924,7 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         if(production&&descriptor)local.festivalProductionBoost=c.harvestFestivalDeity&&
             originalBuildingCropFestivalBoost(type,*c.harvestFestivalDeity);
         if(type==33)local.festivalProductionBoost=false; // 48E680 has no Hunter row.
+        if(type==226)local.festivalProductionBoost=c.harvestFestivalDeity&&originalBuildingCropFestivalBoost(type,*c.harvestFestivalDeity);
         if(c.unavailableResources)local.unavailable=c.unavailableResources->at(i.output);
         if(production&&!c.productionInputs)return false;
         if(house&&(!c.houses||!c.houseModelCapacity||!c.houseModelCapacity->count(initialHouseModel)))return false;
@@ -2917,7 +2944,7 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         if(foodFarm)link.storage=std::vector<OriginalStorageCompartment>(i.cropBays->begin(),i.cropBays->end());
         if(cropField){link.cropDelivery.emplace();link.cropDelivery->progress=0;
             link.cropDelivery->monthly.emplace();}
-        if(type==39||type==41||type==48||type==75||type==213||type==33||type==40||type==36||type==38||type==211||type==212||type==214||type==215||type==219)link.delegatedCount=0;
+        if(type==39||type==41||type==48||type==75||type==213||type==33||type==40||type==36||type==38||type==211||type==212||type==214||type==215||type==219||type==226)link.delegatedCount=0;
         if(type==214||type==215||type==219){
             link.shrineReligion=type==214?0:type==215?1:3; // 5AB080 maps 214/215/219 to 0/1/3.
             // HYPOTHESIS(player-shrine-elite): 5AB0D0 copies the religion
@@ -2934,7 +2961,7 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         if(type==75){link.entertainment=std::array<uint8_t,3>{};link.entertainmentRoad=1;}
         if(type==36)link.quarryCartCount=0;
         link.outputResource=i.output;
-        if(type==219||type==125)link.traderFaction=i.model; // Combined mirrors common+16 from the figure link.
+        if(type==219||type==125||type==226)link.traderFaction=i.model; // Combined mirrors common+16 from the figure link.
         if(house){
             link.accepting=1;link.watchRisk=i.watchRisk;link.houseModel=initialHouseModel;
             link.houseGoods=std::array<int16_t,12>{};link.foodQuality=0;
@@ -3387,17 +3414,82 @@ bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
         // the archive index in the same minus-200 domain as the cleared tree.
         // A neighbour's own 0x8C008 gate or 4B6F90 subTile-0x80 decline writes
         // nothing and keeps its art; that is not a placement refusal.
-        const auto refusal=originalPlayerPlaceRoad(c,x,y,[&](const OriginalTerrainState& planned,size_t cell)->OriginalPlayerRoadArt{
+        const auto selectRoadArt=[&](const OriginalTerrainState& planned,size_t cell)->OriginalPlayerRoadArt{
+            if((planned.terrain[cell]&0x800600u)==0x800600u)return {std::nullopt,true};
             auto request=groundCodeRequest(planned,cell);request.subTile&=0xe0;
             const auto tile=selectGroundTileCode(request);size_t index=0;
             if(tile.chainNoWrite)return {std::nullopt,true};
             if(!tile.known||tile.block||(tile.code>>9)!=3u||
                !resolveGroundTileCode(archive,tile.code,tile.variant,index)||index<200||index-200>0x3fff)return {};
             return {(3u<<14)|uint32_t(index-200),false};
-        });
-        if(refusal!=OriginalPlayerRoadRefusal::None)return false;
+        };
+        const auto refusal=originalPlayerPlaceRoad(c,x,y,selectRoadArt);
         const size_t cell=size_t(*c.cropBase)+x+228u*y;
-        const auto& ground=c.resourceGrowth->surface;
+        auto& ground=c.resourceGrowth->surface;
+        if(refusal!=OriginalPlayerRoadRefusal::None){
+            // HYPOTHESIS(player-ramp-road-placement): authored ramp pairs
+            // (0x800600 / 0x800640) bridge height changes between flat plateaus
+            // (e.g. Xia VI bronze plateau at h=1). Permit adding the road bit
+            // to the unroaded ramp half (keeping its authored sprite) and
+            // placing ordinary 0x80 road cells beside an authored ramp/cliff.
+            // Verify exact ramp-lip flag/art rules against live DATA1024.
+            const bool isRamp=(c.terrain->at(cell)==0x800600u&&ground.terrain[cell]==0x800600u);
+            const bool isFlatNearRamp=(c.terrain->at(cell)==0x80u&&ground.terrain[cell]==0x80u&&
+                                       (refusal==OriginalPlayerRoadRefusal::Elevation||refusal==OriginalPlayerRoadRefusal::WaterOrWall));
+            if((!isRamp&&!isFlatNearRamp)||!c.activeSide||*c.activeSide>228||
+               x==0||y==0||unsigned(x)+1>=*c.activeSide||unsigned(y)+1>=*c.activeSide||
+               c.terrainOwners->at(cell)||c.resourceGrowth->owners[cell]||c.irrigation->owners[cell]||
+               c.movement->cells[cell]!=0x10||!c.buildingModels||!c.buildingModels->count(22)||
+               !c.treasury||!c.accounting||!c.accounting->buckets||!c.roadEndpoints)return false;
+            const int64_t entry=int64_t(*c.cropBase)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
+            if(entry<0||entry>=51984)return false;
+            const auto distance=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
+            if(!distance)return false;
+            bool connected=false;
+            for(int delta:{-228,1,228,-1}){
+                const int64_t n=int64_t(cell)+delta;
+                if(n<0||n>=51984)return false;
+                if((c.terrain->at(size_t(n))&0x40)&&distance->at(size_t(n)))connected=true;
+            }
+            if(!connected)return false;
+            if(isFlatNearRamp){
+                bool sawRamp=false;
+                const int height=int8_t(ground.gBEBF3A[cell]);
+                for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+                    if(!dx&&!dy)continue;
+                    const size_t n=size_t(int64_t(cell)+228*dy+dx);
+                    const uint32_t nf=c.terrain->at(n);
+                    const bool ramp=(nf&0x800600u)==0x800600u;
+                    const bool cliff=(nf&0x200u)!=0;
+                    if(ramp)sawRamp=true;
+                    if((nf&0x94800u)&&!ramp&&!cliff)return false;
+                    if(ground.gBEBF3A[n]!=uint8_t(height)&&!ramp&&!cliff)return false;
+                }
+                if(!sawRamp)return false;
+                auto planned=ground;planned.terrain[cell]=0xc0u;planned.subTile[cell]&=0xe0;
+                const auto selfArt=selectRoadArt(planned,cell);
+                if(!selfArt.image)return false;
+                const int32_t price=c.buildingModels->at(22)[0];
+                if(price<0||!originalPlayerConstructionFunds(*c.treasury)||!originalPlayerBuildingCharge(c,price))return false;
+                c.terrain->at(cell)=ground.terrain[cell]=0xc0u;
+                ground.subTile[cell]=c.irrigation->subTile[cell]=uint8_t(planned.subTile[cell]);
+                ground.draw[cell]|=0x40;
+                ground.image[cell]=c.irrigation->image[cell]=*selfArt.image;
+                for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+                    if(!dx&&!dy)continue;
+                    const size_t n=size_t(int64_t(cell)+228*dy+dx);
+                    if((planned.terrain[n]&0x40)&&!(planned.terrain[n]&0x800600u)){
+                        const auto adjArt=selectRoadArt(planned,n);
+                        if(adjArt.image)ground.image[n]=c.irrigation->image[n]=*adjArt.image;
+                    }
+                }
+            }else{
+                const int32_t price=c.buildingModels->at(22)[0];
+                if(price<0||!originalPlayerConstructionFunds(*c.treasury)||!originalPlayerBuildingCharge(c,price))return false;
+                c.terrain->at(cell)=ground.terrain[cell]=c.terrain->at(cell)|0x40u;
+            }
+            c.movement->cells[cell]=4;
+        }
         city.figures.terrain[cell]=c.terrain->at(cell);
         city.figures.passability=c.movement;
         city.figures.movementMasks[cell]=4;

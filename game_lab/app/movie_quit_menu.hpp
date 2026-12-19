@@ -11,14 +11,14 @@ namespace game_lab {
 // same item, action and key equivalent.
 inline NSString* applicationQuitKeyEquivalent() { return @"q"; }
 
-inline NSMenu* makeApplicationMainMenu(NSString* applicationName) {
+inline NSMenu* makeApplicationMainMenu(NSString* applicationName, SEL aboutAction = @selector(orderFrontStandardAboutPanel:)) {
     NSMenu* mainMenu = [[NSMenu alloc] initWithTitle:@""];
     NSMenuItem* applicationItem = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
     [mainMenu addItem:applicationItem];
     NSMenu* applicationMenu = [[NSMenu alloc] initWithTitle:applicationName];
     applicationItem.submenu = applicationMenu;
     [applicationMenu addItemWithTitle:[@"关于 " stringByAppendingString:applicationName]
-                               action:@selector(orderFrontStandardAboutPanel:)
+                               action:aboutAction
                         keyEquivalent:@""];
     [applicationMenu addItem:[NSMenuItem separatorItem]];
     // Target stays nil: AppKit walks the responder chain to -[NSApplication terminate:].
@@ -28,8 +28,32 @@ inline NSMenu* makeApplicationMainMenu(NSString* applicationName) {
     return mainMenu;
 }
 
-inline void installApplicationMainMenu(NSString* applicationName) {
-    NSApp.mainMenu = makeApplicationMainMenu(applicationName);
+inline NSMenu* installApplicationWindowMenu(NSMenu* mainMenu) {
+    if (!mainMenu) return nil;
+    NSMenuItem* existing = [mainMenu itemWithTitle:@"窗口"];
+    if (existing && existing.submenu) {
+        NSApp.windowsMenu = existing.submenu;
+        return existing.submenu;
+    }
+    NSMenuItem* windowItem = [[NSMenuItem alloc] initWithTitle:@"窗口" action:nil keyEquivalent:@""];
+    NSMenu* windowMenu = [[NSMenu alloc] initWithTitle:@"窗口"];
+    windowItem.submenu = windowMenu;
+    [windowMenu addItemWithTitle:@"最小化" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    [windowMenu addItemWithTitle:@"缩放" action:@selector(performZoom:) keyEquivalent:@""];
+    NSMenuItem* fullScreen = [[NSMenuItem alloc] initWithTitle:@"进入全屏"
+                                                        action:@selector(toggleFullScreen:)
+                                                 keyEquivalent:@"f"];
+    fullScreen.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+    [windowMenu addItem:fullScreen];
+    [windowMenu addItem:[NSMenuItem separatorItem]];
+    [windowMenu addItemWithTitle:@"前置全部窗口" action:@selector(arrangeInFront:) keyEquivalent:@""];
+    [mainMenu addItem:windowItem];
+    NSApp.windowsMenu = windowMenu;
+    return windowMenu;
+}
+
+inline void installApplicationMainMenu(NSString* applicationName, SEL aboutAction = @selector(orderFrontStandardAboutPanel:)) {
+    NSApp.mainMenu = makeApplicationMainMenu(applicationName, aboutAction);
 }
 
 } // namespace game_lab

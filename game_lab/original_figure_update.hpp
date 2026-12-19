@@ -1343,6 +1343,12 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 if(model!=context.models.end()&&otherModel!=context.models.end()&&
                     ((next.type==76&&ordinary(other.type)&&model->second[0]==6&&otherModel->second[0]>=0&&otherModel->second[0]<=2)||
                      (ordinary(next.type)&&other.type==76&&model->second[0]>=1&&model->second[0]<=2&&otherModel->second[0]==6)))continue;
+                // HYPOTHESIS(panda-civilian-pass): allow ordinary civilians (cat 1/2)
+                // to pass a non-attacking Panda (71, cat 5) without combat refusal.
+                // Verify 84E578 relation (1/2,5) and 5A0340 aggro against civilians in DATA1024.
+                if(model!=context.models.end()&&otherModel!=context.models.end()&&
+                    ((ordinary(next.type)&&other.type==71&&other.action!=5&&model->second[0]>=1&&model->second[0]<=2&&otherModel->second[0]==5)||
+                     (next.type==71&&next.action!=5&&ordinary(other.type)&&model->second[0]==5&&otherModel->second[0]>=0&&otherModel->second[0]<=2)))continue;
                 //84E578+12*category+other: rows1/2 columns0/1/2 are0.
                 // These types have none of4E57A0's special-pair callbacks or
                 //4E5340's animal qualifications; zero relation has no writes.
@@ -1350,8 +1356,8 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     (model->second[0]==1||model->second[0]==2)&&otherModel->second[0]>=0&&otherModel->second[0]<=2)continue;
                 // 84E5AA and 84E594 are the reciprocal category 4/2 relation bytes.
                 if(!originalFigureWatchPair(next.type,other.type)||model==context.models.end()||otherModel==context.models.end()||
-                   model->second[0]!=(next.type==29?2:4)||otherModel->second[0]!=(other.type==29?2:4))
-                    return OriginalFigureUpdateStatus::CellCombat;
+                   model->second[0]!=(next.type==29?2:4)||otherModel->second[0]!=(other.type==29?2:4)){
+                    return OriginalFigureUpdateStatus::CellCombat;}
                 if(other.alive!=1||other.action==4)continue;
                 if(other.action==5&&other.attackerCount>=2)continue; //4E59A4 clears the relation
                 //4E54E0 calls4EA120(A,0), which calls7665FD once even with
@@ -1438,6 +1444,9 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                     // Lacquerware maker 5F5010 installs 7BF6C4: +28 is
                     // 429DF0 and +2C is the zero-return 42A210.
                     !(f.type==19&&owner->second.type==44)&&
+                    // HYPOTHESIS(player-weaponsmith-production): weaponsmith carts
+                    // cross segments with the same zero-return owner hook as 44.
+                    !(f.type==19&&owner->second.type==226)&&
                     !((f.type==19||f.type==42)&&originalDynastyExtra(owner->second.type))&&
                     !(f.type==26&&originalOrchardShed(owner->second.type))&&
                     !(f.type==19&&f.subtype==20&&owner->second.type==54&&(f.action==19||f.action==13))))
@@ -2333,10 +2342,10 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
     if(!jadeStation&&!goods.unavailable[resource]){if(!goods.industrySearch)return std::nullopt;
         auto& industry=goods.industrySearch->at(resource);if(industry!=1){industry=1;size_t best=0;int64_t bestScore=0;
             for(const auto& e:*context.buildings){const auto& b=e.second;
-                if(((b.type>=0x21&&b.type<=0x2f)||b.type==125||b.type==219)&&b.alive==1&&b.destinationEnabled){
+                if(((b.type>=0x21&&b.type<=0x2f)||b.type==125||b.type==219||b.type==226)&&b.alive==1&&b.destinationEnabled){
                     // The quarry (7B75E0) and logging shed (7C06FC) both
                     // bind input-resource virtuals +264 and +268 to 4FA3F0 (zero).
-                    if(b.type!=0x21&&b.type!=0x23&&b.type!=0x24&&b.type!=0x26&&b.type!=0x28&&b.type!=0x2b&&b.type!=0x2c&&b.type!=0x2f&&b.type!=125&&b.type!=219&&!originalDynastyExtra(b.type))return std::nullopt;
+                    if(b.type!=0x21&&b.type!=0x23&&b.type!=0x24&&b.type!=0x26&&b.type!=0x28&&b.type!=0x2b&&b.type!=0x2c&&b.type!=0x2f&&b.type!=125&&b.type!=219&&b.type!=226&&!originalDynastyExtra(b.type))return std::nullopt;
                     if(originalFigureIndustryTakes(b,resource)&&
                        ((b.type!=125&&b.type!=219)||resource==10||resource==27)){
                         // HYPOTHESIS(dynasty-industry-delivery): reuse the
@@ -2353,7 +2362,7 @@ inline std::optional<size_t> originalFigureGoodsSupplier(OriginalFigure& f,Origi
                         if(b.category!=context.roadNetworks[f.cell])continue;
                         const int distance=std::max(std::abs(int(f.x)-b.x),std::abs(int(f.y)-b.y));
                         const auto signed32=[](uint32_t bits){return bits>INT32_MAX?int64_t(bits)-4294967296LL:int64_t(bits);};
-                        const auto weight=std::max<int64_t>(1,signed32(uint32_t(goods.industryPriority[b.type==125||b.type==49?4:b.type==219?6:1])*20u-uint32_t(distance)));
+                        const auto weight=std::max<int64_t>(1,signed32(uint32_t(goods.industryPriority[b.type==226?7:b.type==125||b.type==49?4:b.type==219?6:1])*20u-uint32_t(distance)));
                         const int fullness=100-(stock+100*int(b.incomingFigures))*100/capacity;
                         const auto score=signed32(uint32_t(fullness)*uint32_t(weight)); //8235A8[type43*24]=1;low32 x86 products.
                         if(score>bestScore){bestScore=score;best=e.first;}
@@ -2750,13 +2759,13 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(owner==local.buildings->end()||owner->second.alive!=1||owner->second.type!=54||owner->second.secondaryFigures[0]!=int(f.slot))return out;
         f.frame=0;f.counter=originalFigureWord(int(f.counter)+1);
         if(f.counter>2){const auto selected=originalFigureGoodsSupplier(f,local);if(!selected)return out;
-            if(*selected){if(local.buildings->at(*selected).type!=43&&local.buildings->at(*selected).type!=44&&local.buildings->at(*selected).type!=47&&local.buildings->at(*selected).type!=125&&local.buildings->at(*selected).type!=219&&!originalDynastyWorkshopInput(local.buildings->at(*selected).type))return out;f.action=7;f.stationary=0;}
+            if(*selected){if(local.buildings->at(*selected).type!=43&&local.buildings->at(*selected).type!=44&&local.buildings->at(*selected).type!=47&&local.buildings->at(*selected).type!=125&&local.buildings->at(*selected).type!=219&&local.buildings->at(*selected).type!=226&&!originalDynastyWorkshopInput(local.buildings->at(*selected).type))return out;f.action=7;f.stationary=0;}
             else{f.action=9;f.delivery=f.owner;f.destinationX=f.homeX;f.destinationY=f.homeY;f.stationary=f.x==f.homeX&&f.y==f.homeY;}
             f.counter=0;}
     }else if(f.type==22&&f.action==8){ //4D1615..1704: wait5, virtual154 delivery, then debit the reservation.
         out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.buildings)return out;
         const auto destination=local.buildings->find(size_t(f.delivery));
-        if(destination==local.buildings->end()||(destination->second.type!=43&&destination->second.type!=44&&destination->second.type!=47&&destination->second.type!=125&&destination->second.type!=219&&!originalDynastyWorkshopInput(destination->second.type)))return out;
+        if(destination==local.buildings->end()||(destination->second.type!=43&&destination->second.type!=44&&destination->second.type!=47&&destination->second.type!=125&&destination->second.type!=219&&destination->second.type!=226&&!originalDynastyWorkshopInput(destination->second.type)))return out;
         f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>4){auto& b=destination->second;
             auto& stock=originalFigureIndustryStock(b,f.subtype);
@@ -2882,7 +2891,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
     }else if(f.type==19&&f.action==12){ //4CC493..515:industrial delivery waits through counter5;zero cargo removes before image write.
         if(!f.amount){f.alive=2;originalFigurePublishWrites(out,f,*context,local);return out;}
         out.status=OriginalFigureUpdateStatus::GoodsArrival;if(!local.buildings)return out;
-        auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||(destination->second.type!=0x2b&&destination->second.type!=0x2c&&destination->second.type!=0x2f&&destination->second.type!=125&&destination->second.type!=219&&!originalDynastyWorkshopInput(destination->second.type)))return out;
+        auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||(destination->second.type!=0x2b&&destination->second.type!=0x2c&&destination->second.type!=0x2f&&destination->second.type!=125&&destination->second.type!=219&&destination->second.type!=226&&!originalDynastyWorkshopInput(destination->second.type)))return out;
         auto& b=destination->second;f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>5){ //5F2140 main resource18/capacity400;508190 rounds stock after accepted addition.
             auto& stock=originalFigureIndustryStock(b,f.subtype);
@@ -2971,7 +2980,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(f.type==19&&f.action!=13){if(!context->buildings)return out;
             const auto dest=context->buildings->find(size_t(f.delivery));
             // 4CC12C calls +78; station 7BE7A4+78 is the Warehouse's 4289F0.
-            if(dest==context->buildings->end()||(dest->second.type!=0x35&&dest->second.type!=0x36&&dest->second.type!=0x3a&&dest->second.type!=0x2b&&dest->second.type!=0x2f&&dest->second.type!=125&&dest->second.type!=219&&!originalDynastyWorkshopInput(dest->second.type))||!dest->second.destinationEnabled)return out;
+            if(dest==context->buildings->end()||(dest->second.type!=0x35&&dest->second.type!=0x36&&dest->second.type!=0x3a&&dest->second.type!=0x2b&&dest->second.type!=0x2f&&dest->second.type!=125&&dest->second.type!=219&&dest->second.type!=226&&!originalDynastyWorkshopInput(dest->second.type))||!dest->second.destinationEnabled)return out;
             f.hidden=0;}
         const auto speed=context->modelSpeeds.find(f.type);if(speed==context->modelSpeeds.end()){out.status=OriginalFigureUpdateStatus::MovementModel;return out;}
         const auto movement=originalFigureFollowRouteCandidate(f,unsigned(speed->second),terrainFlags,local);
@@ -3028,7 +3037,7 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             // No withdrawal or accounting happens on this arrival call.
             if(destination->second.type==0x35)f.action=11;
             else if(destination->second.type==0x36||destination->second.type==0x3a)f.action=10;
-            else if((destination->second.type==0x2b||destination->second.type==0x2f||destination->second.type==125||destination->second.type==219||originalDynastyWorkshopInput(destination->second.type)))f.action=12;else return out;}
+            else if((destination->second.type==0x2b||destination->second.type==0x2f||destination->second.type==125||destination->second.type==219||destination->second.type==226||originalDynastyWorkshopInput(destination->second.type)))f.action=12;else return out;}
         else if(f.type==19&&f.action==13&&f.direction==8)f.action=12; //4CC5D6.
         else if(f.type==19&&f.action==13&&f.direction==9){if(!local.services||f.route<0||f.route>=1000)return out;
             if(f.route>0){if(local.services->routeOwners[f.route]==int(f.slot))local.services->routeOwners[f.route]=0;f.route=0;}}
@@ -5617,8 +5626,9 @@ inline std::optional<size_t> originalInspectorFireTarget(const OriginalFigure& i
 inline bool originalInspectorUnlinkedFireTarget(const OriginalFigureBuildingLink& target,bool wellServiceBound){
     const auto type=target.type;
     return !target.parent&&target.nextBuilding&&*target.nextBuilding==0&&
-        ((type>=2&&type<=17)||type==36||type==40||type==43||type==53||type==54||(type==72&&wellServiceBound)||
-         type==124||type==161||type==209||type==233||type==235||type==236);
+        ((type>=2&&type<=17)||type==35||type==36||type==37||type==38||type==39||type==40||type==41||type==42||
+         type==43||type==44||type==45||type==46||type==47||type==48||type==49||type==53||type==54||
+         (type==72&&wellServiceBound)||type==124||type==161||type==209||type==226||type==233||type==235||type==236);
 }
 // HYPOTHESIS(inspector-fire-dispatch): 4E2DA0's represented civilian
 // inspector pool is complete; formations/type79 remain explicitly unbound.
@@ -7218,7 +7228,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             const bool ruinReturn=delivered&&type==161&&(owner->second.alive==1||owner->second.alive==3)&&
                 owner->second.primaryFigure==0;
             if(f.type==22?type!=54:(!farm&&!returnedExport&&!fishCart&&!monumentReturn&&!deadTimber&&!ruinReturn&&
-                type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f&&!originalDynastyExtra(type)))return false;
+                type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f&&type!=226&&!originalDynastyExtra(type)))return false;
             if(f.type==19&&!farm&&!monumentReturn&&!fishCart&&!ruinReturn&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
             else if((f.type==22||farm||monumentReturn||fishCart)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
@@ -7240,7 +7250,7 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
                     if(academy.incomingFigures>0)--academy.incomingFigures;
                 }else if(loadedCargoDeath&&((f.subtype==18&&destination->second.type==43)||
                                            (f.subtype==12&&destination->second.type==47)||
-                                           (originalDynastyWorkshopInput(destination->second.type)&&originalFigureIndustryTakes(destination->second,f.subtype)))){
+                                           ((destination->second.type==226||originalDynastyWorkshopInput(destination->second.type))&&originalFigureIndustryTakes(destination->second,f.subtype)))){
                     // Kiln 7BFC2C and weaver 7BF410 both have +DC=5F1540,
                     // secondary input zero, and +D8=5F1510. Their main
                     // inputs are respectively 18 and 12.

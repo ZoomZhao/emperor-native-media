@@ -119,11 +119,31 @@ public:
     }
 private:
     static std::string decoderPath(){
-        const char* supplied=std::getenv("EMPEROR_FFMPEG_PATH");
-        const std::string executable=supplied&&*supplied?supplied:"/opt/homebrew/bin/ffmpeg";
-        if(!std::filesystem::path(executable).is_absolute()||access(executable.c_str(),X_OK))
+        const auto isExecutable=[](const std::string& candidate){
+            return !candidate.empty() && std::filesystem::path(candidate).is_absolute() &&
+                   access(candidate.c_str(),X_OK)==0;
+        };
+        if(const char* supplied=std::getenv("EMPEROR_FFMPEG_PATH"); supplied&&*supplied){
+            if(isExecutable(supplied))return supplied;
             throw std::runtime_error("Bink requires an existing external FFmpeg executable; set EMPEROR_FFMPEG_PATH");
-        return executable;
+        }
+        for(const char* candidate:{"/opt/homebrew/bin/ffmpeg","/usr/local/bin/ffmpeg"}){
+            if(isExecutable(candidate))return candidate;
+        }
+        if(const char* pathEnv=std::getenv("PATH"); pathEnv&&*pathEnv){
+            std::string_view remaining(pathEnv);
+            while(!remaining.empty()){
+                const size_t sep=remaining.find(':');
+                const std::string_view dir=sep==std::string_view::npos?remaining:remaining.substr(0,sep);
+                if(!dir.empty()){
+                    const std::string candidate=(std::filesystem::path(dir)/"ffmpeg").string();
+                    if(isExecutable(candidate))return candidate;
+                }
+                if(sep==std::string_view::npos)break;
+                remaining.remove_prefix(sep+1);
+            }
+        }
+        throw std::runtime_error("Bink requires an existing external FFmpeg executable; set EMPEROR_FFMPEG_PATH");
     }
     void launch(std::vector<std::string>& args){
         int out[2]={-1,-1},err[2]={-1,-1};

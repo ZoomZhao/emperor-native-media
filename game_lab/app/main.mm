@@ -93,6 +93,34 @@ static std::string cityMissionGoals(const std::vector<game_lab::OriginalScenario
     return report;
 }
 
+static CGColorSpaceRef cachedSRGBColorSpace() {
+    static CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    return space;
+}
+
+static NSImage* loadSelfAuthoredImage(NSString* name) {
+    if (!name.length) return nil;
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* bundled = [[NSBundle mainBundle].resourcePath
+        stringByAppendingPathComponent:[@"SelfAuthoredData" stringByAppendingPathComponent:name]];
+    if (bundled.length && [fm isReadableFileAtPath:bundled]) {
+        NSImage* img = [[NSImage alloc] initWithContentsOfFile:bundled];
+        if (img) return img;
+    }
+    const auto sourceFallback = std::filesystem::path(__FILE__).parent_path() / "assets" / name.UTF8String;
+    NSString* sourcePath = [NSString stringWithUTF8String:sourceFallback.c_str()];
+    if (sourcePath.length && [fm isReadableFileAtPath:sourcePath]) {
+        NSImage* img = [[NSImage alloc] initWithContentsOfFile:sourcePath];
+        if (img) return img;
+    }
+    NSString* cwdFallback = [@"game_lab/app/assets" stringByAppendingPathComponent:name];
+    if ([fm isReadableFileAtPath:cwdFallback]) {
+        NSImage* img = [[NSImage alloc] initWithContentsOfFile:cwdFallback];
+        if (img) return img;
+    }
+    return nil;
+}
+
 static NSImage* imageFromPixels(uint32_t width, uint32_t height, const std::vector<uint32_t>& pixels) {
     CGImageRef image = game_lab::createCGImageFromPremultipliedBGRA(width, height, pixels);
     if (!image) return nil;
@@ -866,6 +894,17 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     }
     return self;
 }
+- (BOOL)acceptsFirstResponder { return self.enabled; }
+- (BOOL)becomeFirstResponder { self.needsDisplay=YES; return [super becomeFirstResponder]; }
+- (BOOL)resignFirstResponder { self.needsDisplay=YES; return [super resignFirstResponder]; }
+- (void)keyDown:(NSEvent*)event {
+    if(!self.enabled){[super keyDown:event];return;}
+    if(event.keyCode==49||event.keyCode==36||event.keyCode==76){
+        [self sendAction:self.action to:self.target];
+        return;
+    }
+    [super keyDown:event];
+}
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
@@ -891,16 +930,17 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     (void)dirty;
     const BOOL active=self.enabled;
     const BOOL pressed=_pressed||self.highlighted;
-    const BOOL lit=active&&(_hovered||pressed);
+    const BOOL focused=active&&self.window&&self.window.firstResponder==self;
+    const BOOL lit=active&&(_hovered||pressed||focused);
     const CGFloat height=NSHeight(self.bounds);
     const NSRect box=NSInsetRect(self.bounds,.5,.5);
-    [(lit?[NSColor colorWithSRGBRed:.31 green:.16 blue:.06 alpha:pressed?.68:.42]:
-           [NSColor colorWithSRGBRed:.26 green:.12 blue:.035 alpha:active?.19:.08]) setFill];
+    [(lit?[NSColor colorWithSRGBRed:.31 green:.16 blue:.06 alpha:pressed?.68:.44]:
+           [NSColor colorWithSRGBRed:.26 green:.12 blue:.035 alpha:active?.22:.08]) setFill];
     NSRectFill(box);
-    [(lit?[NSColor colorWithSRGBRed:1 green:.80 blue:.43 alpha:.88]:
+    [(lit?[NSColor colorWithSRGBRed:1 green:.80 blue:.43 alpha:focused?1.0:.88]:
            [NSColor colorWithSRGBRed:.86 green:.63 blue:.30 alpha:.55]) setStroke];
     NSBezierPath* outline=[NSBezierPath bezierPathWithRect:box];
-    outline.lineWidth=1;[outline stroke];
+    outline.lineWidth=focused?1.8:1.0;[outline stroke];
     NSMutableParagraphStyle* style=[[NSMutableParagraphStyle alloc] init];
     style.alignment=NSTextAlignmentCenter;style.lineBreakMode=NSLineBreakByTruncatingTail;
     NSDictionary* attributes=@{
@@ -920,6 +960,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 // on the 1024×768 artwork. Keep the port's five existing actions (not the
 // original network/site entries); give Quit the original separated position.
 @interface OriginalTitleMenuRack : NSView
+@property(nonatomic) BOOL usesBackdropLayout;
 @end
 @implementation OriginalTitleMenuRack
 - (void)setFrameSize:(NSSize)size {
@@ -928,15 +969,150 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 }
 - (void)layout {
     [super layout];
-    const CGFloat sx=NSWidth(self.bounds)/1024.0,sy=NSHeight(self.bounds)/768.0;
+    const CGFloat W=NSWidth(self.bounds),H=NSHeight(self.bounds);
+    if(self.usesBackdropLayout){
+        const CGFloat btnW=std::clamp<CGFloat>(std::round(W*0.24),190.0,280.0);
+        const CGFloat btnH=std::clamp<CGFloat>(std::round(H*0.056),36.0,46.0);
+        const CGFloat gap=std::clamp<CGFloat>(std::round(H*0.018),10.0,18.0);
+        const CGFloat x=std::round(W*0.68);
+        const CGFloat totalH=btnH*5+gap*4+16.0;
+        const CGFloat topY=std::round((H+totalH)/2.0);
+        NSUInteger index=0;
+        for(NSView* b in self.subviews){
+            const CGFloat extra=(index==4)?16.0:0.0;
+            b.frame=NSMakeRect(x,topY-(index+1)*btnH-index*gap-extra,btnW,btnH);
+            ++index;
+        }
+        return;
+    }
+    const CGFloat sx=W/1024.0,sy=H/768.0;
     for(NSView* b in self.subviews){
         const NSInteger slot=b.tag;
         const CGFloat top=324+42*slot;
         const CGFloat x=std::round(266*sx),right=std::round(458*sx);
-        const CGFloat y=NSHeight(self.bounds)-std::round((top+24)*sy);
+        const CGFloat y=H-std::round((top+24)*sy);
         b.frame=NSMakeRect(x,y,right-x,std::round((top+24)*sy)-std::round(top*sy));
     }
 }
+- (NSView*)hitTest:(NSPoint)point {
+    NSView* hit=[super hitTest:point];
+    return hit==self?nil:hit;
+}
+@end
+
+// Non-blocking in-window celebration / outcome banner card shown strictly below
+// the 40pt top bar so _cityProceedButton / _cityEnterButton remain clickable.
+@interface OriginalOutcomeBannerView : NSView
+@property(nonatomic,copy) void (^onPrimaryAction)(void);
+@property(nonatomic,copy) void (^onInspectCity)(void);
+- (void)configureTitle:(NSString*)title
+               summary:(NSString*)summary
+                header:(NSImage*)header
+          primaryTitle:(NSString*)primaryTitle
+         primaryIsFail:(BOOL)isFail;
+@end
+
+@implementation OriginalOutcomeBannerView {
+    NSView* _card;
+    NSImageView* _bannerImage;
+    NSTextField* _titleLabel;
+    NSTextField* _summaryLabel;
+    ImperialChromeButton* _primaryButton;
+    ImperialChromeButton* _inspectButton;
+    BOOL _isFail;
+}
+- (instancetype)initWithFrame:(NSRect)frame {
+    if(!(self=[super initWithFrame:frame]))return nil;
+    self.wantsLayer=YES;
+    self.layer.backgroundColor=[NSColor colorWithWhite:0.0 alpha:0.0].CGColor;
+    _card=[[NSView alloc] initWithFrame:NSMakeRect(0,0,500,320)];
+    _card.wantsLayer=YES;
+    _card.layer.cornerRadius=10;
+    _card.layer.masksToBounds=YES;
+    _card.layer.backgroundColor=[NSColor colorWithSRGBRed:0.085 green:0.052 blue:0.028 alpha:0.95].CGColor;
+    _card.layer.borderColor=[NSColor colorWithSRGBRed:0.88 green:0.69 blue:0.33 alpha:0.95].CGColor;
+    _card.layer.borderWidth=2.0;
+    [self addSubview:_card];
+
+    _bannerImage=[[NSImageView alloc] initWithFrame:NSMakeRect(0,148,500,172)];
+    _bannerImage.imageScaling=NSImageScaleProportionallyUpOrDown;
+    _bannerImage.imageAlignment=NSImageAlignCenter;
+    _bannerImage.wantsLayer=YES;
+    _bannerImage.layer.backgroundColor=[NSColor colorWithSRGBRed:0.16 green:0.06 blue:0.04 alpha:1.0].CGColor;
+    [_card addSubview:_bannerImage];
+
+    NSView* rule=[[NSView alloc] initWithFrame:NSMakeRect(24,146,452,1)];
+    rule.wantsLayer=YES;
+    rule.layer.backgroundColor=[NSColor colorWithSRGBRed:0.90 green:0.72 blue:0.36 alpha:0.85].CGColor;
+    [_card addSubview:rule];
+
+    _titleLabel=[NSTextField labelWithString:@""];
+    _titleLabel.frame=NSMakeRect(24,104,452,34);
+    _titleLabel.font=[NSFont systemFontOfSize:24 weight:NSFontWeightBold];
+    _titleLabel.textColor=[NSColor colorWithSRGBRed:1.0 green:0.88 blue:0.52 alpha:1.0];
+    _titleLabel.alignment=NSTextAlignmentCenter;
+    [_card addSubview:_titleLabel];
+
+    _summaryLabel=[NSTextField labelWithString:@""];
+    _summaryLabel.frame=NSMakeRect(24,72,452,24);
+    _summaryLabel.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightMedium];
+    _summaryLabel.textColor=[NSColor colorWithSRGBRed:0.95 green:0.89 blue:0.76 alpha:0.95];
+    _summaryLabel.alignment=NSTextAlignmentCenter;
+    [_card addSubview:_summaryLabel];
+
+    _inspectButton=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(76,20,156,36)];
+    _inspectButton.title=@"留在城市查看";
+    _inspectButton.chromeFontSize=13.5;
+    _inspectButton.target=self;_inspectButton.action=@selector(handleInspect:);
+    _inspectButton.accessibilityIdentifier=@"original-outcome-inspect";
+    [_card addSubview:_inspectButton];
+
+    _primaryButton=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(268,20,156,36)];
+    _primaryButton.title=@"继续";
+    _primaryButton.chromeFontSize=14.0;
+    _primaryButton.target=self;_primaryButton.action=@selector(handlePrimary:);
+    _primaryButton.accessibilityIdentifier=@"original-outcome-primary";
+    [_card addSubview:_primaryButton];
+    self.accessibilityIdentifier=@"original-outcome-banner";
+    return self;
+}
+- (void)layout {
+    [super layout];
+    const CGFloat w=std::min<CGFloat>(500.0,std::max<CGFloat>(360.0,NSWidth(self.bounds)-32.0));
+    const CGFloat h=std::min<CGFloat>(320.0,std::max<CGFloat>(240.0,NSHeight(self.bounds)-24.0));
+    _card.frame=NSMakeRect(std::floor((NSWidth(self.bounds)-w)/2.0),
+                           std::floor((NSHeight(self.bounds)-h)/2.0),w,h);
+    const CGFloat imgH=std::floor(h*0.52);
+    _bannerImage.frame=NSMakeRect(0,h-imgH,w,imgH);
+    _titleLabel.frame=NSMakeRect(20,h-imgH-44,w-40,34);
+    _summaryLabel.frame=NSMakeRect(20,h-imgH-74,w-40,24);
+    const CGFloat btnW=std::min<CGFloat>(164.0,std::floor((w-72.0)/2.0));
+    _inspectButton.frame=NSMakeRect(std::floor((w-btnW*2-20)/2.0),18,btnW,36);
+    _primaryButton.frame=NSMakeRect(NSMaxX(_inspectButton.frame)+20,18,btnW,36);
+}
+- (void)configureTitle:(NSString*)title
+               summary:(NSString*)summary
+                header:(NSImage*)header
+          primaryTitle:(NSString*)primaryTitle
+         primaryIsFail:(BOOL)isFail {
+    _isFail=isFail;
+    _titleLabel.stringValue=title?:@"";
+    _titleLabel.textColor=isFail
+        ?[NSColor colorWithSRGBRed:1.0 green:0.56 blue:0.44 alpha:1.0]
+        :[NSColor colorWithSRGBRed:1.0 green:0.88 blue:0.52 alpha:1.0];
+    _card.layer.borderColor=(isFail
+        ?[NSColor colorWithSRGBRed:0.82 green:0.32 blue:0.24 alpha:0.95]
+        :[NSColor colorWithSRGBRed:0.88 green:0.69 blue:0.33 alpha:0.95]).CGColor;
+    _bannerImage.layer.backgroundColor=(isFail
+        ?[NSColor colorWithSRGBRed:0.22 green:0.04 blue:0.04 alpha:1.0]
+        :[NSColor colorWithSRGBRed:0.14 green:0.09 blue:0.03 alpha:1.0]).CGColor;
+    _bannerImage.image=header;
+    _summaryLabel.stringValue=summary?:@"";
+    _primaryButton.title=primaryTitle?:@"继续";
+    [self setNeedsLayout:YES];
+}
+- (void)handlePrimary:(id)sender {(void)sender;if(self.onPrimaryAction)self.onPrimaryAction();}
+- (void)handleInspect:(id)sender {(void)sender;if(self.onInspectCity)self.onInspectCity();}
 - (NSView*)hitTest:(NSPoint)point {
     NSView* hit=[super hitTest:point];
     return hit==self?nil:hit;
@@ -1289,6 +1465,16 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     NSPoint _cityHoverWindowPoint;
     ImperialChromeButton* _cityProceedButton;
     ImperialChromeButton* _cityEnterButton;
+    OriginalOutcomeBannerView* _cityOutcomeBanner;
+    game_lab::AppCampaignChoice _cityLastOutcomeChoice;
+    NSPanel* _aboutPanel;
+    ImperialChromeButton* _mainMenuAudioButton;
+    NSArray<NSString*>* _availableMusicTracks;
+    BOOL _resumeMusicAfterMovie;
+    uint64_t _cityMinimapObjectsRevision;
+    BOOL _cityMinimapObjectsValid;
+    std::string _cityMinimapObjectsSource;
+    std::vector<game_lab::OriginalMinimapObject> _cityMinimapObjectsCache;
     std::string _cityCampaignLabel;
     ImperialChromeButton* _cityNoticesButton;
     ImperialChromeButton* _cityGoalsButton;
@@ -1796,10 +1982,20 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     // Extend the shared application menu (Cmd+Q lives there) instead of
     // replacing it; both the buttons and these items call the same actions.
     NSMenu* mainMenu=NSApp.mainMenu;
-    if(!mainMenu){game_lab::installApplicationMainMenu(@"皇帝：龙之崛起");mainMenu=NSApp.mainMenu;}
+    if(!mainMenu){game_lab::installApplicationMainMenu(@"皇帝：龙之崛起",@selector(orderFrontEmperorAboutPanel:));mainMenu=NSApp.mainMenu;}
+    else {
+        NSMenu* appMenu=mainMenu.itemArray.firstObject.submenu;
+        if(appMenu&&appMenu.itemArray.count){
+            NSMenuItem* aboutItem=appMenu.itemArray.firstObject;
+            if(aboutItem.action==@selector(orderFrontStandardAboutPanel:)){
+                aboutItem.target=self;
+                aboutItem.action=@selector(orderFrontEmperorAboutPanel:);
+            }
+        }
+    }
     NSMenuItem* gameItem=[[NSMenuItem alloc] initWithTitle:@"游戏" action:nil keyEquivalent:@""];[mainMenu addItem:gameItem];
     NSMenu* game=[[NSMenu alloc]initWithTitle:@"游戏"];gameItem.submenu=game;
-    NSArray* gameActions=@[@[@"新建原生城市…",@"onNativeNew:",@""],@[@"继续游戏…",@"onNativeContinue:",@""],@[@"保存会话…",@"onNativeSaveAs:",@"s"],@[@"返回当前城市",@"onNativeReturn:",@""],@[@"首页并暂停",@"onNativeClose:",@""],@[@"原生规则与兼容范围…",@"onNativeRules:",@""]];
+    NSArray* gameActions=@[@[@"新建原生城市…",@"onNativeNew:",@""],@[@"继续游戏…",@"onNativeContinue:",@""],@[@"保存",@"onSaveShortcut:",@"s"],@[@"保存会话…",@"onNativeSaveAs:",@""],@[@"返回当前城市",@"onNativeReturn:",@""],@[@"首页并暂停",@"onNativeClose:",@""],@[@"原生规则与兼容范围…",@"onNativeRules:",@""]];
     for(NSArray* action in gameActions){NSMenuItem* item=[[NSMenuItem alloc]initWithTitle:action[0] action:NSSelectorFromString(action[1]) keyEquivalent:action[2]];item.target=self;[game addItem:item];}
     NSMenuItem* returnSavedCity=[[NSMenuItem alloc] initWithTitle:@"返回旧城续玩…" action:@selector(onReturnSavedCity:) keyEquivalent:@""];
     returnSavedCity.target=self;[game addItem:returnSavedCity];
@@ -1857,6 +2053,90 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
         NSMenuItem* item=[[NSMenuItem alloc]initWithTitle:action[0] action:NSSelectorFromString(action[1]) keyEquivalent:@""];item.target=self;[playback addItem:item];
     }
     playbackItem.submenu=playback;
+    game_lab::installApplicationWindowMenu(mainMenu);
+}
+- (void)onSaveShortcut:(id)sender {
+    if(_navBar.selectedSegment==7){[self onWorldSave:sender];return;}
+    if(_nativeState){[self onNativeSaveAs:sender];return;}
+}
+- (void)orderFrontEmperorAboutPanel:(id)sender {
+    (void)sender;
+    if(!_aboutPanel){
+        _aboutPanel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,540,420)
+            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable
+            backing:NSBackingStoreBuffered defer:NO];
+        _aboutPanel.title=@"关于 皇帝：龙之崛起";
+        _aboutPanel.releasedWhenClosed=NO;
+        _aboutPanel.hidesOnDeactivate=NO;
+        NSView* content=_aboutPanel.contentView;
+        content.wantsLayer=YES;
+        content.layer.backgroundColor=[NSColor colorWithSRGBRed:0.085 green:0.055 blue:0.028 alpha:1.0].CGColor;
+
+        NSImageView* banner=[[NSImageView alloc] initWithFrame:NSMakeRect(0,256,540,164)];
+        banner.imageScaling=NSImageScaleProportionallyUpOrDown;
+        banner.imageAlignment=NSImageAlignCenter;
+        banner.image=loadSelfAuthoredImage(@"VictoryBanner.jpg");
+        banner.wantsLayer=YES;
+        banner.layer.backgroundColor=[NSColor colorWithSRGBRed:0.12 green:0.07 blue:0.035 alpha:1.0].CGColor;
+        [content addSubview:banner];
+
+        NSView* rule=[[NSView alloc] initWithFrame:NSMakeRect(0,255,540,2)];
+        rule.wantsLayer=YES;
+        rule.layer.backgroundColor=[NSColor colorWithSRGBRed:0.86 green:0.68 blue:0.34 alpha:0.9].CGColor;
+        [content addSubview:rule];
+
+        NSImageView* icon=[[NSImageView alloc] initWithFrame:NSMakeRect(28,164,72,72)];
+        icon.imageScaling=NSImageScaleProportionallyUpOrDown;
+        icon.image=loadSelfAuthoredImage(@"SelfAuthoredIcon.jpg") ?: NSApp.applicationIconImage;
+        icon.wantsLayer=YES;
+        icon.layer.cornerRadius=12;
+        icon.layer.masksToBounds=YES;
+        icon.layer.borderWidth=1.5;
+        icon.layer.borderColor=[NSColor colorWithSRGBRed:0.90 green:0.72 blue:0.36 alpha:0.85].CGColor;
+        [content addSubview:icon];
+
+        NSTextField* title=[NSTextField labelWithString:@"皇帝：龙之崛起 · macOS 原生重制版"];
+        title.frame=NSMakeRect(114,204,400,28);
+        title.font=[NSFont systemFontOfSize:18 weight:NSFontWeightBold];
+        title.textColor=[NSColor colorWithSRGBRed:1.0 green:0.88 blue:0.54 alpha:1.0];
+        [content addSubview:title];
+
+        NSString* shortVer=[[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.0";
+        NSString* buildVer=[[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"dev";
+        NSString* rendererMode=_nativeMetalDisplay?@"Metal / CPU 混合渲染":@"CPU 位图渲染（sRGB）";
+        NSTextField* meta=[NSTextField labelWithString:[NSString stringWithFormat:@"版本 %@ (%@)  ·  %@",shortVer,buildVer,rendererMode]];
+        meta.frame=NSMakeRect(114,178,400,20);
+        meta.font=[NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        meta.textColor=[NSColor colorWithSRGBRed:0.92 green:0.82 blue:0.62 alpha:0.92];
+        [content addSubview:meta];
+
+        const std::string dataDir=_resourceRoot.configuredDirectory();
+        NSString* dataStatus=_resourceRoot.configured()
+            ?[NSString stringWithFormat:@"GameData：%@",[NSString stringWithUTF8String:dataDir.c_str()]]
+            :@"GameData：未配置（使用自制回退素材）";
+        NSTextField* dataLabel=[NSTextField wrappingLabelWithString:dataStatus];
+        dataLabel.frame=NSMakeRect(28,110,484,38);
+        dataLabel.font=[NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
+        dataLabel.textColor=[NSColor colorWithSRGBRed:0.88 green:0.80 blue:0.64 alpha:0.9];
+        [content addSubview:dataLabel];
+
+        NSTextField* notice=[NSTextField wrappingLabelWithString:@"本移植项目代码以 MIT 许可证发布。\n原版游戏素材、音乐、动画与战役数据均须由用户自行合法拥有并提供；程序包内默认图像为自制原创素材。"];
+        notice.frame=NSMakeRect(28,58,484,42);
+        notice.font=[NSFont systemFontOfSize:11.5];
+        notice.textColor=[NSColor colorWithSRGBRed:0.82 green:0.74 blue:0.58 alpha:0.85];
+        [content addSubview:notice];
+
+        ImperialChromeButton* close=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(408,16,104,32)];
+        close.title=@"关闭";
+        close.chromeFontSize=13;
+        close.keyEquivalent=@"\e";
+        close.target=_aboutPanel;
+        close.action=@selector(orderOut:);
+        [content addSubview:close];
+        [_aboutPanel center];
+    }
+    [_aboutPanel center];
+    [_aboutPanel makeKeyAndOrderFront:nil];
 }
 - (void)onDevelopmentPanel:(NSMenuItem*)item {
     if(item.tag<1||item.tag>7)return;
@@ -1895,7 +2175,11 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
         item.title=preview.title(item.tag);
         return _navBar.selectedSegment==7&&[self cityPlaybackSourceSelected]&&preview.next(item.tag).has_value();
     }
-    if(item.action==@selector(onWorldOpen:))return _navBar.selectedSegment==7&&bool(_originalMapSurface);
+    if(item.action==@selector(onSaveShortcut:)){
+        if(_navBar.selectedSegment==7)return [self cityPlaybackSourceSelected]&&(!_cityPlayback||_originalMapSurface->canSaveAppWorld());
+        return bool(_nativeState);
+    }
+    if(item.action==@selector(onWorldOpen:))return (_navBar.selectedSegment==0||_navBar.selectedSegment==7)&&bool(_originalMapSurface);
     if(item.action==@selector(onWorldSave:))return _navBar.selectedSegment==7&&[self cityPlaybackSourceSelected]&&(!_cityPlayback||_originalMapSurface->canSaveAppWorld());
     if(item.action==@selector(onCityPlay:)||item.action==@selector(onCityPause:)||item.action==@selector(onCityStep:)){
         if(_navBar.selectedSegment!=7||![self cityPlaybackSourceSelected]||[self pendingCityChoice]!=game_lab::AppCampaignChoice::None)return NO;
@@ -2050,6 +2334,14 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
         @"H_daoist_bless.wav",
         @"H_confucian_bless.wav"
     ];
+    NSMutableArray<NSString*>* available=[NSMutableArray array];
+    if(_media){
+        for(NSString* track in _musicTracks){
+            NSString* relative=[NSString stringWithFormat:@"Audio/Music/%@",track];
+            if(relative.UTF8String&&_media->hasResource(relative.UTF8String))[available addObject:track];
+        }
+    }
+    _availableMusicTracks=[available copy];
 }
 
 - (void)refreshAudioStatus {
@@ -2057,6 +2349,10 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     _playPauseButton.title = _media->musicPlaying() ? @"⏸ 暂停" : @"▶ 播放";
     if (_movieSession) _movieSession->setAudioGain(_media->audioGain());
     _muteButton.title = _media->muted() ? @"🔇 取消静音" : @"🔊 静音";
+    if(_mainMenuAudioButton){
+        const BOOL playing=_media&&!_media->muted()&&_media->musicPlaying();
+        _mainMenuAudioButton.title=playing?@"🔊 音乐: 开":@"🔇 音乐: 关";
+    }
     if(_cityMusicButton)[self updateOriginalCityHUD];
 }
 
@@ -2095,17 +2391,27 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
 - (void)setupMainMenuView {
     _mainMenuView = [[NSView alloc] initWithFrame:_contentContainer.bounds];
     _mainMenuView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    
-    // Load China_FE_MainMenu.jpg
+    _mainMenuView.wantsLayer = YES;
+    _mainMenuView.layer.backgroundColor = [NSColor colorWithSRGBRed:0.06 green:0.04 blue:0.025 alpha:1.0].CGColor;
+
+    // Load original DATA/China_FE_MainMenu.jpg; fall back to self-authored TitleBackdrop.jpg.
     const auto decoded = _media->jpeg("DATA/China_FE_MainMenu.jpg");
+    const BOOL usingOriginalArt = decoded.valid();
     _mainMenuImageView = [[NSImageView alloc] initWithFrame:_mainMenuView.bounds];
-    presentPixels(_mainMenuImageView, decoded.width, decoded.height, decoded.pixelsBGRA);
+    if (usingOriginalArt) {
+        presentPixels(_mainMenuImageView, decoded.width, decoded.height, decoded.pixelsBGRA);
+        _mainMenuImageView.imageScaling = NSImageScaleAxesIndependently;
+    } else {
+        _mainMenuImageView.image = loadSelfAuthoredImage(@"TitleBackdrop.jpg");
+        _mainMenuImageView.imageScaling = NSImageScaleProportionallyUpOrDown;
+        _mainMenuImageView.imageAlignment = NSImageAlignCenter;
+    }
     _mainMenuImage = _mainMenuImageView.image;
-    _mainMenuImageView.imageScaling = NSImageScaleAxesIndependently;
     _mainMenuImageView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [_mainMenuView addSubview:_mainMenuImageView];
-    
+
     OriginalTitleMenuRack* menuOverlay=[[OriginalTitleMenuRack alloc] initWithFrame:_mainMenuView.bounds];
+    menuOverlay.usesBackdropLayout = !usingOriginalArt;
     menuOverlay.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
     menuOverlay.accessibilityIdentifier=@"original-title-menu-rack";
     [_mainMenuView addSubview:menuOverlay];
@@ -2129,6 +2435,15 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     [menuOverlay setNeedsLayout:YES];
     [menuOverlay layoutSubtreeIfNeeded];
 
+    // Sibling floating audio toggle pill (kept outside menuOverlay so the rack stays 5 buttons).
+    _mainMenuAudioButton=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(22,18,124,30)];
+    _mainMenuAudioButton.title=(_media&&!_media->muted()&&_media->musicPlaying())?@"🔊 音乐: 开":@"🔇 音乐: 关";
+    _mainMenuAudioButton.chromeFontSize=12.0;
+    _mainMenuAudioButton.autoresizingMask=NSViewMaxXMargin|NSViewMaxYMargin;
+    _mainMenuAudioButton.target=self;
+    _mainMenuAudioButton.action=@selector(onCityMusic:);
+    _mainMenuAudioButton.accessibilityIdentifier=@"main-menu-audio-toggle";
+    [_mainMenuView addSubview:_mainMenuAudioButton];
 }
 
 - (void)onChooseOriginalCampaign:(id)sender {
@@ -2138,6 +2453,8 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
         const auto art=_media?_media->jpeg("DATA/China_FE_CampaignSelection.jpg"):game_lab::DecodedImage{};
         if(art.valid())
             _campaignBrowserPanel.backgroundImage=imageFromPixels(art.width,art.height,art.pixelsBGRA);
+        else
+            _campaignBrowserPanel.backgroundImage=loadSelfAuthoredImage(@"TitleBackdrop.jpg");
         __weak EmperorAppDelegate* weakSelf=self;
         // A real player presses the browser's 开始战役 button, so begin running
         // the city right away and, when audio is not muted, bring up peaceful
@@ -3651,6 +3968,19 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         EmperorAppDelegate* owner=weakSelf;if(!owner||owner->_cityIndustry.hidden)return;
         NSMenuItem* item=[[NSMenuItem alloc] init];item.tag=direction;[owner onCityAdjustWages:item];
     };
+    _cityIndustry.onAdjustPriority=^(int category,int direction){
+        EmperorAppDelegate* owner=weakSelf;if(!owner||category<0)return;
+        NSMenuItem* item=[[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+        item.tag=NSInteger(category)*2+(direction>0?1:0);
+        [owner onCityAdjustLaborPriority:item];
+        const auto* city=(owner->_cityPlayback&&owner->_originalMapSurface)?owner->_originalMapSurface->cityPlaybackState():nullptr;
+        [owner->_cityIndustry updateFrom:city preview:[owner cityRatePreview:NO]];
+        if(owner->_cityAdvisorsPanel)[owner refreshCityAdvisors];
+    };
+    _cityIndustry.onOpenAdvisors=^{
+        EmperorAppDelegate* owner=weakSelf;if(!owner)return;
+        [owner onCityAdvisors:nil];
+    };
     _cityPalette.industryPanel=_cityIndustry;
     [_cityPalette addSubview:_cityIndustry];
     _cityCommerce=[[OriginalCommerceView alloc] initWithFrame:NSMakeRect(0,0,160,224)];
@@ -4045,6 +4375,12 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _citySidebarPillarArtView.frame=NSZeroRect;_citySidebarPillarArtView.hidden=YES;
     _cityStatusBar.frame=NSMakeRect(0,0,mapWidth,trimHeight);
     _cityBottomTrimArtView.frame=_cityStatusBar.bounds;
+    // Outcome banner card stays strictly inside the map viewport below the 40pt
+    // top bar so _cityProceedButton / _cityEnterButton remain clickable.
+    if(_cityOutcomeBanner){
+        _cityOutcomeBanner.frame=NSMakeRect(0,contentY,mapWidth,contentHeight);
+        [_cityOutcomeBanner setNeedsLayout:YES];
+    }
     [self layoutCityToast];
     for(NSView* line in _cityHairlines){line.frame=NSZeroRect;line.hidden=YES;}
     // Backing construction popup stays active for tests/placement but is
@@ -4162,8 +4498,47 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         if(item.action==@selector(onCityMusic:))
             entry.state=_media&&_media->musicPlaying()?NSControlStateValueOn:NSControlStateValueOff;
         [menu addItem:entry];
+        if(item.action==@selector(onCityMusic:)){
+            NSMenuItem* sfxItem=[[NSMenuItem alloc] initWithTitle:@"音效开关" action:@selector(onCitySfxToggle:) keyEquivalent:@""];
+            sfxItem.target=self;
+            sfxItem.state=(_media&&_media->sfxEnabled())?NSControlStateValueOn:NSControlStateValueOff;
+            [menu addItem:sfxItem];
+            NSMenuItem* volItem=[[NSMenuItem alloc] initWithTitle:@"音量调节" action:nil keyEquivalent:@""];
+            NSMenu* volMenu=[[NSMenu alloc] initWithTitle:@"音量调节"];
+            const double curGain=_media?_media->audioGain():0.0;
+            const BOOL isMuted=!_media||_media->muted();
+            const struct {NSString* title;NSInteger pct;} presets[]={
+                {@"100%",100},{@"75%",75},{@"50%",50},{@"25%",25},{@"静音",0}};
+            for(const auto& p:presets){
+                NSMenuItem* entryVol=[[NSMenuItem alloc] initWithTitle:p.title action:@selector(onCityVolumePreset:) keyEquivalent:@""];
+                entryVol.target=self;entryVol.tag=p.pct;
+                if(p.pct==0)entryVol.state=isMuted?NSControlStateValueOn:NSControlStateValueOff;
+                else if(!isMuted&&std::abs(curGain-double(p.pct)/100.0)<0.06)entryVol.state=NSControlStateValueOn;
+                [volMenu addItem:entryVol];
+            }
+            volItem.submenu=volMenu;
+            [menu addItem:volItem];
+        }
     }
     return menu;
+}
+- (void)onCitySfxToggle:(id)sender {
+    (void)sender;
+    if(!_media)return;
+    _media->setSfxEnabled(!_media->sfxEnabled());
+    [self refreshAudioStatus];
+}
+- (void)onCityVolumePreset:(NSMenuItem*)sender {
+    if(!_media||!sender)return;
+    if(sender.tag<=0){
+        _media->setMuted(true);
+    }else{
+        const double vol=std::clamp(double(sender.tag)/100.0,0.0,1.0);
+        if(_volumeSlider)_volumeSlider.doubleValue=vol;
+        _media->setVolume(vol);
+        if(_media->muted())_media->setMuted(false);
+    }
+    [self refreshAudioStatus];
 }
 - (void)onCityOptionsMenu:(id)sender {
     NSMenu* menu=[self cityOptionsMenu];
@@ -4643,7 +5018,12 @@ static NSString* availableWorldName(NSURL* folder,NSString* stem) {
     return url;
 }
 - (NSImage*)originalWorldCPUImage:(const game_lab::DecodedImage&)pixels {
-    return imageFromPixels(pixels.width,pixels.height,pixels.pixelsBGRA);
+    CGImageRef image=game_lab::createCGImageFromPremultipliedBGRA(
+        pixels.width,pixels.height,pixels.pixelsBGRA,cachedSRGBColorSpace());
+    if(!image)return nil;
+    NSImage* result=[[NSImage alloc] initWithCGImage:image size:NSMakeSize(pixels.width,pixels.height)];
+    CGImageRelease(image);
+    return result;
 }
 - (void)applyCityPresentationControls {
     if(_originalMapBitPicker.indexOfSelectedItem<0||_originalMapBitPicker.indexOfSelectedItem>32)[_originalMapBitPicker selectItemAtIndex:0];
@@ -5146,31 +5526,70 @@ static NSString* cityTributePanelText(const game_lab::AppCityNotifications* noti
         if(!_cityNoticeSelection||!notices->find(*_cityNoticeSelection))_cityNoticeSelection=notices->nextPending();
     }
     if(!_cityNoticesPanel){
-        _cityNoticesPanel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,660,400)
+        _cityNoticesPanel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,660,440)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable
             backing:NSBackingStoreBuffered defer:NO];
         _cityNoticesPanel.title=@"城市消息";_cityNoticesPanel.releasedWhenClosed=NO;
         _cityNoticesPanel.hidesOnDeactivate=NO;
-        _cityNoticesPanel.minSize=NSMakeSize(580,300);
-        NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(16,68,628,316)];
+        _cityNoticesPanel.minSize=NSMakeSize(580,320);
+        NSView* content=_cityNoticesPanel.contentView;
+        content.wantsLayer=YES;
+        content.layer.backgroundColor=[NSColor colorWithSRGBRed:0.085 green:0.055 blue:0.028 alpha:1.0].CGColor;
+
+        NSTextField* header=[NSTextField labelWithString:@"城市消息与年贡记录"];
+        header.frame=NSMakeRect(20,398,620,28);
+        header.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+        header.font=[NSFont systemFontOfSize:18 weight:NSFontWeightBold];
+        header.textColor=[NSColor colorWithSRGBRed:1.0 green:0.88 blue:0.54 alpha:1.0];
+        [content addSubview:header];
+
+        NSView* rule=[[NSView alloc] initWithFrame:NSMakeRect(20,391,620,1)];
+        rule.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+        rule.wantsLayer=YES;
+        rule.layer.backgroundColor=[NSColor colorWithSRGBRed:0.86 green:0.68 blue:0.34 alpha:0.75].CGColor;
+        [content addSubview:rule];
+
+        NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(20,70,620,310)];
         scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;scroll.hasVerticalScroller=YES;
+        scroll.borderType=NSNoBorder;scroll.drawsBackground=YES;
+        scroll.backgroundColor=[NSColor colorWithSRGBRed:0.055 green:0.036 blue:0.018 alpha:0.95];
+        scroll.wantsLayer=YES;scroll.layer.cornerRadius=5;
+        scroll.layer.borderWidth=1.0;
+        scroll.layer.borderColor=[NSColor colorWithSRGBRed:0.72 green:0.55 blue:0.26 alpha:0.55].CGColor;
         _cityNoticesText=[[NSTextView alloc] initWithFrame:scroll.bounds];_cityNoticesText.editable=NO;
-        _cityNoticesText.font=[NSFont systemFontOfSize:15];_cityNoticesText.autoresizingMask=NSViewWidthSizable;
+        _cityNoticesText.drawsBackground=YES;
+        _cityNoticesText.backgroundColor=[NSColor colorWithSRGBRed:0.055 green:0.036 blue:0.018 alpha:0.95];
+        _cityNoticesText.textColor=[NSColor colorWithSRGBRed:0.96 green:0.90 blue:0.76 alpha:1.0];
+        _cityNoticesText.font=[NSFont monospacedSystemFontOfSize:13.5 weight:NSFontWeightRegular];
+        _cityNoticesText.textContainerInset=NSMakeSize(10,10);
+        _cityNoticesText.autoresizingMask=NSViewWidthSizable;
         _cityNoticesText.textContainer.widthTracksTextView=YES;_cityNoticesText.verticallyResizable=YES;
         _cityNoticesText.accessibilityIdentifier=@"original-city-notices-text";
-        scroll.documentView=_cityNoticesText;[_cityNoticesPanel.contentView addSubview:scroll];
-        _cityNoticeAccept=[NSButton buttonWithTitle:@"接受" target:self action:@selector(onAcceptCityNotice:)];
-        _cityNoticeAccept.frame=NSMakeRect(16,20,120,30);_cityNoticeAccept.enabled=NO;
-        _cityNoticeAccept.accessibilityIdentifier=@"original-city-notice-accept";[_cityNoticesPanel.contentView addSubview:_cityNoticeAccept];
-        _cityNoticeReject=[NSButton buttonWithTitle:@"拒绝" target:self action:@selector(onRejectCityNotice:)];
-        _cityNoticeReject.frame=NSMakeRect(148,20,120,30);_cityNoticeReject.enabled=NO;
-        _cityNoticeReject.accessibilityIdentifier=@"original-city-notice-reject";[_cityNoticesPanel.contentView addSubview:_cityNoticeReject];
-        _cityNoticeNext=[NSButton buttonWithTitle:@"下一条待处理" target:self action:@selector(onNextCityNotice:)];
-        _cityNoticeNext.frame=NSMakeRect(280,20,150,30);_cityNoticeNext.enabled=NO;
-        _cityNoticeNext.accessibilityIdentifier=@"original-city-notice-next";[_cityNoticesPanel.contentView addSubview:_cityNoticeNext];
-        NSButton* close=[NSButton buttonWithTitle:@"关闭" target:self action:@selector(onCloseCityNotices:)];
-        close.frame=NSMakeRect(544,20,100,30);close.autoresizingMask=NSViewMinXMargin;
-        close.accessibilityIdentifier=@"original-city-notices-close";[_cityNoticesPanel.contentView addSubview:close];
+        scroll.documentView=_cityNoticesText;[content addSubview:scroll];
+
+        ImperialChromeButton* acceptBtn=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(20,18,116,34)];
+        acceptBtn.title=@"接受";acceptBtn.chromeFontSize=13.5;acceptBtn.enabled=NO;
+        acceptBtn.target=self;acceptBtn.action=@selector(onAcceptCityNotice:);
+        acceptBtn.accessibilityIdentifier=@"original-city-notice-accept";
+        _cityNoticeAccept=acceptBtn;[content addSubview:_cityNoticeAccept];
+
+        ImperialChromeButton* rejectBtn=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(148,18,116,34)];
+        rejectBtn.title=@"拒绝";rejectBtn.chromeFontSize=13.5;rejectBtn.enabled=NO;
+        rejectBtn.target=self;rejectBtn.action=@selector(onRejectCityNotice:);
+        rejectBtn.accessibilityIdentifier=@"original-city-notice-reject";
+        _cityNoticeReject=rejectBtn;[content addSubview:_cityNoticeReject];
+
+        ImperialChromeButton* nextBtn=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(276,18,150,34)];
+        nextBtn.title=@"下一条待处理";nextBtn.chromeFontSize=13.5;nextBtn.enabled=NO;
+        nextBtn.target=self;nextBtn.action=@selector(onNextCityNotice:);
+        nextBtn.accessibilityIdentifier=@"original-city-notice-next";
+        _cityNoticeNext=nextBtn;[content addSubview:_cityNoticeNext];
+
+        ImperialChromeButton* close=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(536,18,104,34)];
+        close.title=@"关闭";close.chromeFontSize=13.5;close.keyEquivalent=@"\e";
+        close.autoresizingMask=NSViewMinXMargin;
+        close.target=self;close.action=@selector(onCloseCityNotices:);
+        close.accessibilityIdentifier=@"original-city-notices-close";[content addSubview:close];
         [_cityNoticesPanel center];
     }
     [self updateCityPlaybackStatusText];
@@ -5817,17 +6236,55 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     auto* resolver=[self cityPreviewResolver];
     const bool path=type==game_lab::buildingPreviewRoadType||type==game_lab::buildingPreviewDitchType||
         game_lab::buildingPreviewWallType(type);
+    // Track painted screen bounds analytically so hover never scans millions of empty pixels.
+    uint32_t x0=layer.width,y0=layer.height,x1=0,y1=0;
+    const double previewScale=std::max(0.0,game_lab::originalMapEffectiveScale(camera));
+    const auto expandBounds=[&](int bx0,int by0,int bx1,int by1){
+        const int cx0=std::clamp(bx0,0,int(layer.width));
+        const int cy0=std::clamp(by0,0,int(layer.height));
+        const int cx1=std::clamp(bx1,0,int(layer.width));
+        const int cy1=std::clamp(by1,0,int(layer.height));
+        if(cx1>cx0&&cy1>cy0){
+            x0=std::min(x0,uint32_t(cx0));y0=std::min(y0,uint32_t(cy0));
+            x1=std::max(x1,uint32_t(cx1));y1=std::max(y1,uint32_t(cy1));
+        }
+    };
+    const auto expandDiamond=[&](int tx,int ty){
+        if(!(previewScale>0))return;
+        const auto [cx,cy]=game_lab::building_preview_detail::anchor(camera,tx,ty);
+        const double hw=39.0*previewScale,hh=20.0*previewScale;
+        expandBounds(int(std::floor(cx-hw)),int(std::floor(cy-hh)),
+                     int(std::ceil(cx+hw)),int(std::ceil(cy+hh)));
+    };
+    const auto expandSprite=[&](const game_lab::BuildingPreviewSprite& sprite,int ox,int oy){
+        if(!(previewScale>0))return;
+        const auto [ax,ay]=game_lab::building_preview_detail::anchor(camera,ox,oy);
+        for(const auto& spLayer:sprite.layers){
+            if(!spLayer.image)continue;
+            const double L=ax+spLayer.left*previewScale,T=ay+spLayer.top*previewScale;
+            expandBounds(int(std::floor(L)),int(std::floor(T)),
+                         int(std::ceil(L+spLayer.image->width*previewScale)),
+                         int(std::ceil(T+spLayer.image->height*previewScale)));
+        }
+    };
     // Translucent red blocked cell (0.90,0.10,0.08 at 0.62), premultiplied ARGB.
     constexpr uint32_t blocked=0x9E8E100Du;
     const auto paint=[&](const game_lab::BuildingPreviewPlacement& plot,const game_lab::BuildingPreviewSprite* sprite){
-        for(const auto& t:plot.tiles)if(t.state==game_lab::TilePreviewState::Valid)
+        for(const auto& t:plot.tiles)if(t.state==game_lab::TilePreviewState::Valid){
+            expandDiamond(t.x,t.y);
             game_lab::paintBuildingPreviewDiamond(layer,camera,t.x,t.y,game_lab::buildingPreviewLegalColor(plot));
+        }
         // Valid ghosts keep their artwork readable; refused ones lean red.
-        if(sprite)game_lab::blendBuildingPreviewSprite(layer,camera,*sprite,plot.originX,plot.originY,
-            plot.allValid?215:170,game_lab::buildingPreviewGhostTint(plot),
-            plot.allValid&&!plot.fengShuiWarning?0.10f:0.25f);
-        for(const auto& t:plot.tiles)if(t.state==game_lab::TilePreviewState::Blocked)
+        if(sprite){
+            expandSprite(*sprite,plot.originX,plot.originY);
+            game_lab::blendBuildingPreviewSprite(layer,camera,*sprite,plot.originX,plot.originY,
+                plot.allValid?215:170,game_lab::buildingPreviewGhostTint(plot),
+                plot.allValid&&!plot.fengShuiWarning?0.10f:0.25f);
+        }
+        for(const auto& t:plot.tiles)if(t.state==game_lab::TilePreviewState::Blocked){
+            expandDiamond(t.x,t.y);
             game_lab::paintBuildingPreviewDiamond(layer,camera,t.x,t.y,blocked);
+        }
     };
     if(item->clearing){
         if(!city||!city->buildingContext){[view clearPreviewImage];return;}
@@ -5839,10 +6296,14 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         // Use a muted contrasting colour for protected tiles, which are not
         // in the set that will actually be removed.
         constexpr uint32_t protectedSlate=0x901E2E45u;
-        for(const auto& p:plan.affected)
+        for(const auto& p:plan.affected){
+            expandDiamond(p.first,p.second);
             game_lab::paintBuildingPreviewDiamond(layer,camera,p.first,p.second,blocked);
-        for(const auto& p:plan.protectedCells)
+        }
+        for(const auto& p:plan.protectedCells){
+            expandDiamond(p.first,p.second);
             game_lab::paintBuildingPreviewDiamond(layer,camera,p.first,p.second,protectedSlate);
+        }
         _cityPreviewDragCount=plan.affected.size();
         _cityPreviewDragCost=plan.estimate;
         _cityPreviewReason=plan.includesMarket?"包含整座集市，不只拆单个铺位":plan.reason;
@@ -5890,10 +6351,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         if(!plot.allValid)_cityPreviewReason=plot.reason;
         else if(plot.fengShuiWarning)_cityPreviewReason="风水不佳，仍可建造";
     }
-    // Publish only the painted bounds so AppKit composites a small image.
-    uint32_t x0=layer.width,y0=layer.height,x1=0,y1=0;
-    for(uint32_t y=0;y<layer.height;++y){const uint32_t* row=layer.pixelsBGRA.data()+size_t(y)*layer.width;
-        for(uint32_t x=0;x<layer.width;++x)if(row[x]){x0=std::min(x0,x);x1=std::max(x1,x+1);y0=std::min(y0,y);y1=std::max(y1,y+1);}}
+    // Publish only the computed dirty bounds so AppKit composites a small image.
     if(x1<=x0||y1<=y0){[view clearPreviewImage];return;}
     std::vector<uint32_t> crop(size_t(x1-x0)*(y1-y0));
     for(uint32_t y=y0;y<y1;++y)std::copy_n(layer.pixelsBGRA.begin()+size_t(y)*layer.width+x0,x1-x0,crop.begin()+size_t(y-y0)*(x1-x0));
@@ -6600,6 +7058,9 @@ static NSString* cityHouseTaxStatus(const game_lab::OriginalBuildingUpdateInputs
 - (void)showCityFireNotices {
     if(!_cityPlayback || !_cityPlayback->hasFireNotice())return;
     [self stopCityPlaybackTimer];
+    if(_media&&!_media->muted()&&_media->sfxEnabled()&&_media->hasResource("Audio/Wavs/Fire.wav")){
+        _media->playSfx("Audio/Wavs/Fire.wav");
+    }
     // HYPOTHESIS(fire-notice-presentation): the observed message-220 OK
     // dismisses the notice; the native alert presents the same interruption.
     while(_cityPlayback && _cityPlayback->hasFireNotice()){
@@ -6758,7 +7219,15 @@ static NSString* cityTributeMessageKey(const game_lab::AppCityNotifications& not
 - (void)refreshCityMinimap {
     if(!_cityMinimap)return;
     if(!_originalMapResult.terrain.valid()||!_cityImageCamera){if(!_originalMapResult.terrain.valid())[_cityMinimap clearTerrain];return;}
-    [_cityMinimap updateCamera:*_cityImageCamera objects:[self cityMinimapObjects]];
+    const uint64_t revision=_originalMapSurface?_originalMapSurface->worldRevision():0;
+    if(!_cityMinimapObjectsValid||_cityMinimapObjectsRevision!=revision||
+       _cityMinimapObjectsSource!=_originalSourceRelative){
+        _cityMinimapObjectsCache=[self cityMinimapObjects];
+        _cityMinimapObjectsRevision=revision;
+        _cityMinimapObjectsSource=_originalSourceRelative;
+        _cityMinimapObjectsValid=YES;
+    }
+    [_cityMinimap updateCamera:*_cityImageCamera objects:_cityMinimapObjectsCache];
 }
 - (game_lab::OriginalMapCamera)currentCityCamera {
     if(_cityImageCamera&&_cityImageCamera->width&&_cityImageCamera->height)return *_cityImageCamera;
@@ -7743,31 +8212,36 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
 }
 - (NSString*)recommendedMusicTrackForCurrentContext {
     if(!_media)return nil;
-    const auto isAvailable=[&](NSString* filename)->BOOL{
-        if(!filename.length)return NO;
-        NSString* relative=[NSString stringWithFormat:@"Audio/Music/%@",filename];
-        const char* path=relative.UTF8String;
-        return path&&!_media->resourcePath(path).empty();
-    };
+    NSArray<NSString*>* tracks=_availableMusicTracks;
+    if(!tracks){
+        NSMutableArray<NSString*>* available=[NSMutableArray array];
+        for(NSString* track in _musicTracks){
+            NSString* relative=[NSString stringWithFormat:@"Audio/Music/%@",track];
+            if(relative.UTF8String&&_media->hasResource(relative.UTF8String))[available addObject:track];
+        }
+        _availableMusicTracks=[available copy];
+        tracks=_availableMusicTracks;
+    }
     // HYPOTHESIS(campaign-soundtrack-routing): DATA1024's exact menu/era/track
     // bindings have not been traced yet. Use only peaceful families here and
     // keep BAT* reserved for explicit Tab 3/jukebox playback. Verification:
     // compare a logged original session's selected track with this mapping.
     const auto choice=[self pendingCityChoice];
     if(_navBar.selectedSegment==7){
-        if(choice==game_lab::AppCampaignChoice::Proceed){
-            for(NSString* track in _musicTracks)
-                if([track hasPrefix:@"VIC1"]&&isAvailable(track))
+        if(choice==game_lab::AppCampaignChoice::Proceed||
+           choice==game_lab::AppCampaignChoice::CampaignComplete){
+            for(NSString* track in tracks)
+                if([track hasPrefix:@"VIC1"])
                     return [NSString stringWithFormat:@"Audio/Music/%@",track];
-            for(NSString* track in _musicTracks)
-                if([track hasPrefix:@"VIC2"]&&isAvailable(track))
+            for(NSString* track in tracks)
+                if([track hasPrefix:@"VIC2"])
                     return [NSString stringWithFormat:@"Audio/Music/%@",track];
         }
         // Peaceful campaign city: map campaign identity + mission index onto a
         // stable BG01..BG12 choice so every dynasty gets calm background music.
         NSMutableArray<NSString*>* backgrounds=[NSMutableArray array];
-        for(NSString* track in _musicTracks)
-            if([track hasPrefix:@"BG"]&&isAvailable(track))[backgrounds addObject:track];
+        for(NSString* track in tracks)
+            if([track hasPrefix:@"BG"])[backgrounds addObject:track];
         if(backgrounds.count){
             const auto* mission=[self selectedCampaignMission];
             std::string key="campaign-city";
@@ -7784,11 +8258,11 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
             return [NSString stringWithFormat:@"Audio/Music/%@",track];
         }
     }else if(_navBar.selectedSegment==0){
-        for(NSString* track in _musicTracks)
-            if([track hasPrefix:@"MENU1"]&&isAvailable(track))
+        for(NSString* track in tracks)
+            if([track hasPrefix:@"MENU1"])
                 return [NSString stringWithFormat:@"Audio/Music/%@",track];
-        for(NSString* track in _musicTracks)
-            if([track hasPrefix:@"BG"]&&isAvailable(track))
+        for(NSString* track in tracks)
+            if([track hasPrefix:@"BG"])
                 return [NSString stringWithFormat:@"Audio/Music/%@",track];
     }
     return nil;
@@ -7809,19 +8283,17 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     // HYPOTHESIS(campaign-soundtrack-routing): starting music from the peaceful
     // city selects the context track (BG*/VIC*), never the alphabetically first
     // BAT1 battle track that the old default picked.
-    if(!_media->musicPlaying()){
+    if(_media->musicPlaying()){
+        _media->toggleMusic();
+    }else{
+        if(_media->muted())_media->setMuted(false);
         NSString* chosen=[self recommendedMusicTrackForCurrentContext];
         if(chosen.length&&![chosen isEqualToString:_currentMusicRelativePath]){
-            // Record the track while muted so the toggle below remains the
-            // single play/pause transition and nothing starts before the click.
-            const bool wasMuted=_media->muted();
-            if(!wasMuted)_media->setMuted(true);
             [self playMusicTrack:chosen];
-            if(!wasMuted)_media->setMuted(false);
+        }else{
+            _media->toggleMusic();
         }
     }
-    if(_media->muted())_media->setMuted(false);
-    _media->toggleMusic();
     [self refreshAudioStatus];
     [self updateOriginalCityHUD];
 }
@@ -7842,11 +8314,11 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     }else if(!_originalSourceRelative.empty()){
         date=[NSString stringWithFormat:@"来源 %@",[NSString stringWithUTF8String:_originalSourceRelative.c_str()]];
     }
-    [_cityAgriculture updateFrom:city];
-    [_cityIndustry updateFrom:city preview:[self cityRatePreview:NO]];
+    if(!_cityAgriculture.hidden)[_cityAgriculture updateFrom:city];
+    if(!_cityIndustry.hidden||_cityIndustry.reportPanel.visible)[_cityIndustry updateFrom:city preview:[self cityRatePreview:NO]];
     if(!_cityGovernment.hidden||_cityGovernment.report.visible)[_cityGovernment updateFrom:city];
     if(!_cityCommerce.hidden)[_cityCommerce updateFrom:city names:[self cityGoalNames]];
-    [_cityPopulation updateFrom:city&&city->buildingContext?&*city->buildingContext:nullptr mode:_cityOverlayMode];
+    if(!_cityPopulation.hidden)[_cityPopulation updateFrom:city&&city->buildingContext?&*city->buildingContext:nullptr mode:_cityOverlayMode];
     _cityHUDTreasury.stringValue=treasury;_cityHUDPopulation.stringValue=population;_cityHUDDate.stringValue=date;
     _cityHUDYearElement.stringValue=year?game_lab::originalCityElementName(year->element):@"";
     _cityHUDYearAnimal.stringValue=year?game_lab::originalCityAnimalName(year->animal):@"";
@@ -7948,6 +8420,50 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     if(waiting)text=[NSString stringWithFormat:@"%@%@",
         complete?@"战役完成":choice==game_lab::AppCampaignChoice::Proceed?@"已达成胜利目标":choice==game_lab::AppCampaignChoice::Bankruptcy?@"任务失败：城市连续负债 36 个月；可打开先前存档重试":@"关卡已结算，请进入下一城",
         message.length?[NSString stringWithFormat:@" · %@",message]:@""];
+    if(choice!=_cityLastOutcomeChoice){
+        _cityLastOutcomeChoice=choice;
+        if(!waiting){
+            _cityOutcomeBanner.hidden=YES;
+        }else if(_originalMapView){
+            if(!_cityOutcomeBanner){
+                _cityOutcomeBanner=[[OriginalOutcomeBannerView alloc] initWithFrame:NSMakeRect(0,8,798,720)];
+                __weak EmperorAppDelegate* weakOutcomeSelf=self;
+                _cityOutcomeBanner.onPrimaryAction=^{
+                    EmperorAppDelegate* owner=weakOutcomeSelf;
+                    if(!owner)return;
+                    const auto c=[owner pendingCityChoice];
+                    if(c==game_lab::AppCampaignChoice::Proceed)[owner onCityProceed:nil];
+                    else [owner onCityEnter:nil];
+                };
+                _cityOutcomeBanner.onInspectCity=^{
+                    EmperorAppDelegate* owner=weakOutcomeSelf;
+                    if(owner&&owner->_cityOutcomeBanner)owner->_cityOutcomeBanner.hidden=YES;
+                };
+                [_originalMapView addSubview:_cityOutcomeBanner];
+            }
+            const BOOL isFail=choice==game_lab::AppCampaignChoice::Bankruptcy;
+            NSString* outcomeTitle=complete?@"战役完成"
+                :isFail?@"城市破产"
+                :choice==game_lab::AppCampaignChoice::Proceed?@"使命达成"
+                :@"关卡已结算";
+            NSString* primaryTitle=complete?@"返回主菜单"
+                :isFail?@"读取存档"
+                :choice==game_lab::AppCampaignChoice::Proceed?@"继续下一关"
+                :@"进入下一座城市";
+            NSString* summary=[NSString stringWithFormat:@"%@  ·  %@  ·  %@",
+                _cityHUDDate.stringValue?:@"日期 —",
+                _cityHUDPopulation.stringValue?:@"人口 —",
+                _cityHUDTreasury.stringValue?:@"国库 —"];
+            NSImage* header=nil;
+            if(_media){
+                const auto art=_media->jpeg(isFail?"DATA/China_Defeat.jpg":"DATA/China_Victory.jpg");
+                if(art.valid())header=imageFromPixels(art.width,art.height,art.pixelsBGRA);
+            }
+            if(!header&&!isFail)header=loadSelfAuthoredImage(@"VictoryBanner.jpg");
+            [_cityOutcomeBanner configureTitle:outcomeTitle summary:summary header:header primaryTitle:primaryTitle primaryIsFail:isFail];
+            _cityOutcomeBanner.hidden=NO;
+        }
+    }
     [self postCityToast:text];
     _cityNoticesButton.enabled=!waiting&&[self cityPlaybackSourceSelected];
     _cityGoalsButton.enabled=[self cityPlaybackSourceSelected]||[self selectedCampaignMission];
@@ -8174,8 +8690,9 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     _movieStatusLabel.accessibilityIdentifier = @"movie-status";
     [_movieView addSubview:_movieStatusLabel];
 
-    _movieImageView = [[MovieSkipImageView alloc] initWithFrame:NSMakeRect(20, 220, 384, 288)];
+    _movieImageView = [[MovieSkipImageView alloc] initWithFrame:NSMakeRect(20, 20, _movieView.bounds.size.width - 40, std::max<CGFloat>(288, _movieView.bounds.size.height - 232))];
     _movieImageView.imageScaling = NSImageScaleProportionallyUpOrDown;
+    _movieImageView.imageAlignment = NSImageAlignCenter;
     _movieImageView.wantsLayer = YES;
     _movieImageView.layer.borderColor = [NSColor grayColor].CGColor;
     _movieImageView.layer.borderWidth = 1;
@@ -8185,8 +8702,13 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     };
     [_movieView addSubview:_movieImageView];
 
-    // Keep the fixed movie controls below navigation when the window is fitted to a shorter screen.
+    // Keep the fixed movie controls below navigation when the window is fitted to a shorter screen;
+    // let the video canvas expand/shrink proportionally with the window.
     for (NSView* control in _movieView.subviews) {
+        if (control == _movieImageView) {
+            control.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            continue;
+        }
         NSRect rect = control.frame;
         rect.origin.y += _movieView.bounds.size.height - 720;
         control.frame = rect;
@@ -8401,6 +8923,11 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
     NSString* pathStr = [_moviePathField stringValue];
     const std::string rel = pathStr.UTF8String ? pathStr.UTF8String : "";
     if (!_movieSession) _movieSession = _media->createMovieSession();
+    if (_media && _media->musicPlaying()) {
+        _resumeMusicAfterMovie = YES;
+        _media->toggleMusic();
+        [self refreshAudioStatus];
+    }
     if (_movieSession->currentRelativePath() != rel || _movieSession->resolvedPath().empty() || !_movieSession->hasActiveController()) {
         [self invalidateMovieTimer];
         _movieTickQueued = NO;
@@ -8492,6 +9019,18 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
 - (void)showTab:(NSInteger)idx {
     if(idx!=7){[_cityPlayerGoals removeFromSuperview];[_cityGovernment.report orderOut:nil];}
     if(idx!=2){[self stopSpriteSequence];[self renderSpriteSequence];}
+    if(idx!=5){
+        [self invalidateMovieTimer];
+        _movieTickQueued=NO;
+        if(_movieSession&&_movieSession->lastSnapshot().state==media_demo::State::Playing){
+            [self requestMovieAction:media_demo::Action::Pause frame:0];
+        }
+        if(_resumeMusicAfterMovie&&_media&&!_media->muted()&&!_media->musicPlaying()){
+            _resumeMusicAfterMovie=NO;
+            _media->toggleMusic();
+            [self refreshAudioStatus];
+        }
+    }
     [_navBar setSelectedSegment:idx];
     // Data-browser controls stay in the explicit Development surface. The home
     // and native city keep their normal save/continue/quit lifecycle unchanged.
@@ -8626,7 +9165,7 @@ int main(int argc, const char* argv[]) {
         // Cmd+Q is delivered through this main-menu key equivalent. Neither the
         // window nor the movie view can supply it, and without it the delegate
         // is never asked to terminate.
-        game_lab::installApplicationMainMenu(@"皇帝：龙之崛起");
+        game_lab::installApplicationMainMenu(@"皇帝：龙之崛起", @selector(orderFrontEmperorAboutPanel:));
         EmperorAppDelegate* delegate = [[EmperorAppDelegate alloc] initWithResourceRoot:plan.root selfAuthored:plan.bundledSelfAuthored];
         app.delegate = delegate;
         [app run];

@@ -296,7 +296,7 @@ static inline NSFont* OriginalAdvisorDigitFont(CGFloat size) {
     if(!(self=[super initWithContentRect:content
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskUtilityWindow
         backing:NSBackingStoreBuffered defer:NO]))return nil;
-    self.title=@"大臣 · Advisors";
+    self.title=@"内政大臣";
     self.releasedWhenClosed=NO;
     self.hidesOnDeactivate=NO;
     self.floatingPanel=YES;
@@ -393,11 +393,131 @@ static inline NSFont* OriginalAdvisorDigitFont(CGFloat size) {
     text.backgroundColor=OriginalAdvisorLacquerWellColor();
     text.drawsBackground=YES;
     text.insertionPointColor=OriginalAdvisorBrightGoldColor();
-    text.textContainerInset=NSMakeSize(14,12);
+    text.textContainerInset=NSMakeSize(18,16);
     text.autoresizingMask=NSViewWidthSizable;
     scroll.documentView=text;[page addSubview:scroll];
     [self addTabItem:title view:page];
     return text;
+}
+- (NSAttributedString*)formattedReport:(NSString*)raw sectionTitle:(NSString*)sectionTitle accentLine:(NSString*)accentLine {
+    NSMutableAttributedString* doc=[[NSMutableAttributedString alloc] init];
+    auto append=[&](NSString* str,NSDictionary* attrs){
+        if(!str.length)return;
+        [doc appendAttributedString:[[NSAttributedString alloc] initWithString:str attributes:attrs]];
+    };
+    NSMutableParagraphStyle* bannerStyle=[[NSMutableParagraphStyle alloc] init];
+    bannerStyle.paragraphSpacing=4.0;
+    bannerStyle.lineSpacing=2.0;
+    NSDictionary* bannerAttrs=@{
+        NSFontAttributeName:OriginalAdvisorFont(15.5,YES),
+        NSForegroundColorAttributeName:OriginalAdvisorBrightGoldColor(),
+        NSParagraphStyleAttributeName:bannerStyle};
+    NSMutableParagraphStyle* ruleStyle=[[NSMutableParagraphStyle alloc] init];
+    ruleStyle.paragraphSpacing=10.0;
+    NSDictionary* ruleAttrs=@{
+        NSFontAttributeName:OriginalAdvisorFont(10.0,NO),
+        NSForegroundColorAttributeName:[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.55],
+        NSParagraphStyleAttributeName:ruleStyle};
+    NSMutableParagraphStyle* sectionStyle=[[NSMutableParagraphStyle alloc] init];
+    sectionStyle.paragraphSpacingBefore=10.0;
+    sectionStyle.paragraphSpacing=4.0;
+    NSDictionary* sectionAttrs=@{
+        NSFontAttributeName:OriginalAdvisorFont(13.5,YES),
+        NSForegroundColorAttributeName:OriginalAdvisorGoldTextColor(),
+        NSParagraphStyleAttributeName:sectionStyle};
+    NSMutableParagraphStyle* accentStyle=[[NSMutableParagraphStyle alloc] init];
+    accentStyle.paragraphSpacing=8.0;
+    NSDictionary* accentAttrs=@{
+        NSFontAttributeName:OriginalAdvisorFont(13.5,YES),
+        NSForegroundColorAttributeName:OriginalAdvisorBrightGoldColor(),
+        NSParagraphStyleAttributeName:accentStyle};
+    NSMutableParagraphStyle* bodyStyle=[[NSMutableParagraphStyle alloc] init];
+    bodyStyle.lineSpacing=5.0;
+    bodyStyle.paragraphSpacing=6.0;
+    bodyStyle.headIndent=16.0;
+    NSDictionary* bodyAttrs=@{
+        NSFontAttributeName:OriginalAdvisorFont(13.0,NO),
+        NSForegroundColorAttributeName:OriginalAdvisorIvoryColor(),
+        NSParagraphStyleAttributeName:bodyStyle};
+    NSMutableParagraphStyle* metricLabelStyle=[[NSMutableParagraphStyle alloc] init];
+    metricLabelStyle.lineSpacing=4.0;
+    metricLabelStyle.paragraphSpacing=4.0;
+    metricLabelStyle.headIndent=16.0;
+    NSDictionary* metricLabelAttrs=@{
+        NSFontAttributeName:OriginalAdvisorFont(13.0,NO),
+        NSForegroundColorAttributeName:OriginalAdvisorIvoryColor(),
+        NSParagraphStyleAttributeName:metricLabelStyle};
+    NSDictionary* bulletAttrs=@{
+        NSFontAttributeName:OriginalAdvisorFont(12.0,YES),
+        NSForegroundColorAttributeName:OriginalAdvisorGoldColor(),
+        NSParagraphStyleAttributeName:metricLabelStyle};
+    NSDictionary* numberAttrs=@{
+        NSFontAttributeName:OriginalAdvisorDigitFont(13.0),
+        NSForegroundColorAttributeName:OriginalAdvisorBrightGoldColor(),
+        NSParagraphStyleAttributeName:metricLabelStyle};
+    NSDictionary* dimAttrs=@{
+        NSFontAttributeName:OriginalAdvisorFont(12.5,NO),
+        NSForegroundColorAttributeName:OriginalAdvisorDimGoldColor(),
+        NSParagraphStyleAttributeName:bodyStyle};
+
+    if(sectionTitle.length){
+        append([NSString stringWithFormat:@"◆ %@\n",sectionTitle],bannerAttrs);
+        append(@"────────────────────────────────────────────\n",ruleAttrs);
+    }
+    if(accentLine.length){
+        append([accentLine stringByAppendingString:@"\n"],accentAttrs);
+    }
+
+    NSString* source=raw?:@"";
+    NSArray<NSString*>* lines=[source componentsSeparatedByString:@"\n"];
+    BOOL sawContent=NO;
+    for(NSUInteger idx=0;idx<lines.count;++idx){
+        NSString* trimmed=[lines[idx] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if(!trimmed.length){
+            if(sawContent)append(@"\n",bodyAttrs);
+            continue;
+        }
+        sawContent=YES;
+        const BOOL isHeading=![trimmed containsString:@" · "]&&
+            ![trimmed containsString:@"："]&&![trimmed containsString:@":"]&&
+            trimmed.length<=16&&
+            ([trimmed hasSuffix:@"概览"]||[trimmed hasSuffix:@"设施"]||[trimmed hasSuffix:@"场所"]||
+             [trimmed hasSuffix:@"防御"]||[trimmed hasSuffix:@"进度"]||[trimmed hasSuffix:@"报告"]);
+        if(isHeading){
+            append([NSString stringWithFormat:@"▪ %@\n",trimmed],sectionAttrs);
+            continue;
+        }
+        if([trimmed containsString:@"尚无"]||[trimmed containsString:@"暂时无法"]||
+           [trimmed containsString:@"没有指定"]||[trimmed containsString:@"没有可读"]||
+           [trimmed containsString:@"尚未开始"]){
+            append([trimmed stringByAppendingString:@"\n"],dimAttrs);
+            continue;
+        }
+        // Split compact "A 1 · B 2" rows into bulleted metric lines for quick scanning.
+        NSArray<NSString*>* parts=[trimmed componentsSeparatedByString:@" · "];
+        for(NSString* part in parts){
+            NSString* item=[part stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+            if(!item.length)continue;
+            append(@"  •  ",bulletAttrs);
+            // Highlight numbers in bright monospaced gold for immediate readability.
+            NSRegularExpression* rx=[NSRegularExpression regularExpressionWithPattern:@"[0-9]+(?:/[0-9]+)?%?" options:0 error:nil];
+            NSArray<NSTextCheckingResult*>* matches=rx?[rx matchesInString:item options:0 range:NSMakeRange(0,item.length)]:@[];
+            NSUInteger cursor=0;
+            for(NSTextCheckingResult* m in matches){
+                if(m.range.location>cursor){
+                    append([item substringWithRange:NSMakeRange(cursor,m.range.location-cursor)],metricLabelAttrs);
+                }
+                append([item substringWithRange:m.range],numberAttrs);
+                cursor=NSMaxRange(m.range);
+            }
+            if(cursor<item.length)append([item substringFromIndex:cursor],metricLabelAttrs);
+            append(@"\n",metricLabelAttrs);
+        }
+    }
+    return doc;
+}
+- (void)setReportTextView:(NSTextView*)view raw:(NSString*)raw sectionTitle:(NSString*)sectionTitle accentLine:(NSString*)accentLine {
+    [view.textStorage setAttributedString:[self formattedReport:raw sectionTitle:sectionTitle accentLine:accentLine]];
 }
 - (void)buildFinanceTab {
     NSView* page=[[NSView alloc] initWithFrame:NSMakeRect(0,0,720,480)];
@@ -496,14 +616,12 @@ static inline NSFont* OriginalAdvisorDigitFont(CGFloat size) {
     _financeWages.stringValue=snapshot.wages.value(snapshot.wages.current);
     for(NSUInteger i=0;i<_laborValues.count&&i<snapshot.laborPriorities.size();++i)
         _laborValues[i].stringValue=snapshot.hasCity?[NSString stringWithFormat:@"%d",snapshot.laborPriorities[i]]:@"—";
-    _agricultureText.string=[NSString stringWithUTF8String:snapshot.agricultureSummary.c_str()];
-    _safetyText.string=[NSString stringWithUTF8String:snapshot.safetySummary.c_str()];
-    _religionText.string=[NSString stringWithUTF8String:snapshot.religionSummary.c_str()];
-    _militaryText.string=snapshot.hasCity
-        ?[NSString stringWithFormat:@"城市军事力量 %d\n\n%@",snapshot.militaryStrength,
-            [NSString stringWithUTF8String:snapshot.militarySummary.c_str()]]
-        :[NSString stringWithUTF8String:snapshot.militarySummary.c_str()];
-    _goalsText.string=[NSString stringWithUTF8String:snapshot.goalsSummary.c_str()];
+    [self setReportTextView:_agricultureText raw:[NSString stringWithUTF8String:snapshot.agricultureSummary.c_str()] sectionTitle:@"农业与工业" accentLine:nil];
+    [self setReportTextView:_safetyText raw:[NSString stringWithUTF8String:snapshot.safetySummary.c_str()] sectionTitle:@"安全与卫生" accentLine:nil];
+    [self setReportTextView:_religionText raw:[NSString stringWithUTF8String:snapshot.religionSummary.c_str()] sectionTitle:@"宗教与娱乐" accentLine:nil];
+    NSString* milAccent=snapshot.hasCity?[NSString stringWithFormat:@"城市军事力量  %d",snapshot.militaryStrength]:nil;
+    [self setReportTextView:_militaryText raw:[NSString stringWithUTF8String:snapshot.militarySummary.c_str()] sectionTitle:@"军事与防务" accentLine:milAccent];
+    [self setReportTextView:_goalsText raw:[NSString stringWithUTF8String:snapshot.goalsSummary.c_str()] sectionTitle:@"奇观与目标" accentLine:nil];
 }
 - (void)showCentered {
     [self center];

@@ -2,10 +2,12 @@
 #include "asset_bytes.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <filesystem>
 #include <stdexcept>
 #include <cerrno>
@@ -42,6 +44,138 @@ std::optional<uint32_t> sg3CompositeCols(const SG3SurfaceRecord& r) {
     if(r.tileSize&&r.tileSize!=cols)return std::nullopt;
     return cols;
 }
+inline uint32_t blendPremultipliedBGRA(uint32_t src,uint32_t dst,uint32_t alpha) {
+    const uint32_t inv=255u-alpha;
+    const uint32_t b=(src&255u)+(((dst&255u)*inv+127u)/255u);
+    const uint32_t g=((src>>8)&255u)+((((dst>>8)&255u)*inv+127u)/255u);
+    const uint32_t r=((src>>16)&255u)+((((dst>>16)&255u)*inv+127u)/255u);
+    const uint32_t a=alpha+(((dst>>24)*inv+127u)/255u);
+    return b|(g<<8)|(r<<16)|(a<<24);
+}
+void blitPremultipliedBGRA(const DecodedImage& src,DecodedImage& dst,int left,int top,int scale) {
+    const int64_t cw=dst.width,ch=dst.height,sw=src.width,sh=src.height;
+    if(scale==1) {
+        const int64_t x0=std::max<int64_t>(0,-int64_t(left));
+        const int64_t y0=std::max<int64_t>(0,-int64_t(top));
+        const int64_t x1=std::min<int64_t>(sw,cw-int64_t(left));
+        const int64_t y1=std::min<int64_t>(sh,ch-int64_t(top));
+        if(x0>=x1||y0>=y1)return;
+        const size_t dx0=size_t(int64_t(left)+x0);
+        const int64_t count=x1-x0;
+        for(int64_t y=y0;y<y1;++y) {
+            const uint32_t* sptr=src.pixelsBGRA.data()+size_t(y)*src.width+size_t(x0);
+            uint32_t* dptr=dst.pixelsBGRA.data()+size_t(int64_t(top)+y)*dst.width+dx0;
+            for(int64_t i=0;i<count;++i) {
+                const uint32_t p=sptr[i],a=p>>24;
+                if(!a)continue;
+                if(a==255u){dptr[i]=p;continue;}
+                dptr[i]=blendPremultipliedBGRA(p,dptr[i],a);
+            }
+        }
+        return;
+    }
+    const bool inside=int64_t(left)>=0&&int64_t(top)>=0&&
+        int64_t(left)+sw*scale<=cw&&int64_t(top)+sh*scale<=ch;
+    if(inside) {
+        for(int64_t y=0;y<sh;++y) {
+            const uint32_t* srow=src.pixelsBGRA.data()+size_t(y)*src.width;
+            const int64_t dyBase=int64_t(top)+y*scale;
+            for(int64_t x=0;x<sw;++x) {
+                const uint32_t p=srow[x],a=p>>24;if(!a)continue;
+                const int64_t dxBase=int64_t(left)+x*scale;
+                if(a==255u) {
+                    for(int sy=0;sy<scale;++sy) {
+                        uint32_t* drow=dst.pixelsBGRA.data()+size_t(dyBase+sy)*dst.width+size_t(dxBase);
+                        for(int sx=0;sx<scale;++sx)drow[sx]=p;
+                    }
+                } else {
+                    for(int sy=0;sy<scale;++sy) {
+                        uint32_t* drow=dst.pixelsBGRA.data()+size_t(dyBase+sy)*dst.width+size_t(dxBase);
+                        for(int sx=0;sx<scale;++sx)drow[sx]=blendPremultipliedBGRA(p,drow[sx],a);
+                    }
+                }
+            }
+        }
+        return;
+    }
+    for(int64_t y=0;y<sh;++y) {
+        const uint32_t* srow=src.pixelsBGRA.data()+size_t(y)*src.width;
+        const int64_t dyBase=int64_t(top)+y*scale;
+        for(int64_t x=0;x<sw;++x) {
+            const uint32_t p=srow[x],a=p>>24;if(!a)continue;
+            const int64_t dxBase=int64_t(left)+x*scale;
+            for(int sy=0;sy<scale;++sy) {
+                const int64_t yy=dyBase+sy;if(yy<0||yy>=ch)continue;
+                uint32_t* drow=dst.pixelsBGRA.data()+size_t(yy)*dst.width;
+                for(int sx=0;sx<scale;++sx) {
+                    const int64_t xx=dxBase+sx;if(xx<0||xx>=cw)continue;
+                    if(a==255u)drow[xx]=p;
+                    else drow[xx]=blendPremultipliedBGRA(p,drow[xx],a);
+                }
+            }
+        }
+    }
+}
+struct PairHash {
+    size_t operator()(const std::pair<uint32_t,size_t>& p)const noexcept {
+        uint64_t h=(uint64_t(p.first)<<32)^uint64_t(p.second);
+        h^=h>>33;h*=0xff51afd7ed558ccdULL;h^=h>>33;
+        return size_t(h);
+    }
+};
+struct CachedTilesetMeta {
+    uint32_t tileset=0,firstRecordId=0;size_t numImages=0;
+    bool operator==(const CachedTilesetMeta& o)const{
+        return tileset==o.tileset&&firstRecordId==o.firstRecordId&&numImages==o.numImages;
+    }
+};
+struct CachedSpriteSnapshot {
+    size_t tilesetPos=0,index=0;
+    int32_t width=0,height=0,mirrorOffset=0;
+    uint16_t type=0,tileSize=0;
+    uint32_t length=0,uncompressedLength=0;
+};
+struct CachedCompositeAnchor {
+    size_t tilesetPos=0,index=0;
+    uint32_t cols=0,width=0,height=0,cells=0;
+};
+struct CompositePrepassCacheEntry {
+    MapImageGridOrder order=MapImageGridOrder::FootprintOrigin;
+    uint32_t cropSide=0,cropOrigin=0;
+    size_t gridCells=0;
+    std::vector<CachedTilesetMeta> tilesetMeta;
+    std::vector<uint32_t> terrainFlags,stateImage;
+    std::vector<uint8_t> stateSubTile,stateDraw;
+    std::vector<CachedSpriteSnapshot> checkedRecords;
+    std::vector<int32_t> plan;
+    std::vector<CachedCompositeAnchor> anchors;
+    size_t compositeBlocks=0,compositeConfirmedCells=0,compositeRecoveredCells=0,
+           compositePartialBlocks=0,compositePartialBlockCells=0,
+           compositeMismatchedCells=0,compositeForeignCells=0;
+    std::vector<MapImageGridCompositeMismatch> compositeMismatches;
+    bool matches(const OriginalMapTerrain& terrain,const OriginalTerrainState& state,
+                 const std::vector<MapImageGridTileset>& tilesets,uint32_t cSide,uint32_t cOrigin,
+                 MapImageGridOrder ord)const {
+        if(order!=ord||cropSide!=cSide||cropOrigin!=cOrigin||gridCells!=terrain.flags.size()||
+           tilesetMeta.size()!=tilesets.size())return false;
+        for(size_t i=0;i<tilesets.size();++i) {
+            if(tilesetMeta[i].tileset!=tilesets[i].tileset||
+               tilesetMeta[i].firstRecordId!=tilesets[i].firstRecordId||
+               tilesetMeta[i].numImages!=tilesets[i].archive->numImages)return false;
+        }
+        if(std::memcmp(stateImage.data(),state.image.data(),gridCells*sizeof(uint32_t))!=0)return false;
+        if(std::memcmp(stateSubTile.data(),state.subTile.data(),gridCells*sizeof(uint8_t))!=0)return false;
+        if(std::memcmp(stateDraw.data(),state.draw.data(),gridCells*sizeof(uint8_t))!=0)return false;
+        if(std::memcmp(terrainFlags.data(),terrain.flags.data(),gridCells*sizeof(uint32_t))!=0)return false;
+        for(const auto& r:checkedRecords) {
+            const auto& s=tilesets[r.tilesetPos].archive->sprites[r.index];
+            if(s.width!=r.width||s.height!=r.height||s.mirrorOffset!=r.mirrorOffset||
+               s.type!=r.type||s.tileSize!=r.tileSize||s.length!=r.length||
+               s.uncompressedLength!=r.uncompressedLength)return false;
+        }
+        return true;
+    }
+};
 }
 // FUN_00475B60 @0x00475B60 assigns a 41-entry pointer table; entries 0..24 and
 // 38..40 are literal names (see docs/MAP_SG3_PIPELINE.md). Only the version-213
@@ -95,19 +229,7 @@ MapReferenceResult renderMapReferenceViewport(const OriginalMapTerrain& terrain,
                 result.stats.cacheBytes+=bytes;found=cache.emplace(index,std::move(decoded.image)).first;++result.stats.uniqueDecoded;
             }
             const auto& image=found->second;++result.stats.drawnCells;
-            for(uint32_t row=0;row<image.height;++row)for(uint32_t col=0;col<image.width;++col) {
-                const uint32_t source=image.pixelsBGRA[size_t(row)*image.width+col];const uint32_t alpha=source>>24;if(!alpha)continue;
-                for(int sy=0;sy<scale;++sy)for(int sx=0;sx<scale;++sx) {
-                    const int xx=left+int(col)*scale+sx,yy=top+int(row)*scale+sy;
-                    if(xx<0||yy<0||xx>=int(camera.width)||yy>=int(camera.height))continue;
-                    auto& target=result.image.pixelsBGRA[size_t(yy)*camera.width+size_t(xx)];
-                    if(alpha==255){target=source;continue;}
-                    uint32_t mixed=0;for(unsigned shift:{0u,8u,16u,24u}) {
-                        const uint32_t src=(source>>shift)&255,dst=(target>>shift)&255;
-                        mixed|=(src+(dst*(255-alpha)+127)/255)<<shift;
-                    }target=mixed;
-                }
-            }
+            blitPremultipliedBGRA(image,result.image,left,top,scale);
         }
         return result;
     }catch(const std::bad_alloc&){return {};}
@@ -165,28 +287,16 @@ MapGroundResult renderMapGroundViewport(const OriginalMapTerrain& terrain,const 
                 result.stats.cacheBytes+=bytes;found=cache.emplace(index,std::move(decoded.image)).first;++result.stats.uniqueDecoded;
             }
             const auto& image=found->second;++result.stats.drawnCells;
-            for(uint32_t row=0;row<image.height;++row)for(uint32_t col=0;col<image.width;++col) {
-                const uint32_t source=image.pixelsBGRA[size_t(row)*image.width+col];const uint32_t alpha=source>>24;if(!alpha)continue;
-                for(int sy=0;sy<scale;++sy)for(int sx=0;sx<scale;++sx) {
-                    const int xx=left+int(col)*scale+sx,yy=top+int(row)*scale+sy;
-                    if(xx<0||yy<0||xx>=int(camera.width)||yy>=int(camera.height))continue;
-                    auto& target=result.image.pixelsBGRA[size_t(yy)*camera.width+size_t(xx)];
-                    if(alpha==255){target=source;continue;}
-                    uint32_t mixed=0;for(unsigned shift:{0u,8u,16u,24u}) {
-                        const uint32_t src=(source>>shift)&255,dst=(target>>shift)&255;
-                        mixed|=(src+(dst*(255-alpha)+127)/255)<<shift;
-                    }target=mixed;
-                }
-            }
+            blitPremultipliedBGRA(image,result.image,left,top,scale);
         }
         result.stats.branchCells.assign(branches.begin(),branches.end());
         return result;
     }catch(const std::bad_alloc&){return {};}
 }
-MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
+static MapImageGridResult renderMapImageGridViewportImpl(const OriginalMapTerrain& terrain,
         const OriginalTerrainState& state,const std::vector<MapImageGridTileset>& tilesets,
-        const OriginalMapCamera& camera,MapImageGridOrder order,SG3SpriteCache* spriteCache,SceneDrawListBuilder* drawList,bool deferRaster) {
-    MapImageGridResult result;if(deferRaster&&!drawList)return result;const auto activity=analyzeOriginalMap(terrain);size_t pixels=0;
+        const OriginalMapCamera& camera,MapImageGridOrder order,SG3SpriteCache* spriteCache,SceneDrawListBuilder* drawList,bool skipRaster) {
+    MapImageGridResult result;const auto activity=analyzeOriginalMap(terrain);size_t pixels=0;
     if(!terrain.valid()||!state.valid()||terrain.flags.size()!=state.terrain.size()||
        !activity.cropValid()||
        !std::isfinite(camera.centerX)||!std::isfinite(camera.centerY)||camera.centerX<0||camera.centerY<0||
@@ -200,44 +310,55 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
         result.image.width=camera.width;result.image.height=camera.height;result.image.pixelsBGRA.assign(pixels,0);
         // The cache key carries the tileset because two archives share the 0-based
         // index space and a bare index would collide across them.
-        std::map<std::pair<uint32_t,size_t>,SG3DecodedSprite> cache;const int scale=int(camera.scale);
-        std::set<std::pair<uint32_t,size_t>> failedDecode;
+        std::unordered_map<std::pair<uint32_t,size_t>,SG3DecodedSprite,PairHash> cache;const int scale=int(camera.scale);
+        std::unordered_set<std::pair<uint32_t,size_t>,PairHash> failedDecode;
         std::map<uint32_t,size_t> cellsByTileset,drawnByTileset;
-        // Camera-free composite pre-pass. The per-cell offset is the engine's own
-        // draw state: 0x00FDCD70 bits 0..2 are the column and bits 3..5 the row of
-        // the cell inside a square ground group (verified 5,727/5,727 confirmed
-        // blocks, 0 exceptions). The group side is the low nibble of the per-cell
-        // sub-tile byte 0x00F9D620 plus one (verified on the same 5,727 blocks and
-        // on all 219 other multi-cell components; it is constant across a block, so
-        // it is NOT an s*s sub-tile index). Bit 5 of that byte is randomByte
-        // 0x00F1E780 bit 0 — `or byte [cell+0x00F9D620],0x20` at 0x004B39CB inside
-        // FUN_004B3970 @0x004B3970 is gated on `randomByte & 1`, and the payload
-        // agrees on 2,107,821/2,107,836 active cells. Bits 4 and 6 are runtime
-        // flags set at 0x004B8AB0 / 0x00424A60 and never stored in a city .map.
-        // Exe SHA-256 0ca8fc07199ea319bc7e83b9f603a2f7b1225fcfd9b609e4e73c1a86cdc3c658.
-        // Placement is anchor = cell - (column,row), not a component bounding box,
-        // so an overwrite that breaks the component shape no longer loses the block.
-        // plan is per storage cell: -1 normal, -2 covered by a block, or the index
-        // of the block anchored at that cell.
-        struct CompositeAnchor {
-            const MapImageGridTileset* tileset; size_t index;
-            uint32_t cols,width,height,cells;
-        };
-        struct ComponentInfo {
-            uint32_t tileset,recordId;int32_t width,height;uint32_t cols,bboxWidth,bboxHeight;
-            bool fullRect,divisible;std::vector<uint32_t> members;
-        };
-        struct CompositeGroup {
-            size_t anchor;uint32_t cols;uint32_t tileset,index,width,height;
-            uint32_t cells=0;std::vector<uint8_t> seen;bool conflict=false,overlap=false;
-        };
+        // Camera-free composite pre-pass (cached per thread in a bounded 4-entry LRU).
         const uint32_t cropSide=activity.cropSide,cropOrigin=activity.cropOrigin;
         const size_t gridCells=terrain.flags.size();
-        std::vector<int32_t> plan(gridCells,-1);std::vector<CompositeAnchor> anchors;
-        {
+        thread_local std::vector<CompositePrepassCacheEntry> prepassCache;
+        constexpr size_t kMaxPrepassCache=4;
+        const CompositePrepassCacheEntry* cachedEntry=nullptr;
+        for(size_t i=0;i<prepassCache.size();++i) {
+            if(prepassCache[i].matches(terrain,state,tilesets,cropSide,cropOrigin,order)) {
+                if(i>0)std::rotate(prepassCache.begin(),prepassCache.begin()+long(i),prepassCache.begin()+long(i)+1);
+                cachedEntry=&prepassCache.front();
+                break;
+            }
+        }
+        if(!cachedEntry) {
+            CompositePrepassCacheEntry entry;
+            entry.order=order;entry.cropSide=cropSide;entry.cropOrigin=cropOrigin;entry.gridCells=gridCells;
+            entry.tilesetMeta.reserve(tilesets.size());
+            for(const auto& t:tilesets)entry.tilesetMeta.push_back({t.tileset,t.firstRecordId,t.archive->numImages});
+            entry.terrainFlags=terrain.flags;entry.stateImage=state.image;
+            entry.stateSubTile=state.subTile;entry.stateDraw=state.draw;
+            entry.plan.assign(gridCells,-1);
+            std::unordered_set<std::pair<uint32_t,size_t>,PairHash> recorded;
+            const auto recordChain=[&](size_t tsPos,size_t index) {
+                const auto& archive=*tilesets[tsPos].archive;
+                size_t cur=index;
+                while(cur<archive.numImages&&cur<archive.sprites.size()) {
+                    if(!recorded.emplace(uint32_t(tsPos),cur).second)break;
+                    const auto& s=archive.sprites[cur];
+                    entry.checkedRecords.push_back({tsPos,cur,s.width,s.height,s.mirrorOffset,s.type,s.tileSize,s.length,s.uncompressedLength});
+                    if(!s.mirrorOffset)break;
+                    const int64_t delta=s.mirrorOffset;
+                    if(delta>=0||int64_t(cur)+delta<0)break;
+                    cur=size_t(int64_t(cur)+delta);
+                }
+            };
+            struct ComponentInfo {
+                uint32_t tileset,recordId;int32_t width,height;uint32_t cols,bboxWidth,bboxHeight;
+                bool fullRect,divisible;std::vector<uint32_t> members;
+            };
+            struct CompositeGroup {
+                size_t anchor;uint32_t cols;uint32_t tileset,index,width,height;
+                uint32_t cells=0;std::vector<uint8_t> seen;bool conflict=false,overlap=false;
+            };
             std::vector<uint8_t> visited(gridCells,0),bboxConfirmed(gridCells,0),reasonAt(gridCells,0);
             std::vector<uint32_t> colsAt(gridCells,0),recordAt(gridCells,0);
-            std::vector<const MapImageGridTileset*> tilesetAt(gridCells,nullptr);
+            std::vector<size_t> tilesetPosAt(gridCells,tilesets.size());
             std::vector<ComponentInfo> components;std::vector<uint32_t> stack,members;
             for(uint32_t cy=0;cy<cropSide;++cy)for(uint32_t cx=0;cx<cropSide;++cx) {
                 const size_t start=size_t(cy+cropOrigin)*OriginalMapTerrain::storageSide+cx+cropOrigin;
@@ -249,9 +370,9 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
                     const uint32_t packed=stack.back();stack.pop_back();
                     const uint32_t mx=packed&0xFFFFu,my=packed>>16;members.push_back(packed);
                     minX=std::min(minX,mx);maxX=std::max(maxX,mx);minY=std::min(minY,my);maxY=std::max(maxY,my);
-                    for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx) {
-                        if((dx==0)==(dy==0))continue; // 4-connected only
-                        const int nx=int(mx)+dx,ny=int(my)+dy;
+                    static constexpr int kDx[4]={0,-1,1,0},kDy[4]={-1,0,0,1};
+                    for(int dir=0;dir<4;++dir) {
+                        const int nx=int(mx)+kDx[dir],ny=int(my)+kDy[dir];
                         if(nx<0||ny<0||nx>=int(cropSide)||ny>=int(cropSide))continue;
                         const size_t next=size_t(size_t(ny+cropOrigin)*OriginalMapTerrain::storageSide+size_t(nx+cropOrigin));
                         if(visited[next]||state.image[next]!=value||(terrain.flags[next]&0x80000u))continue;
@@ -259,19 +380,21 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
                     }
                 }
                 const uint32_t tilesetId=value>>14;
-                const MapImageGridTileset* selected=nullptr;
-                for(const auto& tileset:tilesets)if(tileset.tileset==tilesetId){selected=&tileset;break;}
-                if(!selected)continue; // per-cell path counts archiveUnavailable
+                size_t selectedPos=tilesets.size();
+                for(size_t ti=0;ti<tilesets.size();++ti)if(tilesets[ti].tileset==tilesetId){selectedPos=ti;break;}
+                if(selectedPos==tilesets.size())continue; // per-cell path counts archiveUnavailable
+                const auto* selected=&tilesets[selectedPos];
                 const uint32_t recordId=(value&0x3FFFu)+selected->firstRecordId;
                 if(recordId<selected->firstRecordId||recordId<1||size_t(recordId)>selected->archive->numImages)continue;
                 const size_t index=size_t(recordId-1);
+                recordChain(selectedPos,index);
                 if(sg3SingleCellGeometry(*selected->archive,index))continue; // single-cell record: per-cell draw
                 const auto record=resolveSG3SurfaceRecord(*selected->archive,index);
                 const uint32_t bboxWidth=maxX-minX+1,bboxHeight=maxY-minY+1;
                 const auto blockSide=record?sg3CompositeCols(*record):std::optional<uint32_t>();
                 if(!record||!blockSide) { // non-type-30 / broken mirror: no structural block rule
-                    result.stats.compositeForeignCells+=members.size();
-                    result.stats.compositeMismatches.push_back(MapImageGridCompositeMismatch{
+                    entry.compositeForeignCells+=members.size();
+                    entry.compositeMismatches.push_back(MapImageGridCompositeMismatch{
                         tilesetId,recordId,record?record->width:0,record?record->height:0,0,0,
                         bboxWidth,bboxHeight,uint32_t(members.size()),false,false,
                         "record does not declare an s*s block"});
@@ -288,7 +411,7 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
                     const size_t member=size_t(size_t(my+cropOrigin)*OriginalMapTerrain::storageSide+size_t(mx+cropOrigin));
                     info.members.push_back(member);
                     colsAt[member]=cols;recordAt[member]=uint32_t(index);
-                    tilesetAt[member]=selected;bboxConfirmed[member]=full&&divisible?1:0;
+                    tilesetPosAt[member]=selectedPos;bboxConfirmed[member]=full&&divisible?1:0;
                 }
                 components.push_back(std::move(info));
             }
@@ -309,14 +432,15 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
                     size_t(ax+int(cropOrigin));
                 auto inserted=byAnchor.emplace(anchor,groups.size());
                 if(inserted.second) {
+                    const size_t tsPos=tilesetPosAt[cell];
                     CompositeGroup group;group.anchor=anchor;group.cols=cols;
-                    group.tileset=tilesetAt[cell]->tileset;group.index=recordAt[cell];
-                    const auto resolved=resolveSG3SurfaceRecord(*tilesetAt[cell]->archive,recordAt[cell]);
+                    group.tileset=tilesets[tsPos].tileset;group.index=recordAt[cell];
+                    const auto resolved=resolveSG3SurfaceRecord(*tilesets[tsPos].archive,recordAt[cell]);
                     group.width=uint32_t(resolved->width);group.height=uint32_t(resolved->height);
                     group.seen.assign(size_t(cols)*cols,0);groups.push_back(std::move(group));
                 }
                 CompositeGroup& group=groups[inserted.first->second];
-                if(group.conflict||group.cols!=cols||group.tileset!=tilesetAt[cell]->tileset||group.index!=recordAt[cell]) {
+                if(group.conflict||group.cols!=cols||group.tileset!=tilesets[tilesetPosAt[cell]].tileset||group.index!=recordAt[cell]) {
                     group.conflict=true;
                     continue; // Incoming dimensions must never index the first group's storage.
                 }
@@ -325,11 +449,6 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
                 if(group.seen[offset])group.conflict=true;
                 group.seen[offset]=1;++group.cells;
             }
-            // A group is accepted only when every surviving offset is unique and the
-            // anchor cell itself still carries the record (offset 0,0). Two accepted
-            // blocks may not share a footprint cell: a repeated offset would otherwise
-            // draw the same block twice at two anchors. Anything else is counted,
-            // never silently placed.
             std::vector<int32_t> anchorOfGroup(groups.size(),-1),footprintOwner(gridCells,-1);
             std::vector<uint8_t> overlap(groups.size(),0);
             for(size_t g=0;g<groups.size();++g) {
@@ -351,20 +470,18 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
                 auto& group=groups[g];
                 if(order==MapImageGridOrder::View0DrawCorner){
                     const size_t corner=group.anchor+size_t(group.cols-1)*OriginalMapTerrain::storageSide;
-                    // This option consumes complete SAV stamps. Never schedule
-                    // an old block over a newer word at an overwritten corner.
                     if(!group.seen[size_t(group.cols-1)*group.cols]||
                         state.image[corner]!=state.image[group.anchor]||!(state.draw[corner]&0x40))group.conflict=true;
                 }
                 if(group.conflict||group.overlap||!group.seen[0])continue;
-                anchorOfGroup[g]=int32_t(anchors.size());
-                anchors.push_back(CompositeAnchor{tilesetAt[group.anchor],group.index,
+                anchorOfGroup[g]=int32_t(entry.anchors.size());
+                entry.anchors.push_back(CachedCompositeAnchor{tilesetPosAt[group.anchor],group.index,
                     group.cols,group.width,group.height,group.cells});
-                ++result.stats.compositeBlocks;
-                if(bboxConfirmed[group.anchor])result.stats.compositeConfirmedCells+=group.cells;
-                else result.stats.compositeRecoveredCells+=group.cells;
-                if(group.cells<group.cols*group.cols){++result.stats.compositePartialBlocks;
-                    result.stats.compositePartialBlockCells+=group.cells;}
+                ++entry.compositeBlocks;
+                if(bboxConfirmed[group.anchor])entry.compositeConfirmedCells+=group.cells;
+                else entry.compositeRecoveredCells+=group.cells;
+                if(group.cells<group.cols*group.cols){++entry.compositePartialBlocks;
+                    entry.compositePartialBlockCells+=group.cells;}
             }
             for(size_t cell=0;cell<gridCells;++cell) {
                 const uint32_t cols=colsAt[cell];if(!cols)continue;
@@ -381,12 +498,12 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
                 if(group.conflict){reasonAt[cell]=4;continue;}
                 if(group.overlap){reasonAt[cell]=6;continue;}
                 if(!group.seen[0]){reasonAt[cell]=5;continue;}
-                plan[cell]=-2;
+                entry.plan[cell]=-2;
             }
             for(size_t g=0;g<groups.size();++g)if(anchorOfGroup[g]>=0) {
                 const size_t drawCell=groups[g].anchor+(order==MapImageGridOrder::View0DrawCorner?
                     size_t(groups[g].cols-1)*OriginalMapTerrain::storageSide:0);
-                plan[drawCell]=anchorOfGroup[g];
+                entry.plan[drawCell]=anchorOfGroup[g];
             }
             static const char* const reasons[]={"","subTile group side != record cols",
                 "draw offset outside the record block","block anchor outside the active crop",
@@ -399,13 +516,26 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
                     if(!groupSide)groupSide=uint32_t(state.subTile[member]&0x0Fu)+1u;
                 }
                 if(!unresolved)continue;
-                result.stats.compositeMismatchedCells+=unresolved;
-                result.stats.compositeMismatches.push_back(MapImageGridCompositeMismatch{
+                entry.compositeMismatchedCells+=unresolved;
+                entry.compositeMismatches.push_back(MapImageGridCompositeMismatch{
                     component.tileset,component.recordId,component.width,component.height,component.cols,
                     groupSide,component.bboxWidth,component.bboxHeight,uint32_t(unresolved),
                     component.fullRect,component.divisible,reasons[reason]});
             }
+            if(prepassCache.size()==kMaxPrepassCache)prepassCache.pop_back();
+            prepassCache.insert(prepassCache.begin(),std::move(entry));
+            cachedEntry=&prepassCache.front();
         }
+        const auto& plan=cachedEntry->plan;
+        const auto& anchors=cachedEntry->anchors;
+        result.stats.compositeBlocks=cachedEntry->compositeBlocks;
+        result.stats.compositeConfirmedCells=cachedEntry->compositeConfirmedCells;
+        result.stats.compositeRecoveredCells=cachedEntry->compositeRecoveredCells;
+        result.stats.compositePartialBlocks=cachedEntry->compositePartialBlocks;
+        result.stats.compositePartialBlockCells=cachedEntry->compositePartialBlockCells;
+        result.stats.compositeMismatchedCells=cachedEntry->compositeMismatchedCells;
+        result.stats.compositeForeignCells=cachedEntry->compositeForeignCells;
+        result.stats.compositeMismatches=cachedEntry->compositeMismatches;
         // Increasing screen row, then left-to-right. In view0 this is (x+y,x)
         // (0x4699D0 -> screen-cell table, 0x46FF60 -> scan). SAV composites
         // are scheduled at their marked draw corner, while geometry uses origin.
@@ -427,6 +557,7 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
             if(planEntry==-2)continue;
             if(planEntry>=0) {
                 const auto& anchor=anchors[size_t(planEntry)];
+                const auto* anchorTileset=&tilesets[anchor.tilesetPos];
                 // cells is the number of surviving cells this block accounts for; for a
                 // full block it is cols*cols, for a partially overwritten block the
                 // overwritten cells are accounted by their own records.
@@ -436,11 +567,11 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
                 const double px=(dx-dy)*40*scale+double(camera.width)/2,py=(dx+dy)*20*scale+double(camera.height)/2;
                 const int left=int(std::floor(px+.5))-int((anchor.cols-1)*40+39)*scale;
                 const int top=int(std::floor(py+.5))-(int(anchor.height)-int(anchor.cols)*40+20)*scale;
-                const auto key=std::make_pair(anchor.tileset->tileset,anchor.index);
+                const auto key=std::make_pair(anchorTileset->tileset,anchor.index);
                 if(failedDecode.count(key)){result.stats.decodeFailures+=blockCells;continue;}
                 auto found=cache.find(key);
                 if(found==cache.end()) {
-                    auto decoded=decodeSG3Resource(*anchor.tileset->archive,anchor.index,anchor.tileset->internal555,spriteCache);
+                    auto decoded=decodeSG3Resource(*anchorTileset->archive,anchor.index,anchorTileset->internal555,spriteCache);
                     if(!decoded.value->image.valid()){failedDecode.insert(key);result.stats.decodeFailures+=blockCells;continue;}
                     const size_t bytes=decoded.value->image.pixelsBGRA.size()*4;
                     if(bytes>64u*1024u*1024u-result.stats.cacheBytes){result.image={};return result;}
@@ -450,23 +581,11 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
                 if(left>=int(camera.width)||top>=int(camera.height)||left+int(anchor.width)*scale<=0||top+int(anchor.height)*scale<=0){result.stats.culled+=blockCells;continue;}
                 result.stats.visibleCells+=blockCells;
                 const auto& image=found->second.value->image;result.stats.drawnCells+=blockCells;++result.stats.drawnBlocks;
-                drawnByTileset[anchor.tileset->tileset]+=blockCells;
+                drawnByTileset[anchorTileset->tileset]+=blockCells;
                 if(drawList)drawList->append(found->second,left,top,scale);
-                if(deferRaster)continue;
+                if(skipRaster)continue;
                 ++result.stats.cpuSpriteDraws;
-                for(uint32_t row=0;row<image.height;++row)for(uint32_t col=0;col<image.width;++col) {
-                    const uint32_t source=image.pixelsBGRA[size_t(row)*image.width+col];const uint32_t alpha=source>>24;if(!alpha)continue;
-                    for(int sy=0;sy<scale;++sy)for(int sx=0;sx<scale;++sx) {
-                        const int xx=left+int(col)*scale+sx,yy=top+int(row)*scale+sy;
-                        if(xx<0||yy<0||xx>=int(camera.width)||yy>=int(camera.height))continue;
-                        auto& target=result.image.pixelsBGRA[size_t(yy)*camera.width+size_t(xx)];
-                        if(alpha==255){target=source;continue;}
-                        uint32_t mixed=0;for(unsigned shift:{0u,8u,16u,24u}) {
-                            const uint32_t src=(source>>shift)&255,dst=(target>>shift)&255;
-                            mixed|=(src+(dst*(255-alpha)+127)/255)<<shift;
-                        }target=mixed;
-                    }
-                }
+                blitPremultipliedBGRA(image,result.image,left,top,scale);
                 continue;
             }
             const MapImageGridTileset* selected=nullptr;
@@ -497,26 +616,25 @@ MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
             ++result.stats.visibleCells;
             const auto& image=found->second.value->image;++result.stats.drawnCells;++drawnByTileset[tilesetId];
             if(drawList)drawList->append(found->second,left,top,scale);
-                if(deferRaster)continue;
-                ++result.stats.cpuSpriteDraws;
-            for(uint32_t row=0;row<image.height;++row)for(uint32_t col=0;col<image.width;++col) {
-                const uint32_t source=image.pixelsBGRA[size_t(row)*image.width+col];const uint32_t alpha=source>>24;if(!alpha)continue;
-                for(int sy=0;sy<scale;++sy)for(int sx=0;sx<scale;++sx) {
-                    const int xx=left+int(col)*scale+sx,yy=top+int(row)*scale+sy;
-                    if(xx<0||yy<0||xx>=int(camera.width)||yy>=int(camera.height))continue;
-                    auto& target=result.image.pixelsBGRA[size_t(yy)*camera.width+size_t(xx)];
-                    if(alpha==255){target=source;continue;}
-                    uint32_t mixed=0;for(unsigned shift:{0u,8u,16u,24u}) {
-                        const uint32_t src=(source>>shift)&255,dst=(target>>shift)&255;
-                        mixed|=(src+(dst*(255-alpha)+127)/255)<<shift;
-                    }target=mixed;
-                }
-            }
+            if(skipRaster)continue;
+            ++result.stats.cpuSpriteDraws;
+            blitPremultipliedBGRA(image,result.image,left,top,scale);
         }
         result.stats.tilesetCells.assign(cellsByTileset.begin(),cellsByTileset.end());
         result.stats.tilesetDrawn.assign(drawnByTileset.begin(),drawnByTileset.end());
         return result;
     }catch(const std::bad_alloc&){return {};}
+}
+MapImageGridResult renderMapImageGridViewport(const OriginalMapTerrain& terrain,
+        const OriginalTerrainState& state,const std::vector<MapImageGridTileset>& tilesets,
+        const OriginalMapCamera& camera,MapImageGridOrder order,SG3SpriteCache* spriteCache,SceneDrawListBuilder* drawList,bool deferRaster) {
+    if(deferRaster&&!drawList)return {};
+    return renderMapImageGridViewportImpl(terrain,state,tilesets,camera,order,spriteCache,drawList,deferRaster);
+}
+MapImageGridResult renderMapImageGridViewportNoRaster(const OriginalMapTerrain& terrain,
+        const OriginalTerrainState& state,const std::vector<MapImageGridTileset>& tilesets,
+        const OriginalMapCamera& camera,MapImageGridOrder order,SG3SpriteCache* spriteCache,SceneDrawListBuilder* drawList) {
+    return renderMapImageGridViewportImpl(terrain,state,tilesets,camera,order,spriteCache,drawList,true);
 }
 ChainScoreStats scoreGroundChainAgainstImageGrid(const OriginalMapTerrain& terrain,
         const OriginalTerrainState& state,const SG3Archive& tileset3,uint32_t firstRecordId,

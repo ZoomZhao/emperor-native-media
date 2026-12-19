@@ -262,6 +262,8 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
 @interface OriginalEmpireMap : NSView {
 @public
     std::vector<game_lab::EmpirePartnerRow> rows;
+    NSInteger _hoveredIndex;
+    NSTrackingArea* _hoverTracking;
 }
 @property(nonatomic,strong) NSImage* land;
 @property(nonatomic,copy) NSDictionary<NSNumber*,NSImage*>* icons;
@@ -270,7 +272,36 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
 - (NSRect)mapRect;
 @end
 @implementation OriginalEmpireMap
+- (instancetype)initWithFrame:(NSRect)frame {
+    if(!(self=[super initWithFrame:frame]))return nil;
+    _hoveredIndex=-1;
+    _selected=-1;
+    return self;
+}
 - (BOOL)acceptsFirstMouse:(NSEvent*)event {(void)event;return YES;}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
+    _hoverTracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseMoved|NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:_hoverTracking];
+}
+- (NSInteger)hitPartnerAtPoint:(NSPoint)q {
+    for(auto it=rows.rbegin();it!=rows.rend();++it)
+        if(_icons[@(it->place.sprite)]&&NSPointInRect(q,[self iconRect:it->place]))
+            return NSInteger(it->index);
+    return -1;
+}
+- (void)mouseMoved:(NSEvent*)event {
+    const NSPoint q=[self convertPoint:event.locationInWindow fromView:nil];
+    const NSInteger hit=[self hitPartnerAtPoint:q];
+    if(hit!=_hoveredIndex){_hoveredIndex=hit;self.needsDisplay=YES;}
+}
+- (void)mouseExited:(NSEvent*)event {
+    (void)event;
+    if(_hoveredIndex!=-1){_hoveredIndex=-1;self.needsDisplay=YES;}
+}
 - (NSRect)mapRect {
     const CGFloat scale=MIN(NSWidth(self.bounds)/848.,NSHeight(self.bounds)/746.);
     return NSMakeRect(NSMidX(self.bounds)-424*scale,NSMidY(self.bounds)-373*scale,848*scale,746*scale);
@@ -279,22 +310,105 @@ static inline NSFont* OriginalEmpireFont(CGFloat size,BOOL semibold) {
     const auto map=[self mapRect];const CGFloat s=map.size.width/848.;
     return NSMakeRect(NSMinX(map)+s*p.x,NSMaxY(map)-s*(p.y+p.height),s*p.width,s*p.height);
 }
+- (NSColor*)relationColorForRow:(const game_lab::EmpirePartnerRow&)row {
+    if(row.local)return OriginalEmpireBrightGoldColor();
+    const auto& rn=row.relationName;
+    if(rn.find("敌")!=std::string::npos||rn.find("战")!=std::string::npos||row.relation<0)
+        return [NSColor colorWithCalibratedRed:0.93 green:0.38 blue:0.32 alpha:1.0];
+    if(rn.find("盟")!=std::string::npos||rn.find("贡")!=std::string::npos||row.relation>=70)
+        return [NSColor colorWithCalibratedRed:0.46 green:0.84 blue:0.52 alpha:1.0];
+    if(rn.find("友")!=std::string::npos||rn.find("附")!=std::string::npos||row.relation>=40)
+        return [NSColor colorWithCalibratedRed:0.94 green:0.78 blue:0.40 alpha:1.0];
+    return [OriginalEmpireGoldColor() colorWithAlphaComponent:0.82];
+}
+- (void)drawLegend {
+    struct LegendItem { const char* text; NSColor* color; };
+    const LegendItem items[]={
+        {"本城",OriginalEmpireBrightGoldColor()},
+        {"盟友/良好",[NSColor colorWithCalibratedRed:0.46 green:0.84 blue:0.52 alpha:1.0]},
+        {"中立/贸易",[NSColor colorWithCalibratedRed:0.94 green:0.78 blue:0.40 alpha:1.0]},
+        {"敌对/紧张",[NSColor colorWithCalibratedRed:0.93 green:0.38 blue:0.32 alpha:1.0]},
+    };
+    NSDictionary* textAttrs=@{
+        NSFontAttributeName:OriginalEmpireFont(10.5,NO),
+        NSForegroundColorAttributeName:OriginalEmpireIvoryColor()};
+    const CGFloat padX=10,padY=7,dot=7,gap=14;
+    CGFloat totalW=padX*2;
+    for(size_t i=0;i<4;++i){
+        NSString* s=[NSString stringWithUTF8String:items[i].text];
+        totalW+=dot+5+[s sizeWithAttributes:textAttrs].width+(i<3?gap:0);
+    }
+    const CGFloat h=24;
+    const NSRect box=NSMakeRect(12,10,totalW,h);
+    NSBezierPath* pill=[NSBezierPath bezierPathWithRoundedRect:box xRadius:4 yRadius:4];
+    [[NSColor colorWithCalibratedRed:0.085 green:0.056 blue:0.030 alpha:0.88] setFill];
+    [pill fill];
+    [[OriginalEmpireGoldColor() colorWithAlphaComponent:0.55] setStroke];
+    pill.lineWidth=1.0;[pill stroke];
+    CGFloat x=NSMinX(box)+padX;
+    for(size_t i=0;i<4;++i){
+        NSRect dotRect=NSMakeRect(x,NSMidY(box)-dot/2.0,dot,dot);
+        NSBezierPath* circle=[NSBezierPath bezierPathWithOvalInRect:dotRect];
+        [items[i].color setFill];[circle fill];
+        x+=dot+5;
+        NSString* s=[NSString stringWithUTF8String:items[i].text];
+        const NSSize sz=[s sizeWithAttributes:textAttrs];
+        [s drawAtPoint:NSMakePoint(x,NSMidY(box)-sz.height/2.0) withAttributes:textAttrs];
+        x+=sz.width+gap;
+    }
+    (void)padY;
+}
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;[OriginalEmpireTableColor() setFill];NSRectFill(self.bounds);
     [_land drawInRect:[self mapRect]];
     for(const auto& row:rows)if(_icons[@(row.place.sprite)]){
         const auto rect=[self iconRect:row.place];
+        const BOOL isSelected=(NSInteger(row.index)==_selected);
+        const BOOL isHovered=(NSInteger(row.index)==_hoveredIndex&&!row.local);
+        NSColor* relColor=[self relationColorForRow:row];
+        // Crisp halo ring on selected or hovered city nodes
+        if(isSelected||isHovered){
+            const CGFloat pad=isSelected?5.0:3.5;
+            NSBezierPath* ring=[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(rect,-pad,-pad)];
+            [[(isSelected?OriginalEmpireBrightGoldColor():relColor) colorWithAlphaComponent:isSelected?0.24:0.14] setFill];
+            [ring fill];
+            [(isSelected?OriginalEmpireBrightGoldColor():relColor) setStroke];
+            ring.lineWidth=isSelected?2.0:1.4;
+            [ring stroke];
+        }
         [_icons[@(row.place.sprite)] drawInRect:rect];
         NSString* label=[NSString stringWithUTF8String:row.place.name.c_str()];
         if(row.local)label=[label stringByAppendingString:@"（本城）"];
         if(!row.envoys.empty())label=[label stringByAppendingString:
             row.envoys.find("在途")!=std::string::npos?@" · 使节在途":@" · 待答复"];
-        NSDictionary* attr=@{NSFontAttributeName:OriginalEmpireFont(11,YES),
-            NSForegroundColorAttributeName:row.index==_selected?OriginalEmpireBrightGoldColor():NSColor.whiteColor,
-            NSBackgroundColorAttributeName:[NSColor.blackColor colorWithAlphaComponent:0.72]};
+        NSDictionary* attr=@{
+            NSFontAttributeName:OriginalEmpireFont(11,YES),
+            NSForegroundColorAttributeName:isSelected?OriginalEmpireBrightGoldColor():
+                (isHovered?[NSColor colorWithCalibratedRed:1.0 green:0.95 blue:0.76 alpha:1.0]:OriginalEmpireIvoryColor())};
         const NSSize size=[label sizeWithAttributes:attr];
-        [label drawAtPoint:NSMakePoint(NSMidX(rect)-size.width/2,MAX(0.,NSMinY(rect)-size.height)) withAttributes:attr];
+        const CGFloat padX=7.0,padY=2.5,dot=row.local?0.0:6.0,dotGap=row.local?0.0:4.0;
+        const CGFloat pillW=size.width+padX*2+dot+dotGap;
+        const CGFloat pillH=size.height+padY*2;
+        const CGFloat pillX=std::clamp(NSMidX(rect)-pillW/2.0,4.0,MAX(4.0,NSWidth(self.bounds)-pillW-4.0));
+        const CGFloat pillY=MAX(4.0,NSMinY(rect)-pillH-2.0);
+        const NSRect pillRect=NSMakeRect(pillX,pillY,pillW,pillH);
+        NSBezierPath* pill=[NSBezierPath bezierPathWithRoundedRect:pillRect xRadius:pillH/2.0 yRadius:pillH/2.0];
+        NSColor* bg=(isSelected||isHovered)
+            ?[NSColor colorWithCalibratedRed:0.165 green:0.108 blue:0.052 alpha:0.94]
+            :[NSColor colorWithCalibratedRed:0.075 green:0.050 blue:0.028 alpha:0.88];
+        [bg setFill];[pill fill];
+        NSColor* border=isSelected?OriginalEmpireBrightGoldColor():
+            (isHovered?OriginalEmpireGoldTextColor():[relColor colorWithAlphaComponent:0.75]);
+        [border setStroke];pill.lineWidth=(isSelected||isHovered)?1.4:1.0;[pill stroke];
+        CGFloat textX=pillX+padX;
+        if(!row.local){
+            NSBezierPath* indicator=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(textX,NSMidY(pillRect)-dot/2.0,dot,dot)];
+            [relColor setFill];[indicator fill];
+            textX+=dot+dotGap;
+        }
+        [label drawAtPoint:NSMakePoint(textX,NSMidY(pillRect)-size.height/2.0) withAttributes:attr];
     }
+    if(_land)[self drawLegend];
 }
 - (void)mouseDown:(NSEvent*)event {
     const auto q=[self convertPoint:event.locationInWindow fromView:nil];

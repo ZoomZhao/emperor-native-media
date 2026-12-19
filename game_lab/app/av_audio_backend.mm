@@ -64,4 +64,14 @@ std::unique_ptr<AudioPlayback> AVAudioFactory::create(const std::vector<uint8_t>
     if (!player) return {};
     return std::make_unique<AVPlayback>(player);
 }
+std::unique_ptr<AudioPlayback> AVAudioFactory::createFromFile(const std::string& path) {
+    if (path.empty()) return {};
+    NSString* nsPath = [NSString stringWithUTF8String:path.c_str()];
+    if (!nsPath.length) return {};
+    NSURL* url = [NSURL fileURLWithPath:nsPath isDirectory:NO];
+    NSError* error = nil;
+    AVAudioPlayer* player = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:&error];
+    if (!player) return {};
+    return std::make_unique<AVPlayback>(player);
+}
 }

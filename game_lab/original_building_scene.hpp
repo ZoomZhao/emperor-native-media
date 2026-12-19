@@ -6,8 +6,88 @@
 #include "original_figure_update.hpp"
 #include <set>
 #include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace game_lab {
+// Defined in map_reference.cpp: validates/decodes base tiles and collects stats
+// without CPU-rasterizing base pixels when overlays will replay the base layer.
+MapImageGridResult renderMapImageGridViewportNoRaster(const OriginalMapTerrain&, const OriginalTerrainState&,
+    const std::vector<MapImageGridTileset>&, const OriginalMapCamera&,
+    MapImageGridOrder order=MapImageGridOrder::FootprintOrigin,SG3SpriteCache* spriteCache=nullptr,SceneDrawListBuilder* drawList=nullptr);
+
+inline uint32_t blendPremultipliedBGRA(uint32_t src,uint32_t dst,uint32_t alpha){
+    const uint32_t inv=255u-alpha;
+    const uint32_t b=(src&255u)+(((dst&255u)*inv+127u)/255u);
+    const uint32_t g=((src>>8)&255u)+((((dst>>8)&255u)*inv+127u)/255u);
+    const uint32_t r=((src>>16)&255u)+((((dst>>16)&255u)*inv+127u)/255u);
+    const uint32_t a=alpha+(((dst>>24)*inv+127u)/255u);
+    return b|(g<<8)|(r<<16)|(a<<24);
+}
+inline void blitPremultipliedBGRA(const DecodedImage& src,DecodedImage& canvas,int left,int top,int scale){
+    const int64_t cw=canvas.width,ch=canvas.height,sw=src.width,sh=src.height;
+    if(scale==1){
+        const int64_t x0=std::max<int64_t>(0,-int64_t(left));
+        const int64_t y0=std::max<int64_t>(0,-int64_t(top));
+        const int64_t x1=std::min<int64_t>(sw,cw-int64_t(left));
+        const int64_t y1=std::min<int64_t>(sh,ch-int64_t(top));
+        if(x0>=x1||y0>=y1)return;
+        const size_t dx0=size_t(int64_t(left)+x0);
+        const int64_t count=x1-x0;
+        for(int64_t y=y0;y<y1;++y){
+            const uint32_t* sptr=src.pixelsBGRA.data()+size_t(y)*src.width+size_t(x0);
+            uint32_t* dptr=canvas.pixelsBGRA.data()+size_t(int64_t(top)+y)*canvas.width+dx0;
+            for(int64_t i=0;i<count;++i){
+                const uint32_t pixel=sptr[i],alpha=pixel>>24;
+                if(!alpha)continue;
+                if(alpha==255u){dptr[i]=pixel;continue;}
+                dptr[i]=blendPremultipliedBGRA(pixel,dptr[i],alpha);
+            }
+        }
+        return;
+    }
+    const bool inside=int64_t(left)>=0&&int64_t(top)>=0&&
+        int64_t(left)+sw*scale<=cw&&int64_t(top)+sh*scale<=ch;
+    if(inside){
+        for(int64_t y=0;y<sh;++y){
+            const uint32_t* srow=src.pixelsBGRA.data()+size_t(y)*src.width;
+            const int64_t dyBase=int64_t(top)+y*scale;
+            for(int64_t x=0;x<sw;++x){
+                const uint32_t pixel=srow[x],alpha=pixel>>24;if(!alpha)continue;
+                const int64_t dxBase=int64_t(left)+x*scale;
+                if(alpha==255u){
+                    for(int sy=0;sy<scale;++sy){
+                        uint32_t* drow=canvas.pixelsBGRA.data()+size_t(dyBase+sy)*canvas.width+size_t(dxBase);
+                        for(int sx=0;sx<scale;++sx)drow[sx]=pixel;
+                    }
+                }else{
+                    for(int sy=0;sy<scale;++sy){
+                        uint32_t* drow=canvas.pixelsBGRA.data()+size_t(dyBase+sy)*canvas.width+size_t(dxBase);
+                        for(int sx=0;sx<scale;++sx)drow[sx]=blendPremultipliedBGRA(pixel,drow[sx],alpha);
+                    }
+                }
+            }
+        }
+        return;
+    }
+    for(int64_t y=0;y<sh;++y){
+        const uint32_t* srow=src.pixelsBGRA.data()+size_t(y)*src.width;
+        const int64_t dyBase=int64_t(top)+y*scale;
+        for(int64_t x=0;x<sw;++x){
+            const uint32_t pixel=srow[x],alpha=pixel>>24;if(!alpha)continue;
+            const int64_t dxBase=int64_t(left)+x*scale;
+            for(int sy=0;sy<scale;++sy){
+                const int64_t yy=dyBase+sy;if(yy<0||yy>=ch)continue;
+                uint32_t* drow=canvas.pixelsBGRA.data()+size_t(yy)*canvas.width;
+                for(int sx=0;sx<scale;++sx){
+                    const int64_t xx=dxBase+sx;if(xx<0||xx>=cw)continue;
+                    if(alpha==255u)drow[xx]=pixel;
+                    else drow[xx]=blendPremultipliedBGRA(pixel,drow[xx],alpha);
+                }
+            }
+        }
+    }
+}
 struct OriginalSceneDepth {
     uint32_t diagonal=0,column=0;uint8_t phase=0;size_t sequence=0;
     bool operator<(const OriginalSceneDepth& b)const{return std::tie(diagonal,column,phase,sequence)<std::tie(b.diagonal,b.column,b.phase,b.sequence);}
@@ -508,7 +588,8 @@ inline bool renderOriginalSceneOverlays(const OriginalMapTerrain& terrain,const 
     if(scene.overlays.size()>40000)return false;
     if(drawList)drawList->resetLayer(); // This pass replays bases in final object-interleaved order.
     struct Command {OriginalSceneDepth depth;uint32_t tileset=0,id=0;int left=0,top=0;bool object=false,animation=false,figure=false;size_t slot=0;};
-    std::vector<Command> commands;const int scale=int(camera.scale);const size_t origin=(228-terrain.activeSide)/2;
+    std::vector<Command> commands;commands.reserve(std::min<size_t>(scene.overlays.size()+4096,65536));
+    const int scale=int(camera.scale);const size_t origin=(228-terrain.activeSide)/2;
     const auto position=[&](unsigned x,unsigned y,int ox,int oy){
         const double dx=double(x)-camera.centerX,dy=double(y)-camera.centerY;
         return std::make_pair(int(std::floor((dx-dy)*40*scale+double(camera.width)/2+.5))+ox*scale,
@@ -572,7 +653,16 @@ inline bool renderOriginalSceneOverlays(const OriginalMapTerrain& terrain,const 
     }
     canvas.pixelsBGRA.assign(canvas.pixelsBGRA.size(),0);
     using SpriteKey=std::tuple<uint32_t,uint32_t,SG3ColorMode>;
-    std::map<SpriteKey,SG3DecodedSprite> cache;std::set<SpriteKey> failed;size_t bytes=0;
+    struct SpriteKeyHash{
+        size_t operator()(const SpriteKey& k)const noexcept{
+            uint64_t h=(uint64_t(std::get<0>(k))<<32)^uint64_t(std::get<1>(k));
+            h^=uint64_t(std::get<2>(k))*0x9e3779b97f4a7c15ull;
+            return size_t(h^(h>>32));
+        }
+    };
+    std::unordered_map<SpriteKey,SG3DecodedSprite,SpriteKeyHash> cache;
+    std::unordered_set<SpriteKey,SpriteKeyHash> failed;
+    size_t bytes=0;
     for(const auto& command:commands){
         const auto mode=colorMode(command);
         const SpriteKey key{command.tileset,command.id,mode};auto image=cache.find(key);
@@ -589,15 +679,7 @@ inline bool renderOriginalSceneOverlays(const OriginalMapTerrain& terrain,const 
         if(drawList)drawList->append(image->second,command.left,command.top,scale);
         if(deferRaster)continue;
         ++out.overlayCpuDraws;
-        for(unsigned y=0;y<src.height;++y)for(unsigned x=0;x<src.width;++x){
-            const uint32_t pixel=src.pixelsBGRA[size_t(y)*src.width+x],alpha=pixel>>24;if(!alpha)continue;
-            for(int sy=0;sy<scale;++sy)for(int sx=0;sx<scale;++sx){const int xx=command.left+int(x)*scale+sx,yy=command.top+int(y)*scale+sy;
-                if(xx<0||yy<0||xx>=int(canvas.width)||yy>=int(canvas.height))continue;
-                auto& dst=canvas.pixelsBGRA[size_t(yy)*canvas.width+size_t(xx)];uint32_t mixed=0;
-                for(unsigned shift:{0u,8u,16u,24u})mixed|=(((pixel>>shift)&255)+(((dst>>shift)&255)*(255-alpha)+127)/255)<<shift;
-                dst=mixed;
-            }
-        }
+        blitPremultipliedBGRA(src,canvas,command.left,command.top,scale);
     }
     return true;
 }
@@ -621,7 +703,9 @@ inline OriginalBuildingSceneView renderOriginalBuildingScene(const OriginalMapTe
     auto background=renderOriginalBuildingFootprints(terrain,scene.withheldFootprints,camera,bit,scene.markers);
     if(!background.image.valid())return out;
     auto tilesets=groundTilesets;tilesets.push_back({2,&archive,companion,201});
-    auto bases=renderMapImageGridViewport(terrain,scene.surface,tilesets,camera,MapImageGridOrder::View0DrawCorner,spriteCache,list,deferRaster);
+    auto bases=(!deferRaster&&!scene.overlays.empty())
+        ?renderMapImageGridViewportNoRaster(terrain,scene.surface,tilesets,camera,MapImageGridOrder::View0DrawCorner,spriteCache,list)
+        :renderMapImageGridViewport(terrain,scene.surface,tilesets,camera,MapImageGridOrder::View0DrawCorner,spriteCache,list,deferRaster);
     if(!bases.image.valid())return out;
     if(!renderOriginalSceneOverlays(terrain,scene,tilesets,camera,out,bases.image,spriteCache,list,deferRaster))return {};
     if(capture){
@@ -635,10 +719,11 @@ inline OriginalBuildingSceneView renderOriginalBuildingScene(const OriginalMapTe
     }
     // Existing image-grid compositor supplies the painter order and premultiplied
     // base layer. Numerical ground/withheld annotations are the diagnostic floor.
-    for(size_t i=0;!deferRaster&&i<bases.image.pixelsBGRA.size();++i){const uint32_t src=bases.image.pixelsBGRA[i],a=src>>24;if(!a)continue;
-        auto& dst=background.image.pixelsBGRA[i];uint32_t mixed=0;
-        for(unsigned shift:{0u,8u,16u,24u})mixed|=(((src>>shift)&255)+(((dst>>shift)&255)*(255-a)+127)/255)<<shift;
-        dst=mixed;
+    for(size_t i=0;!deferRaster&&i<bases.image.pixelsBGRA.size();++i){
+        const uint32_t src=bases.image.pixelsBGRA[i],a=src>>24;if(!a)continue;
+        auto& dst=background.image.pixelsBGRA[i];
+        if(a==255u){dst=src;continue;}
+        dst=blendPremultipliedBGRA(src,dst,a);
     }
     out.image=std::move(background.image);out.bases=std::move(bases.stats);out.liveRecords=scene.liveRecords;
     out.placedRecords=scene.placed.size()+scene.overlayRecords;out.withheldRecords=scene.liveRecords>=out.placedRecords?scene.liveRecords-out.placedRecords:0;

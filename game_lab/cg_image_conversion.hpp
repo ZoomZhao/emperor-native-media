@@ -4,6 +4,11 @@
 #include <vector>
 
 namespace game_lab {
+// Process-cached sRGB color space matching native display layer backing.
+inline CGColorSpaceRef cachedSRGBColorSpace() {
+    static CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    return space;
+}
 // Tight rows of little-endian BGRA8 with premultiplied alpha.
 // Returns a caller-owned CGImage (+1), or nullptr on invalid input/factory failure.
 inline CGImageRef createCGImageFromPremultipliedBGRA(

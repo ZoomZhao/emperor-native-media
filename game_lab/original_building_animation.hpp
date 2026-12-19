@@ -94,6 +94,8 @@ inline std::optional<bool> originalBuildingAnimationEnabled(const OriginalBuildi
         // Guild factory 50A2F0 constructs 235/236 with tables 7B52AC/7B5560.
         // +C8 is 5F0DF0; -1 falls through to the staffing test at 418C63.
         case 0xeb:case 0xec:break;
+        // HYPOTHESIS(player-weaponsmith-production): match workshop worker gate.
+        case 226:break;
         default:return std::nullopt;
     }
     return !(a.workers<=0&&required!=0); //0x418C63..77.

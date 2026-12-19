@@ -126,17 +126,120 @@ std::unique_ptr<MovieSession> AppMedia::createMovieSession(const std::string& re
     }
     return session;
 }
+namespace {
+// Header-only PCM16 RIFF/WAVE validation matching decodeWAV() without copying
+// PCM samples into a throwaway vector.
+bool validateWAVHeader(const std::vector<uint8_t>& bytes) {
+    if (bytes.size() < 12 || bytes.size() > kMaxWavBytes ||
+        std::memcmp(bytes.data(), "RIFF", 4) || std::memcmp(bytes.data() + 8, "WAVE", 4))
+        return false;
+    const uint32_t riffSize = detail::u32(bytes.data() + 4);
+    if (riffSize < 4 || static_cast<uint64_t>(riffSize) + 8 != bytes.size()) return false;
+
+    uint16_t channels = 0, bits = 0, align = 0;
+    uint32_t rate = 0;
+    size_t dataSize = 0;
+    bool haveFormat = false, haveData = false;
+    size_t cursor = 12;
+    while (cursor < bytes.size()) {
+        if (bytes.size() - cursor < 8) return false;
+        const uint8_t* header = bytes.data() + cursor;
+        const size_t length = detail::u32(header + 4);
+        cursor += 8;
+        if (length > bytes.size() - cursor) return false;
+        const size_t pad = length & 1u;
+        if (pad > bytes.size() - cursor - length) return false;
+        const uint8_t* payload = bytes.data() + cursor;
+        if (!std::memcmp(header, "fmt ", 4)) {
+            if (haveFormat || length < 16 || detail::u16(payload) != 1) return false;
+            if (length != 16 && (length < 18 || detail::u16(payload + 16) != length - 18))
+                return false;
+            channels = detail::u16(payload + 2);
+            rate = detail::u32(payload + 4);
+            const uint32_t byteRate = detail::u32(payload + 8);
+            align = detail::u16(payload + 12);
+            bits = detail::u16(payload + 14);
+            if (channels < 1 || channels > 8 || rate < 8000 || rate > 192000 || bits != 16 ||
+                align != channels * 2u || static_cast<uint64_t>(rate) * align != byteRate)
+                return false;
+            haveFormat = true;
+        } else if (!std::memcmp(header, "data", 4)) {
+            if (haveData) return false;
+            dataSize = length;
+            haveData = true;
+        }
+        cursor += length + pad;
+    }
+    return haveFormat && haveData && dataSize && dataSize % align == 0;
+}
+} // namespace
+
+bool AppMedia::hasResource(const std::string& relative) const {
+    if (relative.empty()) return false;
+    auto it = resourceExistsCache_.find(relative);
+    if (it != resourceExistsCache_.end()) return it->second;
+    const bool exists = !resourcePath(relative).empty();
+    if (resourceExistsCache_.size() < 256) resourceExistsCache_.emplace(relative, exists);
+    return exists;
+}
+bool AppMedia::anySfxPlaying() const {
+    for (const auto& player : sfxPool_) {
+        if (player && player->playing()) return true;
+    }
+    return false;
+}
 bool AppMedia::readAudio(const std::string& relative, bool wav, std::vector<uint8_t>& bytes) {
     const auto path = resourcePath(relative);
     if (path.empty() || !detail::readFile(path, wav ? kMaxWavBytes : kMaxAssetBytes, bytes) || bytes.empty()) {
         setStatus(PlaybackState::ResourceFailure, "音频资源不可读取或超出大小限制");
         return false;
     }
-    if (wav && !decodeWAV(bytes).valid()) {
+    if (wav && !validateWAVHeader(bytes)) {
         setStatus(PlaybackState::DecodeFailure, "音效不是受支持的完整 PCM16 WAV");
         return false;
     }
     return true;
+}
+const std::vector<uint8_t>* AppMedia::loadCachedSfx(const std::string& relative) {
+    const auto path = resourcePath(relative);
+    if (path.empty()) {
+        sfxCache_.erase(relative);
+        setStatus(PlaybackState::ResourceFailure, "音频资源不可读取或超出大小限制");
+        return nullptr;
+    }
+    std::error_code ec;
+    const auto fileSize = std::filesystem::file_size(path, ec);
+    const auto writeTime = ec ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(path, ec);
+    if (ec || fileSize == 0 || fileSize > kMaxWavBytes) {
+        setStatus(PlaybackState::ResourceFailure, "音频资源不可读取或超出大小限制");
+        return nullptr;
+    }
+    auto cached = sfxCache_.find(path);
+    if (cached != sfxCache_.end() && cached->second.fileSize == fileSize &&
+        cached->second.writeTime == writeTime) {
+        return &cached->second.bytes;
+    }
+    std::vector<uint8_t> bytes;
+    if (!detail::readFile(path, kMaxWavBytes, bytes) || bytes.empty()) {
+        setStatus(PlaybackState::ResourceFailure, "音频资源不可读取或超出大小限制");
+        return nullptr;
+    }
+    if (!validateWAVHeader(bytes)) {
+        setStatus(PlaybackState::DecodeFailure, "音效不是受支持的完整 PCM16 WAV");
+        return nullptr;
+    }
+    if (cached != sfxCache_.end()) {
+        sfxCacheBytes_ -= std::min(sfxCacheBytes_, cached->second.bytes.size());
+        sfxCache_.erase(cached);
+    }
+    if (bytes.size() <= kMaxSfxCacheBytes && sfxCacheBytes_ + bytes.size() > kMaxSfxCacheBytes) {
+        sfxCache_.clear();
+        sfxCacheBytes_ = 0;
+    }
+    sfxCacheBytes_ += bytes.size();
+    auto [inserted, ok] = sfxCache_.emplace(path, CachedWav{std::move(bytes), fileSize, writeTime});
+    (void)ok;
+    return &inserted->second.bytes;
 }
 void AppMedia::selectMusic(const std::string& relative) {
     musicTicket_ = 0;
@@ -149,9 +252,19 @@ void AppMedia::startMusic() {
         setStatus(PlaybackState::Muted, "请取消静音并设置音量，然后点击播放");
         return;
     }
-    std::vector<uint8_t> bytes;
-    if (!readAudio(selectedMusic_, false, bytes)) return;
-    auto player = factory_.create(bytes);
+    const auto path = resourcePath(selectedMusic_);
+    std::error_code ec;
+    const auto fileSize = path.empty() ? uintmax_t(0) : std::filesystem::file_size(path, ec);
+    if (path.empty() || ec || fileSize == 0 || fileSize > kMaxAssetBytes) {
+        setStatus(PlaybackState::ResourceFailure, "音频资源不可读取或超出大小限制");
+        return;
+    }
+    std::unique_ptr<AudioPlayback> player = factory_.createFromFile(path);
+    if (!player) {
+        std::vector<uint8_t> bytes;
+        if (!readAudio(selectedMusic_, false, bytes)) return;
+        player = factory_.create(bytes);
+    }
     if (!player) { setStatus(PlaybackState::DecodeFailure, "无法解码音乐资源"); return; }
     player->setLoops(-1);
     player->setGain(policy_.gain());
@@ -176,23 +289,35 @@ void AppMedia::toggleMusic() {
     playCurrent(music_, musicTicket_, "音乐正在播放", "音乐播放未启动");
 }
 void AppMedia::playSfx(const std::string& relative) {
-    sfxTicket_ = 0;
-    retirePlayer(sfx_); // Failed replacement must not leave the previous sound playing.
+    if (!sfxEnabled_) return;
     if (!policy_.permitsPlayback()) {
+        retireAllSfx(); // Failed replacement must not leave a previous sound playing.
         setStatus(PlaybackState::Muted, "请取消静音并设置音量，再播放音效");
         return;
     }
-    std::vector<uint8_t> bytes;
-    if (!readAudio(relative, true, bytes)) return;
-    auto player = factory_.create(bytes);
-    if (!player) { setStatus(PlaybackState::DecodeFailure, "无法解码音效资源"); return; }
+    const std::vector<uint8_t>* bytes = loadCachedSfx(relative);
+    if (!bytes) {
+        retireAllSfx();
+        return;
+    }
+    auto player = factory_.create(*bytes);
+    if (!player) {
+        retireAllSfx();
+        setStatus(PlaybackState::DecodeFailure, "无法解码音效资源");
+        return;
+    }
+    const size_t slot = nextSfxSlot_ % kSfxPoolSize;
+    nextSfxSlot_ = (slot + 1) % kSfxPoolSize;
+    sfxTickets_[slot] = 0;
+    retirePlayer(sfxPool_[slot]);
     player->setLoops(0);
     player->setGain(policy_.gain());
     const uint64_t ticket = ++nextTicket_;
-    sfxTicket_ = ticket;
+    sfxTickets_[slot] = ticket;
     player->setListener(this, ticket);
-    sfx_ = std::move(player);
-    playCurrent(sfx_, sfxTicket_, "音效正在播放", "音效播放未启动");
+    sfxPool_[slot] = std::move(player);
+    const bool keepMusicStatus = musicPlaying();
+    playCurrent(sfxPool_[slot], sfxTickets_[slot], "音效正在播放", "音效播放未启动", keepMusicStatus);
 }
 void AppMedia::retirePlayer(std::unique_ptr<AudioPlayback>& player) {
     auto retiring = std::move(player);
@@ -202,11 +327,18 @@ void AppMedia::retirePlayer(std::unique_ptr<AudioPlayback>& player) {
     // backend while its play() is still on the stack.
     if (inPlayDepth_ > 0) retiredPlayers_.push_back(std::move(retiring));
 }
+void AppMedia::retireAllSfx() {
+    for (size_t i = 0; i < kSfxPoolSize; ++i) {
+        sfxTickets_[i] = 0;
+        retirePlayer(sfxPool_[i]);
+    }
+}
 void AppMedia::collectRetiredPlayers() {
     if (inPlayDepth_ == 0) retiredPlayers_.clear();
 }
 void AppMedia::playCurrent(std::unique_ptr<AudioPlayback>& player, uint64_t& currentTicket,
-                           const char* playingMessage, const char* failureMessage) {
+                           const char* playingMessage, const char* failureMessage,
+                           bool preserveStatusOnSuccess) {
     const uint64_t ticket = currentTicket;
     ++inPlayDepth_;
     const bool started = player->play();
@@ -215,7 +347,7 @@ void AppMedia::playCurrent(std::unique_ptr<AudioPlayback>& player, uint64_t& cur
     // The return value can only update the playback that invoked play().
     if (currentTicket == ticket) {
         if (started) {
-            setStatus(PlaybackState::Playing, playingMessage);
+            if (!preserveStatusOnSuccess) setStatus(PlaybackState::Playing, playingMessage);
         } else {
             currentTicket = 0;
             retirePlayer(player);
@@ -226,11 +358,12 @@ void AppMedia::playCurrent(std::unique_ptr<AudioPlayback>& player, uint64_t& cur
 }
 void AppMedia::applyPolicy() {
     if (music_) music_->setGain(policy_.gain());
-    if (sfx_) sfx_->setGain(policy_.gain());
+    for (auto& sfx : sfxPool_) {
+        if (sfx) sfx->setGain(policy_.gain());
+    }
     if (!policy_.permitsPlayback()) {
-        sfxTicket_ = 0;
         if (music_) music_->pause();
-        retirePlayer(sfx_);
+        retireAllSfx();
         setStatus(PlaybackState::Muted, "音乐和音效已静音；设置音量后点击播放");
     }
 }
@@ -240,36 +373,49 @@ void AppMedia::setMuted(bool muted) {
     if (policy_.permitsPlayback() && !musicPlaying())
         setStatus(PlaybackState::Paused, "已取消静音；点击播放以启动音频");
 }
+void AppMedia::setSfxEnabled(bool enabled) {
+    sfxEnabled_ = enabled;
+    if (!sfxEnabled_) {
+        retireAllSfx();
+        collectRetiredPlayers();
+    }
+}
 void AppMedia::setVolume(double volume) {
     policy_.setVolume(volume);
     applyPolicy();
 }
 void AppMedia::stopAll() {
     musicTicket_ = 0;
-    sfxTicket_ = 0;
     retirePlayer(music_);
-    retirePlayer(sfx_);
+    retireAllSfx();
     collectRetiredPlayers();
     setStatus(PlaybackState::Stopped, "音频已停止");
 }
 void AppMedia::onPlaybackEvent(uint64_t ticket, PlaybackEvent event) {
-    if (ticket && ticket == sfxTicket_) {
-        sfxTicket_ = 0;
-        retirePlayer(sfx_);
-        if (event == PlaybackEvent::Finished) {
-            if (musicPlaying()) {
-                setStatus(PlaybackState::Playing, "音乐正在播放");
+    if (!ticket) return;
+    for (size_t i = 0; i < kSfxPoolSize; ++i) {
+        if (ticket == sfxTickets_[i]) {
+            sfxTickets_[i] = 0;
+            retirePlayer(sfxPool_[i]);
+            if (event == PlaybackEvent::Finished) {
+                if (musicPlaying()) {
+                    setStatus(PlaybackState::Playing, "音乐正在播放");
+                } else if (anySfxPlaying()) {
+                    setStatus(PlaybackState::Playing, "音效正在播放");
+                } else {
+                    setStatus(PlaybackState::Stopped, "音效播放完成");
+                }
             } else {
-                setStatus(PlaybackState::Stopped, "音效播放完成");
+                setStatus(PlaybackState::DecodeFailure, "音效播放过程中解码失败");
             }
-        } else {
-            setStatus(PlaybackState::DecodeFailure, "音效播放过程中解码失败");
+            return;
         }
-    } else if (ticket && ticket == musicTicket_) {
+    }
+    if (ticket == musicTicket_) {
         musicTicket_ = 0;
         retirePlayer(music_);
         if (event == PlaybackEvent::Finished) {
-            if (sfx_ && sfx_->playing()) {
+            if (anySfxPlaying()) {
                 setStatus(PlaybackState::Playing, "音效正在播放");
             } else {
                 setStatus(PlaybackState::Stopped, "音乐播放完成");

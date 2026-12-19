@@ -1,6 +1,6 @@
 # Emperor native data on macOS
 
-The macOS app loads local Emperor `GameData` automatically from `EmperorApp.app/Contents/Resources/GameData` when bundled, or via `--data-root` / `EMPEROR_GAMEDATA_ROOT`. The current phase is **original city fidelity**. Six original saves have been replayed through one game year against the original executable. The window also supports the verified Shang victory and entry into its next city. The campaign, construction and presentation coverage needed for a full playthrough is tracked in [STATUS.md](STATUS.md).
+The macOS app loads local Emperor `GameData` automatically from `EmperorApp.app/Contents/Resources/GameData` when bundled, or via `--data-root` / `EMPEROR_GAMEDATA_ROOT`. Original city fidelity passes **6/6 across Stages 1–4** (**30/30** recorded checkpoints) and **6/6** full-year playback (`make primary-metric UPDATES=9792`). Campaign playability covers **31/31** openings, **68/68** MAP-backed missions, **6/6** saved-city continuations, **97/106** active construction tools, natural victories across Xia (including end-to-end Xia V → VI terminal `"战役完成"` at N=107712), Shang, Zhou, Qin I–II and Han, and native AppKit ministries/advisors/diplomacy (`Cmd+S` saves `.emworld` in original-city play). Full metrics, open hypotheses and historical developmental notes below are tracked in [STATUS.md](STATUS.md).
 
 Original-world checkpoints have a separate versioned disk format, source/resource SHA-256 bindings and atomic paused restoration of the represented kernel state. In a newly built App, use **开发 → 严格原版城市时序 → 保存原版世界 checkpoint… / 打开原版世界 checkpoint…** and choose a new `.emworld` file outside the original data directory. Keep the same original relative source/model/resource contents available through `--data-root`; an explicit relocated root with identical contents is accepted. Existing files are never overwritten. Loading rejects nonregular files, including a FIFO with no writer, before reading. A post-publication durability error reports that the file may already exist and must be checked before retrying.
 
@@ -129,6 +129,15 @@ EMPEROR_BUILD_DIR=/absolute/new-build-directory /bin/sh game_lab/app/build.sh
 python3 -B scripts/app_map_surface.py test
 python3 -B scripts/app_map_surface.py test --mode undefined
 ```
+
+By default, `build.sh` generates `Contents/Resources/AppIcon.icns` with an
+anti-aliased macOS squircle alpha mask from the self-authored artwork in
+`game_lab/app/assets/SelfAuthoredIcon.jpg` via `scripts/create_app_icon.py`
+(and bundles `TitleBackdrop.jpg` / `VictoryBanner.jpg` into
+`Contents/Resources/SelfAuthoredData/` as fallback UI art when `GameData` is
+absent). Pass `EMPEROR_APP_ICON_SOURCE=original` to build `AppIcon.icns` from a
+locally owned `GameData/Dragon.ico` (never committed), or
+`EMPEROR_APP_ICON_SOURCE=none` to omit the icon.
 
 Real-data adapter checks read only the process-local root and successfully SKIP when unset or empty:
 

@@ -32,7 +32,7 @@
     _layer.contentsScale=1;_layer.minificationFilter=kCAFilterNearest;_layer.magnificationFilter=kCAFilterNearest;
     _layer.contentsGravity=kCAGravityResize;
     // Native CPU CGImages also declare sRGB, independent of layer backing.
-    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);_layer.colorspace=space;CGColorSpaceRelease(space);
+    static CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);_layer.colorspace=space;
     return self;
 }
 - (CAMetalLayer*)layer{return _layer;}
@@ -103,7 +103,8 @@
             const double copiedAt=CACurrentMediaTime();
             NSString* failure=completed.status==MTLCommandBufferStatusCompleted?nil:@"display_gpu_copy_failed";
             dispatch_async(dispatch_get_main_queue(),^{
-                std::fprintf(stderr,"native_display_timing request=%llu pool=%lu queue_ms=%.3f acquire_ms=%.3f copy_ms=%.3f main_hop_ms=%.3f pixels=%ux%u\n",identity.requestSerial,(unsigned long)poolSize,(workerAt-submittedAt)*1000,(acquiredAt-workerAt)*1000,(copiedAt-acquiredAt)*1000,(CACurrentMediaTime()-copiedAt)*1000,identity.width,identity.height);
+                static const bool logTiming=std::getenv("EMPEROR_NATIVE_METAL_TIMING")!=nullptr;
+                if(logTiming)std::fprintf(stderr,"native_display_timing request=%llu pool=%lu queue_ms=%.3f acquire_ms=%.3f copy_ms=%.3f main_hop_ms=%.3f pixels=%ux%u\n",identity.requestSerial,(unsigned long)poolSize,(workerAt-submittedAt)*1000,(acquiredAt-workerAt)*1000,(copiedAt-acquiredAt)*1000,(CACurrentMediaTime()-copiedAt)*1000,identity.width,identity.height);
                 [self finishTicket:identity geometry:geometry drawable:drawable error:failure admission:admission completion:completion];
             });
         }];[buffer commit];

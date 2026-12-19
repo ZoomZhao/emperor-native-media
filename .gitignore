@@ -12,3 +12,6 @@ GameData/
 *.core
 .local/
 legacy-local/
+*.icns
+*.emworld
+*.encity

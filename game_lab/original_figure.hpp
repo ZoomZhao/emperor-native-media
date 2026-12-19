@@ -434,7 +434,7 @@ struct OriginalFigureBuildingLink {
     std::optional<std::array<uint8_t,2>> taxService; // common+52 and house data+3B.
 };
 inline unsigned originalFigureIndustryInput(const OriginalFigureBuildingLink& b){
-    if(b.type==125||b.type==219)return unsigned(b.traderFaction);
+    if(b.type==125||b.type==219||b.type==226)return unsigned(b.traderFaction);
     if(b.type==43)return 18;
     if(b.type==44)return 14;
     if(b.type==47)return 12;

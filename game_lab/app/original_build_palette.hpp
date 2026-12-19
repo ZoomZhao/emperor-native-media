@@ -620,6 +620,10 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     CGFloat _lastWidth,_lastViewportHeight;
     NSImage* (^_categoryIconProvider)(NSInteger categoryIndex, NSInteger state);
     ImperialChromeButton* _headingButton;
+    NSView* _ministryInfoView;
+    NSTextField* _ministryInfoTitle;
+    NSTextField* _ministryInfoBody;
+    NSTextField* _ministryInfoCount;
     NSString* _ministrySummaryText;
     CGFloat _tabWidth;
 }
@@ -729,11 +733,105 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _rows=[[OriginalSelectorRows alloc] initWithFrame:NSMakeRect(0,0,std::max(1.0,frame.size.width-tabWidth-4),1)];
     _scroll.documentView=_rows;
     [self addSubview:_scroll];
+    // Concise imperial ministry description shown in the upper dark well for
+    // ministries without a dedicated sub-panel when no tool is armed. Lives as
+    // a child subview so OriginalBuildPaletteView::drawRect: stays byte-for-byte
+    // identical to China_Interface.sg3 1223.
+    _ministryInfoView=[[NSView alloc] initWithFrame:NSMakeRect(57,frame.size.height-301,160,224)];
+    _ministryInfoView.hidden=YES;
+    _ministryInfoView.accessibilityIdentifier=@"original-city-ministry-info";
+    _ministryInfoTitle=[NSTextField labelWithString:@""];
+    _ministryInfoTitle.frame=NSMakeRect(10,168,140,22);
+    _ministryInfoTitle.alignment=NSTextAlignmentCenter;
+    _ministryInfoTitle.font=[NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold];
+    _ministryInfoTitle.textColor=[NSColor colorWithCalibratedRed:1.0 green:0.86 blue:0.49 alpha:1.0];
+    [_ministryInfoView addSubview:_ministryInfoTitle];
+    NSView* infoRule=[[NSView alloc] initWithFrame:NSMakeRect(18,160,124,1)];
+    infoRule.wantsLayer=YES;
+    infoRule.layer.backgroundColor=[[NSColor colorWithCalibratedRed:0.80 green:0.62 blue:0.30 alpha:0.42] CGColor];
+    [_ministryInfoView addSubview:infoRule];
+    _ministryInfoBody=[NSTextField wrappingLabelWithString:@""];
+    _ministryInfoBody.frame=NSMakeRect(12,72,136,80);
+    _ministryInfoBody.alignment=NSTextAlignmentCenter;
+    _ministryInfoBody.font=[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular];
+    _ministryInfoBody.textColor=[NSColor colorWithCalibratedRed:0.95 green:0.90 blue:0.78 alpha:0.92];
+    [_ministryInfoView addSubview:_ministryInfoBody];
+    _ministryInfoCount=[NSTextField labelWithString:@""];
+    _ministryInfoCount.frame=NSMakeRect(10,36,140,20);
+    _ministryInfoCount.alignment=NSTextAlignmentCenter;
+    _ministryInfoCount.font=[NSFont monospacedDigitSystemFontOfSize:11.0 weight:NSFontWeightMedium];
+    _ministryInfoCount.textColor=[NSColor colorWithCalibratedRed:0.86 green:0.72 blue:0.44 alpha:0.95];
+    [_ministryInfoView addSubview:_ministryInfoCount];
+    [self addSubview:_ministryInfoView];
     [self updateTabStates];
     [self refreshCategoryIcons];
     [self refreshHeading];
     [self refresh];
     return self;
+}
+- (void)updateMinistrySubpanels {
+    const NSInteger housing=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Housing);
+    const NSInteger agriculture=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Agriculture);
+    const NSInteger industry=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Industry);
+    const NSInteger commerce=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Commerce);
+    const NSInteger government=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government);
+    const BOOL idle=(_activeType==0);
+    _populationPanel.hidden=!idle||_selectedCategory!=housing;
+    _agriculturePanel.hidden=!idle||_selectedCategory!=agriculture;
+    _industryPanel.hidden=!idle||_selectedCategory!=industry;
+    _commercePanel.hidden=!idle||_selectedCategory!=commerce;
+    _governmentPanel.hidden=!idle||_selectedCategory!=government;
+    const BOOL hasDedicated=(_selectedCategory==housing||_selectedCategory==agriculture||
+        _selectedCategory==industry||_selectedCategory==commerce||_selectedCategory==government);
+    const auto& categories=game_lab::originalBuildPaletteCategories();
+    if(!idle||hasDedicated||_selectedCategory<0||size_t(_selectedCategory)>=categories.size()){
+        _ministryInfoView.hidden=YES;
+        return;
+    }
+    const auto& cat=categories[size_t(_selectedCategory)];
+    NSString* subtitle=@"";
+    NSString* desc=@"";
+    switch(cat.uiCategory){
+        case game_lab::OriginalBuildingUICategory::SafetyWater:
+            subtitle=@"安防 · 医疗 · 水源";
+            desc=@"保障饮水、防火防盗\n与疫病防治，\n守护里坊安宁。";
+            break;
+        case game_lab::OriginalBuildingUICategory::Entertainment:
+            subtitle=@"礼乐 · 戏台 · 百戏";
+            desc=@"兴办乐舞百戏，\n满足居民文娱需求，\n促进民居升级。";
+            break;
+        case game_lab::OriginalBuildingUICategory::Religion:
+            subtitle=@"祭祀 · 庙宇 · 儒学";
+            desc=@"奉祀祖先与诸神，\n点击上方标题可举行祭祀，\n广布教化仁德。";
+            break;
+        case game_lab::OriginalBuildingUICategory::Military:
+            subtitle=@"兵营 · 城防 · 兵器";
+            desc=@"整军经武、修筑城墙，\n抵御外患并参与\n帝国军事远征。";
+            break;
+        case game_lab::OriginalBuildingUICategory::Aesthetics:
+            subtitle=@"园林 · 宅墙 · 景观";
+            desc=@"美化坊市环境，\n提升周边风水与\n住宅吸引力。";
+            break;
+        case game_lab::OriginalBuildingUICategory::Monuments:
+            subtitle=@"陵寝 · 奇观 · 营建";
+            desc=@"营造传世奇观工程，\n彰显王朝威仪。\n（部分奇观待接入）";
+            break;
+        default:
+            _ministryInfoView.hidden=YES;
+            return;
+    }
+    size_t available=0;
+    for(const auto& e:cat.entries){
+        if(!e.name)continue;
+        if(e.type==game_lab::kIrrigationGroup||e.type==game_lab::kIrrigationBack)continue;
+        const BOOL supported=!_supportProvider||_supportProvider(e.type);
+        NSString* refusal=supported&&_missionRefusalProvider?_missionRefusalProvider(e.type):nil;
+        if(supported&&!refusal)++available;
+    }
+    _ministryInfoTitle.stringValue=subtitle;
+    _ministryInfoBody.stringValue=desc;
+    _ministryInfoCount.stringValue=[NSString stringWithFormat:@"可用建筑：%zu / %zu",available,cat.entries.size()];
+    _ministryInfoView.hidden=NO;
 }
 - (void)refreshHeading {
     const auto& categories=game_lab::originalBuildPaletteCategories();
@@ -817,11 +915,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     const NSInteger clamped=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,index));
     if(clamped==_selectedCategory&&!_buttons.empty()){[self updateTabStates];[self refreshHeading];return;}
     _selectedCategory=clamped;_irrigationOpen=NO;
-    _populationPanel.hidden=_selectedCategory!=1||_activeType!=0;
-    _agriculturePanel.hidden=_selectedCategory!=2||_activeType!=0;
-    _industryPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Industry)||_activeType!=0;
-    _commercePanel.hidden=_selectedCategory!=4||_activeType!=0;
-    _governmentPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government)||_activeType!=0;
+    [self updateMinistrySubpanels];
     self.needsLayout=YES;
     [self updateTabStates];
     [self refreshHeading];
@@ -863,11 +957,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
 }
 - (void)setActiveType:(NSInteger)activeType {
     _activeType=activeType;
-    _populationPanel.hidden=_selectedCategory!=1||activeType!=0;
-    _agriculturePanel.hidden=_selectedCategory!=2||activeType!=0;
-    _industryPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Industry)||activeType!=0;
-    _commercePanel.hidden=_selectedCategory!=4||activeType!=0;
-    _governmentPanel.hidden=_selectedCategory!=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government)||activeType!=0;
+    [self updateMinistrySubpanels];
     for(size_t i=0;i<_buttons.size();++i){
         NSButton* button=_buttons[i];
         button.state=(activeType&&button.tag==activeType)?NSControlStateValueOn:NSControlStateValueOff;
@@ -1008,7 +1098,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _tabWidth=tabWidth;
     const CGFloat body=MAX(1.0,height-kPaletteHeaderBand);
     NSRect heading=[self headingFrame];
-    if(_selectedCategory==1&&_populationPanel){
+    if(_selectedCategory==game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Housing)&&_populationPanel){
         // Keep the caption below the roof; give the first overlay its own row.
         heading.origin.y+=2;heading.size.height-=2;
     }
@@ -1018,6 +1108,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _industryPanel.frame=NSMakeRect(57,height-301,160,224);
     _commercePanel.frame=NSMakeRect(57,height-301,160,224);
     _governmentPanel.frame=NSMakeRect(57,height-301,160,224);
+    _ministryInfoView.frame=NSMakeRect(57,height-301,160,224);
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);
     const CGFloat offsetFromTop=std::max<CGFloat>(0.0,
         NSHeight(_rows.frame)-NSMaxY(_scroll.contentView.bounds));

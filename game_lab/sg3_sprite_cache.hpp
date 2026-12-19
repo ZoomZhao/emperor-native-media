@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <tuple>
 #include <unistd.h>
+#include <unordered_map>
 namespace game_lab {
 // Process-local immutable resource identity. Cached hits retain the identity;
 // eviction/redecode or file-version change obtains a new one. Lists retain the
@@ -52,7 +53,9 @@ class SG3SpriteCache {
     using Clock=std::chrono::steady_clock;
     const size_t budget_,entryLimit_;
     std::list<Key> ages_;std::map<Key,Entry> entries_;
-    std::map<std::string,std::optional<Stamp>> frameFiles_;
+    std::unordered_map<std::string,std::optional<Stamp>> frameFiles_;
+    std::unordered_map<std::string,Stamp> validatedStamps_;
+    mutable Key lookupKey_;
     SG3CacheStats stats_;SG3CompanionMemo companionMemo_;
     static uint64_t ns(Clock::time_point a){return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-a).count();}
     static std::optional<Stamp> stamp(const std::string& path){
@@ -69,7 +72,7 @@ public:
     explicit SG3SpriteCache(size_t bytes=32u*1024u*1024u,size_t entries=2048):budget_(bytes),entryLimit_(entries){companionMemo_.limit=std::min(size_t(2048),entries); }
     SG3SpriteCache(const SG3SpriteCache&)=delete;SG3SpriteCache& operator=(const SG3SpriteCache&)=delete;
     void beginFrame(){frameFiles_.clear();companionMemo_.paths.clear();++stats_.frames;}
-    void clear(){entries_.clear();ages_.clear();frameFiles_.clear();companionMemo_.paths.clear();stats_.bytes=stats_.entries=0;++stats_.invalidations;}
+    void clear(){entries_.clear();ages_.clear();frameFiles_.clear();validatedStamps_.clear();companionMemo_.paths.clear();stats_.bytes=stats_.entries=0;++stats_.invalidations;}
     SG3CacheStats statistics()const{auto result=stats_;result.pathResolutions=companionMemo_.resolutions;result.pathHits=companionMemo_.hits;return result;}
     size_t budget()const{return budget_;}
     SG3DecodedSprite decodeResource(const SG3Archive& archive,size_t index,const std::string& companion,
@@ -82,21 +85,33 @@ public:
         const auto before=file==frameFiles_.end()?stamp(source.path):file->second;
         if(file==frameFiles_.end()){
             if(frameFiles_.size()<entryLimit_)frameFiles_.emplace(source.path,before);
-            for(auto i=entries_.begin();i!=entries_.end();){auto current=i++;
-                if(current->first.path==source.path&&(!before||!(current->second.stamp==*before))){erase(current);++stats_.invalidations;}}
+            auto prev=validatedStamps_.find(source.path);
+            const bool unchanged=before&&prev!=validatedStamps_.end()&&prev->second==*before;
+            if(!unchanged){
+                if(!entries_.empty()){
+                    for(auto i=entries_.begin();i!=entries_.end();){auto current=i++;
+                        if(current->first.path==source.path&&(!before||!(current->second.stamp==*before))){erase(current);++stats_.invalidations;}}
+                }
+                if(!before){if(prev!=validatedStamps_.end())validatedStamps_.erase(prev);}
+                else if(prev!=validatedStamps_.end())prev->second=*before;
+                else if(validatedStamps_.size()<entryLimit_)validatedStamps_.emplace(source.path,*before);
+            }
         }
         stats_.validateNs+=ns(a);
         if(!before)return decodeFresh();
         const auto& s=source.sprite;
         // Every field consumed by pixels(), plus the resolved mirror parity.
-        Key key{source.path,{{s.offset,s.length,s.uncompressedLength,s.width,s.height,s.type,s.alphaOffset,s.alphaLength,s.external,s.tileSize,source.mirrored,int64_t(mode)}}};
-        auto found=entries_.find(key);
+        // Reuse lookupKey_ buffer to avoid per-request heap allocation for long paths.
+        lookupKey_.path=source.path;
+        lookupKey_.fields={{s.offset,s.length,s.uncompressedLength,s.width,s.height,s.type,s.alphaOffset,s.alphaLength,s.external,s.tileSize,source.mirrored,int64_t(mode)}};
+        auto found=entries_.find(lookupKey_);
         if(found!=entries_.end()&&found->second.stamp==*before){++stats_.hits;ages_.splice(ages_.end(),ages_,found->second.age);return found->second.resource;}
         auto decoded=decodeFresh();a=Clock::now();const auto after=stamp(source.path);stats_.validateNs+=ns(a);
         if(!after||!(*before==*after)){clear();auto failed=std::make_shared<SG3DecodeResult>();failed->status=SG3DecodeStatus::InvalidPayload;return identifySG3Sprite(std::move(failed));}
         if(!decoded.value->image.valid())return decoded; // Failures never survive a render.
         const size_t bytes=decoded.value->image.pixelsBGRA.capacity()*sizeof(uint32_t);if(bytes>budget_)return decoded;
         while(!entries_.empty()&&(stats_.bytes>budget_-bytes||entries_.size()>=entryLimit_)){erase(entries_.find(ages_.front()));++stats_.evictions;}
+        Key key=lookupKey_;
         ages_.push_back(key);entries_.emplace(std::move(key),Entry{*after,decoded,bytes,std::prev(ages_.end())});stats_.bytes+=bytes;stats_.entries=entries_.size();stats_.peakBytes=std::max(stats_.peakBytes,stats_.bytes);return decoded;
     }
     std::shared_ptr<const SG3DecodeResult> decode(const SG3Archive& a,size_t i,const std::string& p){return decodeResource(a,i,p).value;}

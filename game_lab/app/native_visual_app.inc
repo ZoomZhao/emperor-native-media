@@ -21,15 +21,19 @@
         _nativeSource=request->source;_nativeState=request->candidate;_nativeCamera=request->camera;_nativeSurface=request->surface;
         if(metal){[_nativeCanvas showMetalLayer:_nativeMetalDisplay.layer logicalSize:NSMakeSize(request->flow.ticket.width,request->flow.ticket.height)];_nativePresentedFrame=request->frame;_nativeRenderRoute="Metal 测试";}
         else{_nativeCanvas.image=request->cpuImage;_nativePresentedFrame.reset();_nativeRenderRoute=_nativeMetalEnabled?"CPU 回退 / Metal 测试":"CPU";}
-        const auto stats=request->frame?request->frame->diagnostics():game_lab::metal_scene::FrameDiagnostics{};
-        std::fprintf(stderr,"native_timing request=%llu prepare_ms=%.3f install_ms=%.3f encode_ms=%.3f gpu_ms=%.3f backend_ms=%.3f hits=%zu uploads=%zu pinned_bytes=%zu pixels=%ux%u objects=%zu scale=%d cpu_sprite_draws=%zu fallback_raster_ms=%.3f\n",request->flow.ticket.requestSerial,request->prepareMs,(CACurrentMediaTime()-request->startedAt)*1000,stats.encodeMs,stats.gpuMs,stats.acceptToCompleteMs,stats.cacheHits,stats.uploads,stats.pinnedBytes,request->flow.ticket.width,request->flow.ticket.height,request->candidate.objects.size(),int(request->camera.scale),request->preparedCPUSpriteDraws,request->fallbackRasterMs);
-        std::fprintf(stderr,"native_frame route=%s request=%llu epoch=%llu revision=%llu tick=%llu funds=%lld scheduled_only=%d\n",metal?"metal":"cpu",request->flow.ticket.requestSerial,request->flow.ticket.key.sessionEpoch,request->candidate.revision,request->candidate.ticks,request->candidate.funds,metal?1:0);
+        static const bool logTiming=std::getenv("EMPEROR_NATIVE_METAL_TIMING")!=nullptr;
+        if(logTiming){
+            const auto stats=request->frame?request->frame->diagnostics():game_lab::metal_scene::FrameDiagnostics{};
+            std::fprintf(stderr,"native_timing request=%llu prepare_ms=%.3f install_ms=%.3f encode_ms=%.3f gpu_ms=%.3f backend_ms=%.3f hits=%zu uploads=%zu pinned_bytes=%zu pixels=%ux%u objects=%zu scale=%d cpu_sprite_draws=%zu fallback_raster_ms=%.3f\n",request->flow.ticket.requestSerial,request->prepareMs,(CACurrentMediaTime()-request->startedAt)*1000,stats.encodeMs,stats.gpuMs,stats.acceptToCompleteMs,stats.cacheHits,stats.uploads,stats.pinnedBytes,request->flow.ticket.width,request->flow.ticket.height,request->candidate.objects.size(),int(request->camera.scale),request->preparedCPUSpriteDraws,request->fallbackRasterMs);
+            std::fprintf(stderr,"native_frame route=%s request=%llu epoch=%llu revision=%llu tick=%llu funds=%lld scheduled_only=%d\n",metal?"metal":"cpu",request->flow.ticket.requestSerial,request->flow.ticket.key.sessionEpoch,request->candidate.revision,request->candidate.ticks,request->candidate.funds,metal?1:0);
+        }
     }
     // No strong request->owner cycle, and obsolete requests cannot change UI.
     auto completion=request->completion;request->completion=nil;
     if(current&&completion)completion(success);
     if(current){[self updateNativeSessionLabels];[self scheduleNativeQueuedCommands];}
-    if(current)std::fprintf(stderr,"native_publish_complete request=%llu success=%d elapsed_ms=%.3f\n",request->flow.ticket.requestSerial,success?1:0,(CACurrentMediaTime()-request->startedAt)*1000);
+    static const bool logTiming=std::getenv("EMPEROR_NATIVE_METAL_TIMING")!=nullptr;
+    if(current&&logTiming)std::fprintf(stderr,"native_publish_complete request=%llu success=%d elapsed_ms=%.3f\n",request->flow.ticket.requestSerial,success?1:0,(CACurrentMediaTime()-request->startedAt)*1000);
     _nativePublishing=NO;
 }
 - (BOOL)receiveNativeVisual:(std::shared_ptr<NativeVisualTransaction>)request signal:(game_lab::SceneFrameSignal)signal ticket:(const game_lab::SceneFrameTicket&)ticket width:(uint32_t)width height:(uint32_t)height {
@@ -53,8 +57,8 @@
 - (NSImage*)nativeCPUImage:(const game_lab::DecodedImage&)pixels {
     // A declared source space is stable before and after the view becomes layer-backed.
     // DeviceRGB is interpreted differently by AppKit's two backing paths.
-    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);if(!space)return nil;
-    CGImageRef image=game_lab::createCGImageFromPremultipliedBGRA(pixels.width,pixels.height,pixels.pixelsBGRA,space);CGColorSpaceRelease(space);
+    CGColorSpaceRef space=game_lab::cachedSRGBColorSpace();if(!space)return nil;
+    CGImageRef image=game_lab::createCGImageFromPremultipliedBGRA(pixels.width,pixels.height,pixels.pixelsBGRA,space);
     if(!image)return nil;NSImage* result=[[NSImage alloc]initWithCGImage:image size:NSMakeSize(pixels.width,pixels.height)];CGImageRelease(image);return result;
 }
 - (void)completeNativeCPU:(std::shared_ptr<NativeVisualTransaction>)request {
@@ -92,7 +96,8 @@
             return me?[me receiveNativeVisual:request signal:game_lab::SceneFrameSignal::DisplayAdmit ticket:ticket width:outputWidth height:outputHeight]:NO;
         } completion:^(const game_lab::SceneFrameTicket& ticket,NativeMetalDisplayResult result,NSString* reason){
             EmperorAppDelegate* me=weakSelf;if(!me)return;
-            if(result==NativeMetalDisplayResult::Scheduled){std::fprintf(stderr,"native_display scheduled request=%llu (visibility not asserted)\n",ticket.requestSerial);return;}
+            static const bool logTiming=std::getenv("EMPEROR_NATIVE_METAL_TIMING")!=nullptr;
+            if(result==NativeMetalDisplayResult::Scheduled){if(logTiming)std::fprintf(stderr,"native_display scheduled request=%llu (visibility not asserted)\n",ticket.requestSerial);return;}
             if(!request->settled)std::fprintf(stderr,"native_display failed request=%llu reason=%s\n",ticket.requestSerial,reason.UTF8String?:"unknown");
             if(!request->settled&&!reason.length)me->_nativeMessage="显示未完成，保留上一画面。";
             [me receiveNativeVisual:request signal:result==NativeMetalDisplayResult::Failed?game_lab::SceneFrameSignal::DisplayFailed:game_lab::SceneFrameSignal::DisplayCancelled ticket:ticket width:0 height:0];
@@ -145,7 +150,8 @@
         }
     }
     const auto cacheAfter=_nativeSpriteCache->statistics();
-    std::fprintf(stderr,"native_prepare project_ms=%.3f select_ms=%.3f draw_ms=%.3f cache_hits=%llu cache_requests=%llu path_resolutions=%llu path_hits=%llu resolve_ms=%.3f validate_ms=%.3f decode_ms=%.3f cache_bytes=%zu\n",(projectedAt-startedAt)*1000,(selectedAt-projectedAt)*1000,(CACurrentMediaTime()-selectedAt)*1000,cacheAfter.hits-cacheBefore.hits,cacheAfter.requests-cacheBefore.requests,cacheAfter.pathResolutions-cacheBefore.pathResolutions,cacheAfter.pathHits-cacheBefore.pathHits,(cacheAfter.resolveNs-cacheBefore.resolveNs)/1e6,(cacheAfter.validateNs-cacheBefore.validateNs)/1e6,(cacheAfter.decodeNs-cacheBefore.decodeNs)/1e6,cacheAfter.bytes);
+    static const bool logTiming=std::getenv("EMPEROR_NATIVE_METAL_TIMING")!=nullptr;
+    if(logTiming)std::fprintf(stderr,"native_prepare project_ms=%.3f select_ms=%.3f draw_ms=%.3f cache_hits=%llu cache_requests=%llu path_resolutions=%llu path_hits=%llu resolve_ms=%.3f validate_ms=%.3f decode_ms=%.3f cache_bytes=%zu\n",(projectedAt-startedAt)*1000,(selectedAt-projectedAt)*1000,(CACurrentMediaTime()-selectedAt)*1000,cacheAfter.hits-cacheBefore.hits,cacheAfter.requests-cacheBefore.requests,cacheAfter.pathResolutions-cacheBefore.pathResolutions,cacheAfter.pathHits-cacheBefore.pathHits,(cacheAfter.resolveNs-cacheBefore.resolveNs)/1e6,(cacheAfter.validateNs-cacheBefore.validateNs)/1e6,(cacheAfter.decodeNs-cacheBefore.decodeNs)/1e6,cacheAfter.bytes);
     const auto invalidations=cacheAfter.invalidations;
     if(invalidations!=_nativeObservedCacheInvalidations){_nativeObservedCacheInvalidations=invalidations;_nativeFrameGate=game_lab::changeSceneFrame(_nativeFrameGate,game_lab::SceneFrameChange::Resources).state;if(_nativeRenderer)_nativeRenderer->invalidateResources();}
     const size_t objects=std::count_if(candidate.objects.begin(),candidate.objects.end(),[](const auto&o){return o.kind!=game_lab::NativeObjectKind::Road;});

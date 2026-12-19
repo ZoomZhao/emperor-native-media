@@ -112,27 +112,47 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
     NSView* doc=[[NSView alloc] initWithFrame:NSZeroRect];
     CGFloat total=0;
     for(NSString* line in [_informativeText componentsSeparatedByString:@"\n"]){
-        if(!line.length){total+=8;continue;}
+        if(!line.length){total+=10;continue;}
         const BOOL shop=[line containsString:@" · "];
         const BOOL heading=shop||[line hasPrefix:@"服务余量"];
         const BOOL blocked=([line hasPrefix:@"采购："]&&![line hasSuffix:@"未知"])||
             [line hasPrefix:@"本集市暂停采购"]||[line hasSuffix:@"已停工"];
-        const CGFloat left=shop?0:8;
-        auto* field=storageLabel(doc,line,NSZeroRect,NSTextAlignmentLeft,15,heading);
+        const BOOL highlight=[line hasPrefix:@"居民："]||[line hasPrefix:@"工作设置：已启用"];
+        const CGFloat left=shop?0:10;
+        const CGFloat fontSize=heading?15.5:14.0;
+        auto* field=storageLabel(doc,line,NSZeroRect,NSTextAlignmentLeft,fontSize,heading);
+        field.font=OriginalAdvisorFont(fontSize,heading);
         field.cell.wraps=YES;field.maximumNumberOfLines=0;field.lineBreakMode=NSLineBreakByWordWrapping;
-        if(blocked)field.textColor=[NSColor colorWithCalibratedRed:1 green:.61 blue:.52 alpha:1];
+        if(blocked)
+            field.textColor=[NSColor colorWithCalibratedRed:1 green:.61 blue:.52 alpha:1];
+        else if(heading)
+            field.textColor=OriginalAdvisorBrightGoldColor();
+        else if(highlight)
+            field.textColor=OriginalAdvisorGoldTextColor();
+        else
+            field.textColor=OriginalAdvisorIvoryColor();
         const CGFloat width=w-64-left;
-        const CGFloat height=ceil([field.cell cellSizeForBounds:NSMakeRect(0,0,width,4096)].height)+3;
-        if(shop&&total)total+=6;
+        const CGFloat height=ceil([field.cell cellSizeForBounds:NSMakeRect(0,0,width,4096)].height)+4;
+        if(shop&&total)total+=8;
+        if(heading&&!shop&&total)total+=5;
         total+=height;field.frame=NSMakeRect(left,total,width,height);
     }
-    const CGFloat h=std::clamp(ceil((total+footer+52)/16)*16,144.0,544.0);
-    const CGFloat visible=h-footer-48;
+    const CGFloat h=std::clamp(ceil((total+footer+58)/16)*16,144.0,544.0);
+    const CGFloat visible=h-footer-54;
     for(NSView* field in doc.subviews)field.frameOrigin=NSMakePoint(NSMinX(field.frame),total-NSMinY(field.frame));
     [self setContentSize:NSMakeSize(w,h)];body.frame=NSMakeRect(0,0,w,h);self.contentView=body;
-    storageLabel(body,_messageText,NSMakeRect(16,h-43,w-32,30),NSTextAlignmentCenter,20,YES);
+    NSTextField* titleField=storageLabel(body,_messageText,NSMakeRect(20,h-43,w-40,28),NSTextAlignmentCenter,19,YES);
+    titleField.font=OriginalAdvisorFont(19,YES);
+    titleField.textColor=OriginalAdvisorBrightGoldColor();
+    // Subtle inset divider kept strictly inside the 16px border tiles so
+    // checkInspectionArt's exact SG3 edge pixels remain untouched.
+    NSView* divider=[[NSView alloc] initWithFrame:NSMakeRect(28,h-48,w-56,1)];
+    divider.wantsLayer=YES;
+    divider.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.42].CGColor;
+    [body addSubview:divider];
     auto* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,footer,w-48,visible)];
     scroll.drawsBackground=NO;scroll.hasVerticalScroller=total>visible;
+    scroll.scrollerStyle=NSScrollerStyleOverlay;
     doc.frame=NSMakeRect(0,0,scroll.contentSize.width,total);scroll.documentView=doc;
     [body addSubview:scroll];[doc scrollPoint:NSMakePoint(0,MAX(0,total-visible))];
     if(_accessoryView){_accessoryView.frameOrigin=NSMakePoint(24,56);[body addSubview:_accessoryView];}

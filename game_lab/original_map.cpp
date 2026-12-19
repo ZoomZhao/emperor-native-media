@@ -164,35 +164,84 @@ std::optional<OriginalMapZoomPlan> planOriginalMapZoom(const OriginalMapCamera& 
 }
 namespace {
 // Raw buffer: a zoom-out frame may exceed DecodedImage's 4096 side limit.
+// Flat contiguous tap tables + row-cached two-pass separable horizontal-then-vertical resampler.
 DecodedImage resampleRaw(const std::vector<uint32_t>& pixels,uint32_t inWidth,uint32_t inHeight,double factor,uint32_t width,uint32_t height) {
     size_t count=0;
     if(!imagePixelCount(width,height,count)||!(factor>0)||pixels.size()!=size_t(inWidth)*inHeight)return {};
     // Area weights per axis: destination pixel d covers logical [(d-W/2)/z+WL/2, +1/z).
     struct Tap{uint32_t index;float weight;};
-    const auto axis=[&](uint32_t out,uint32_t in){
-        std::vector<std::vector<Tap>> taps(out);
+    struct AxisTaps{std::vector<uint32_t> offsets;std::vector<Tap> taps;uint32_t maxTaps=0;};
+    const auto buildAxis=[&](uint32_t out,uint32_t in){
+        AxisTaps axis;axis.offsets.reserve(size_t(out)+1);axis.offsets.push_back(0);
+        axis.taps.reserve(size_t(out)*3);
         for(uint32_t d=0;d<out;++d){
             const double s0=(double(d)-double(out)/2)/factor+double(in)/2,s1=s0+1/factor;
+            const uint32_t start=uint32_t(axis.taps.size());
             for(int64_t k=int64_t(std::floor(s0));double(k)<s1;++k){
                 const double overlap=std::min(s1,double(k+1))-std::max(s0,double(k));
                 if(overlap<=0||k<0||k>=int64_t(in))continue;
-                taps[d].push_back({uint32_t(k),float(overlap*factor)});
+                axis.taps.push_back({uint32_t(k),float(overlap*factor)});
             }
+            const uint32_t span=uint32_t(axis.taps.size())-start;
+            if(span>axis.maxTaps)axis.maxTaps=span;
+            axis.offsets.push_back(uint32_t(axis.taps.size()));
         }
-        return taps;
+        return axis;
     };
-    const auto xs=axis(width,inWidth),ys=axis(height,inHeight);
-    DecodedImage out;out.width=width;out.height=height;out.pixelsBGRA.assign(count,0);
-    for(uint32_t y=0;y<height;++y)for(uint32_t x=0;x<width;++x){
-        float acc[4]={0,0,0,0};
-        for(const auto& ty:ys[y])for(const auto& tx:xs[x]){
-            const uint32_t p=pixels[size_t(ty.index)*inWidth+tx.index];if(!p)continue;
-            const float w=ty.weight*tx.weight;
-            for(unsigned c=0;c<4;++c)acc[c]+=w*float((p>>(8*c))&255u);
+    const auto xs=buildAxis(width,inWidth),ys=buildAxis(height,inHeight);
+    struct RowSlot{uint32_t srcRow=UINT32_MAX;uint64_t age=0;std::vector<float> rgba;};
+    const size_t cacheSize=std::max<size_t>(4,size_t(ys.maxTaps));
+    std::vector<RowSlot> rowCache(cacheSize);
+    for(auto& slot:rowCache)slot.rgba.resize(size_t(width)*4);
+    uint64_t clock=0;
+    const auto getHorRow=[&](uint32_t srcRow)->const float*{
+        for(auto& slot:rowCache)if(slot.srcRow==srcRow){slot.age=++clock;return slot.rgba.data();}
+        size_t victim=0;
+        for(size_t i=1;i<cacheSize;++i)if(rowCache[i].age<rowCache[victim].age)victim=i;
+        auto& slot=rowCache[victim];slot.srcRow=srcRow;slot.age=++clock;
+        float* dst=slot.rgba.data();
+        const uint32_t* srow=pixels.data()+size_t(srcRow)*inWidth;
+        for(uint32_t x=0;x<width;++x){
+            float b=0,g=0,r=0,a=0;
+            const uint32_t beg=xs.offsets[x],end=xs.offsets[x+1];
+            for(uint32_t i=beg;i<end;++i){
+                const uint32_t p=srow[xs.taps[i].index];if(!p)continue;
+                const float w=xs.taps[i].weight;
+                b+=w*float(p&255u);
+                g+=w*float((p>>8)&255u);
+                r+=w*float((p>>16)&255u);
+                a+=w*float(p>>24);
+            }
+            const size_t o=size_t(x)*4;
+            dst[o]=b;dst[o+1]=g;dst[o+2]=r;dst[o+3]=a;
         }
-        uint32_t pixel=0;
-        for(unsigned c=0;c<4;++c)pixel|=uint32_t(std::min(255.f,std::floor(acc[c]+.5f)))<<(8*c);
-        out.pixelsBGRA[size_t(y)*width+x]=pixel;
+        return dst;
+    };
+    std::vector<const float*> rowPtrs(ys.maxTaps);
+    std::vector<float> rowWeights(ys.maxTaps);
+    DecodedImage out;out.width=width;out.height=height;out.pixelsBGRA.assign(count,0);
+    for(uint32_t y=0;y<height;++y){
+        const uint32_t beg=ys.offsets[y],end=ys.offsets[y+1],taps=end-beg;
+        if(!taps)continue;
+        for(uint32_t i=0;i<taps;++i){
+            rowPtrs[i]=getHorRow(ys.taps[beg+i].index);
+            rowWeights[i]=ys.taps[beg+i].weight;
+        }
+        uint32_t* outRow=out.pixelsBGRA.data()+size_t(y)*width;
+        for(uint32_t x=0;x<width;++x){
+            const size_t o=size_t(x)*4;
+            float b=0,g=0,r=0,a=0;
+            for(uint32_t i=0;i<taps;++i){
+                const float wy=rowWeights[i];
+                const float* hr=rowPtrs[i]+o;
+                b+=wy*hr[0];g+=wy*hr[1];r+=wy*hr[2];a+=wy*hr[3];
+            }
+            const uint32_t pb=uint32_t(std::min(255.f,std::floor(b+.5f)));
+            const uint32_t pg=uint32_t(std::min(255.f,std::floor(g+.5f)));
+            const uint32_t pr=uint32_t(std::min(255.f,std::floor(r+.5f)));
+            const uint32_t pa=uint32_t(std::min(255.f,std::floor(a+.5f)));
+            outRow[x]=pb|(pg<<8)|(pr<<16)|(pa<<24);
+        }
     }
     return out;
 }

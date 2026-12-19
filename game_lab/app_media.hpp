@@ -3,8 +3,11 @@
 #include "emperor_assets.hpp"
 #include "original_map.hpp"
 #include "resource_root.hpp"
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <functional>
+#include <unordered_map>
 
 namespace stream_lab { struct OpenControl; }
 
@@ -39,6 +42,10 @@ class AudioFactory {
 public:
     virtual ~AudioFactory() = default;
     virtual std::unique_ptr<AudioPlayback> create(const std::vector<uint8_t>& bytes) = 0;
+    virtual std::unique_ptr<AudioPlayback> createFromFile(const std::string& path) {
+        (void)path;
+        return {};
+    }
 };
 enum class PlaybackState { Muted, Paused, Playing, ResourceFailure, DecodeFailure, StartFailure, Stopped };
 struct PlaybackStatus {
@@ -74,11 +81,15 @@ public:
     void toggleMusic();
     void playSfx(const std::string& relative);
     void setMuted(bool muted);
+    void setSfxEnabled(bool enabled);
+    bool sfxEnabled() const { return sfxEnabled_; }
     void setVolume(double volume);
     void stopAll();
+    bool hasResource(const std::string& relative) const;
     bool muted() const { return policy_.muted(); }
     double audioGain() const { return policy_.gain(); }
     bool musicPlaying() const { return music_ && music_->playing(); }
+    bool anySfxPlaying() const;
     const PlaybackStatus& status() const { return status_; }
     // Controls and events use one serialized context. The callback runs inline;
     // replacing/clearing it takes effect for subsequent status notifications.
@@ -87,24 +98,40 @@ public:
     }
     void onPlaybackEvent(uint64_t ticket, PlaybackEvent event) override;
 private:
+    static constexpr size_t kSfxPoolSize = 4;
+    static constexpr size_t kMaxSfxCacheBytes = 16u * 1024u * 1024u;
+    struct CachedWav {
+        std::vector<uint8_t> bytes;
+        uintmax_t fileSize = 0;
+        std::filesystem::file_time_type writeTime{};
+    };
     bool readAudio(const std::string& relative, bool wav, std::vector<uint8_t>& bytes);
+    const std::vector<uint8_t>* loadCachedSfx(const std::string& relative);
     void startMusic();
     void applyPolicy();
     void setStatus(PlaybackState state, const char* message);
     void retirePlayer(std::unique_ptr<AudioPlayback>& player);
+    void retireAllSfx();
     void collectRetiredPlayers();
     void playCurrent(std::unique_ptr<AudioPlayback>& player, uint64_t& currentTicket,
-                     const char* playingMessage, const char* failureMessage);
+                     const char* playingMessage, const char* failureMessage,
+                     bool preserveStatusOnSuccess = false);
     ResourceRoot root_;
     AudioFactory& factory_;
     AudioPolicy policy_;
+    bool sfxEnabled_ = true;
     std::string selectedMusic_ = "Audio/Music/MENU1-San_Xuan.mp3";
-    std::unique_ptr<AudioPlayback> music_, sfx_;
+    std::unique_ptr<AudioPlayback> music_;
+    std::array<std::unique_ptr<AudioPlayback>, kSfxPoolSize> sfxPool_{};
     uint64_t nextTicket_ = 0;
     uint64_t musicTicket_ = 0;
-    uint64_t sfxTicket_ = 0;
+    std::array<uint64_t, kSfxPoolSize> sfxTickets_{};
+    size_t nextSfxSlot_ = 0;
     int inPlayDepth_ = 0;
     std::vector<std::unique_ptr<AudioPlayback>> retiredPlayers_;
+    std::unordered_map<std::string, CachedWav> sfxCache_;
+    size_t sfxCacheBytes_ = 0;
+    mutable std::unordered_map<std::string, bool> resourceExistsCache_;
     PlaybackStatus status_;
     std::function<void(const PlaybackStatus&)> statusChanged_;
 };

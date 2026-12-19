@@ -18,6 +18,7 @@ static void requireCampaign(bool ok,const std::string& message) {
 - (void)exerciseFinale:(const std::string&)package;
 - (void)exerciseEarnedXiaFour:(NSString*)victory;
 - (void)exerciseXiaReturn:(NSString*)source earned:(BOOL)earned;
+- (void)exerciseEarnedXiaSix:(NSString*)victory;
 - (void)exerciseEarnedQin:(NSString*)victory;
 @end
 
@@ -143,6 +144,62 @@ static void requireCampaign(bool ok,const std::string& message) {
     requireCampaign([NSFileManager.defaultManager removeItemAtURL:victory error:&failure]&&
         [NSFileManager.defaultManager removeItemAtURL:completed error:&failure],"clean up generated finale checkpoints");
     [_window orderOut:nil];
+}
+- (void)exerciseEarnedXiaSix:(NSString*)victory {
+    using namespace game_lab;
+    [self setupWindow];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];[_window makeKeyAndOrderFront:nil];
+    _testNow=300000;_checkpointURL=[NSURL fileURLWithPath:victory];[self onWorldOpen:nil];
+    requireCampaign(_cityPlayback&&_cityPlayback->prepared(),_cityPlaybackMessage);
+    constexpr auto package="Campaigns/1 Xia Dynasty - Tutorials.pak";
+    std::string error;
+    auto world=_cityPlayback->appWorld(error);requireCampaign(bool(world),error);
+    const auto& old=world->world.city;
+    using K=OriginalScenarioGoal::Kind;
+    requireCampaign(world->campaign&&world->campaign->relativePath==package&&
+        world->campaign->currentMission==5&&old.buildingContext&&
+        old.buildingContext->populationTotal.value_or(0)>=1500&&
+        old.goalCompletionObserved&&!world->victoryProceeded&&
+        [self pendingCityChoice]==AppCampaignChoice::Proceed&&!_cityPlaybackTimer,
+        "earned Xia VI must meet population and hold Proceed before completion");
+    requireCampaign(old.activeGoals&&old.activeGoals->size()==2&&
+        old.activeGoals->at(0).kind==K::Population&&old.activeGoals->at(0).target==1500&&
+        old.activeGoals->at(0).current>=1500&&
+        old.activeGoals->at(1).kind==K::YearlyProduction&&old.activeGoals->at(1).selector==21&&
+        old.activeGoals->at(1).target==2000&&old.activeGoals->at(1).current>=2000&&
+        old.activeGoals->at(1).current>=old.buildingContext->previousYearProduction[21],
+        "earned Xia VI goals must record 1500 population and 2000 annual weapons");
+    const auto n=_cityPlayback->status().updates;
+    const auto pop=*old.buildingContext->populationTotal;
+    const auto weapons=old.activeGoals->at(1).current;
+    [self clickButton:_cityProceedButton];
+    requireCampaign([self pendingCityChoice]==AppCampaignChoice::CampaignComplete&&
+        [_cityEnterButton.title isEqualToString:@"返回主菜单"]&&
+        [_cityPlaybackStatus.stringValue containsString:@"战役完成"],
+        "Xia VI final victory displays 战役完成 and 返回主菜单");
+    const auto revision=_originalMapSurface->worldRevision();
+    requireCampaign(!_cityPlayback->startNextCampaignCity(2)&&
+        _originalMapSurface->cityPlaybackError()=="campaign_complete"&&
+        _originalMapSurface->worldRevision()==revision,
+        "stale next-city action does not mutate completed Xia campaign");
+    auto settled=_cityPlayback->appWorld(error);requireCampaign(bool(settled),error);
+    NSURL* completed=[NSURL fileURLWithPath:[NSTemporaryDirectory()
+        stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];
+    const auto publication=writeOriginalAppWorldNew(completed.path.UTF8String,_resourceRoot.configuredDirectory(),*settled);
+    requireCampaign(publication.state==OriginalWorldPublication::PublishedDurable,publication.error);
+    _checkpointURL=completed;[self onWorldOpen:nil];
+    requireCampaign([self pendingCityChoice]==AppCampaignChoice::CampaignComplete&&
+        [_cityEnterButton.title isEqualToString:@"返回主菜单"]&&
+        [_cityPlaybackStatus.stringValue containsString:@"战役完成"],
+        "cold reload of completed Xia VI checkpoint preserves 战役完成");
+    [self clickButton:_cityEnterButton];
+    requireCampaign(_navBar.selectedSegment==0&&!_mainMenuView.hidden,
+        "Xia VI campaign completion returns to the main menu");
+    NSError* failure=nil;
+    requireCampaign([NSFileManager.defaultManager removeItemAtURL:completed error:&failure],
+        "clean up temporary Xia VI completed checkpoint");
+    [_window orderOut:nil];
+    std::cout<<"PASS: earned Xia VI victory at N="<<n<<" pop="<<pop<<" weapons="<<weapons
+             <<", CampaignComplete (战役完成), cold reload and return to main menu\n";
 }
 - (void)exerciseEarnedQin:(NSString*)victory {
     using namespace game_lab;
@@ -547,14 +604,16 @@ int main(int argc,char** argv) {
         const bool xiaFour=argc==3&&std::string(argv[1])=="--xia-four-earned-handoff";
         const bool xiaReturn=argc==3&&std::string(argv[1])=="--xia-five-seeded-return";
         const bool xiaEarned=argc==3&&std::string(argv[1])=="--xia-five-earned-return";
+        const bool xiaSixComplete=argc==3&&std::string(argv[1])=="--xia-six-earned-complete";
         const bool qin=argc==3&&std::string(argv[1])=="--qin-earned-handoff";
-        if(argc!=2&&!resume&&!bankruptcy&&!finale&&!xiaFour&&!xiaReturn&&!xiaEarned&&!qin){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
+        if(argc!=2&&!resume&&!bankruptcy&&!finale&&!xiaFour&&!xiaReturn&&!xiaEarned&&!xiaSixComplete&&!qin){std::cerr<<"Expected campaign PAK or zoom2 SAV path relative to data root\n";return 2;}
         try {
             auto root=game_lab::ResourceRoot::fromAbsolute(configured);
             [NSApplication sharedApplication];[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
             [NSApp finishLaunching];
             auto harness=[[CampaignWindowHarness alloc] initWithResourceRoot:root selfAuthored:NO];
             if(xiaReturn||xiaEarned){[harness exerciseXiaReturn:[NSString stringWithUTF8String:argv[2]] earned:xiaEarned];return 0;}
+            if(xiaSixComplete){[harness exerciseEarnedXiaSix:[NSString stringWithUTF8String:argv[2]]];return 0;}
             if(qin){[harness exerciseEarnedQin:[NSString stringWithUTF8String:argv[2]]];return 0;}
             if(xiaFour){[harness exerciseEarnedXiaFour:[NSString stringWithUTF8String:argv[2]]];return 0;}
             if(finale){[harness exerciseFinale:argv[2]];std::cout<<"PASS: seeded final victory, settled checkpoint and return home\n";return 0;}

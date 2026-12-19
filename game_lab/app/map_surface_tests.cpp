@@ -1787,10 +1787,12 @@ void winXiaEstates(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& p
 }
 
 void enterEarnedXiaSix(const game_lab::ResourceRoot&,game_lab::AppMapSurface&,game_lab::AppCityPlayback&);
+void winXiaSix(game_lab::AppMapSurface&,game_lab::AppCityPlayback&);
 
 enum class XiaStage { Opening, Growing, Won, Carried, Millet, WonII, CarriedIII, WonIII, CarriedIV, DevelopIII, DevelopIV,
                       TradeIV, FoodIV, PausedFoodIV, HemuduIV, JadeIV, WonIV, FreshV, DevelopV, SettledV, SilkV, WovenV, AnnualV,
-                      ImportV, ImportedV, MealsV, MealsWheatV, MealsMarketV, MealsEliteV, MealsFinalV, EstatesV, WonV, ReturnVI };
+                      ImportV, ImportedV, MealsV, MealsWheatV, MealsMarketV, MealsEliteV, MealsFinalV, EstatesV, WonV, ReturnVI,
+                      WonVI, CompleteVI };
 int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     using namespace game_lab;
     const char* directory=std::getenv("EMPEROR_GAMEDATA_ROOT");
@@ -1827,10 +1829,32 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
             need(view&&view->package==xiaTutorials&&view->mission==5&&world->opening&&world->opening->mission==5&&
                  surface.pendingCampaignChoice()==AppCampaignChoice::None&&xiaEstatePopulation(world->world.city)>=40,
                  "cold Xia VI reload keeps the qualifying homes");
-            for(unsigned i=0;i<100;++i)stepCampaign(*player);
-            need(surface.pendingCampaignChoice()==AppCampaignChoice::None&&
-                 player->status().updates==world->world.continuation.updates+100,"advance the returned city");
-            std::cout<<"Xia VI earned live return, cold reload and 100 updates N="<<player->status().updates<<std::endl;
+            winXiaSix(surface,*player);
+            saveAndReload(*player,std::string(filename)+".vi-won.emworld","--xia-won-vi");
+            return 0;
+        }
+        if(stage==XiaStage::WonVI){
+            const auto& city=*surface.cityPlaybackState();
+            const auto& ctx=*city.buildingContext;
+            need(view&&view->package==xiaTutorials&&view->mission==5&&city.goalCompletionObserved&&
+                 surface.pendingCampaignChoice()==AppCampaignChoice::Proceed&&city.activeGoals&&city.activeGoals->size()==2&&
+                 ctx.populationTotal.value_or(0)>=1500&&city.activeGoals->at(0).current>=1500&&
+                 city.activeGoals->at(1).current>=2000&&city.activeGoals->at(1).current>=ctx.previousYearProduction[21],
+                 "cold Xia VI victory reload preserves both earned goals and Proceed");
+            need(!player->startNextCampaignCity(2)&&player->proceedCampaignVictory()&&
+                 surface.pendingCampaignChoice()==AppCampaignChoice::CampaignComplete,
+                 "Xia VI victory transitions through Proceed to CampaignComplete");
+            const auto rev=surface.worldRevision();
+            need(!player->startNextCampaignCity(2)&&surface.cityPlaybackError()=="campaign_complete"&&
+                 surface.worldRevision()==rev,"completed Xia VI refuses a stale next-city action");
+            saveAndReload(*player,std::string(filename)+".complete.emworld","--xia-complete-vi");
+            return 0;
+        }
+        if(stage==XiaStage::CompleteVI){
+            need(view&&view->package==xiaTutorials&&view->mission==5&&world->victoryProceeded&&
+                 surface.pendingCampaignChoice()==AppCampaignChoice::CampaignComplete,
+                 "cold reload of settled Xia VI checkpoint preserves CampaignComplete");
+            std::cout<<"Xia VI earned natural victory, CampaignComplete and cold reload N="<<player->status().updates<<std::endl;
             return 0;
         }
         const auto checkThird=[&](const OriginalAppWorld& after){
@@ -3474,6 +3498,189 @@ void compareReturnCityEntry(const game_lab::OriginalAppWorld& source,const game_
     for(size_t n=0;n<religion->worship.size();++n)
         need(after.religion->worship[n].enabled==bool(religion->worship[n]),"target worship availability");
 }
+void winXiaSix(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player){
+    using namespace game_lab;
+    const auto city=[&]() -> const OriginalCombinedState& {return *surface.cityPlaybackState();};
+    const auto ctx=[&]() -> const OriginalBuildingUpdateContext& {return *city().buildingContext;};
+    need(surface.campaignCityView()&&surface.campaignCityView()->mission==5&&
+         surface.pendingCampaignChoice()==AppCampaignChoice::None&&!city().goalCompletionObserved&&
+         city().activeGoals&&city().activeGoals->size()==2&&
+         city().activeGoals->at(0).kind==OriginalScenarioGoal::Kind::Population&&city().activeGoals->at(0).target==1500&&
+         city().activeGoals->at(1).kind==OriginalScenarioGoal::Kind::YearlyProduction&&
+         city().activeGoals->at(1).selector==21&&city().activeGoals->at(1).target==2000,
+         "Xia VI starts unfinished with population 1500 and annual weapons 2000 goals");
+    const int base=int(*ctx().cropBase);
+    const auto isRoad=[&](int x,int y){return (ctx().terrain->at(size_t(base+y*228+x))&0x40u)!=0;};
+    const auto road=[&](int x,int y)->bool{
+        if(isRoad(x,y))return true;
+        if((ctx().terrain->at(size_t(base+y*228+x))&0x09u)==0x01u)player.clearTrees(uint16_t(x),uint16_t(y));
+        return player.placeRoad(uint16_t(x),uint16_t(y));
+    };
+    const auto cp=[&](uint16_t type,int x,int y,unsigned side)->bool{
+        for(unsigned dy=0;dy<side;++dy)for(unsigned dx=0;dx<side;++dx)
+            if((ctx().terrain->at(size_t(base+(y+int(dy))*228+(x+int(dx))))&0x09u)==0x01u)
+                player.clearTrees(uint16_t(x+int(dx)),uint16_t(y+int(dy)));
+        return player.placeBuildingByType(type,uint16_t(x),uint16_t(y));
+    };
+    const auto isRoadAdj=[&](int x,int y,int side){
+        for(int dx=0;dx<side;++dx)if(isRoad(x+dx,y-1)||isRoad(x+dx,y+side))return true;
+        for(int dy=0;dy<side;++dy)if(isRoad(x-1,y+dy)||isRoad(x+side,y+dy))return true;
+        return false;
+    };
+    const auto bfsRoadTo=[&](int tx,int ty,int side,const std::vector<std::pair<int,int>>& reserved)->bool{
+        if(isRoadAdj(tx,ty,side))return true;
+        constexpr int W=36,H=64;
+        std::vector<int> prev(W*H,-1);
+        std::vector<std::pair<int,int>> queue;
+        for(int y=42;y<=58;++y)for(int x=4;x<=32;++x)
+            if(isRoad(x,y)&&int8_t(ctx().resourceGrowth->surface.gBEBF3A[size_t(base+y*228+x)])==1){
+                prev[size_t(y*W+x)]=y*W+x;queue.push_back({x,y});
+            }
+        int goal=-1;
+        for(size_t head=0;head<queue.size();++head){
+            const auto cell=queue[head];
+            const int x=cell.first,y=cell.second;
+            const bool touch=(x>=tx&&x<tx+side&&(y==ty-1||y==ty+side))||
+                             (y>=ty&&y<ty+side&&(x==tx-1||x==tx+side));
+            if(touch){goal=y*W+x;break;}
+            const std::array<std::pair<int,int>,4> dirs{{{1,0},{-1,0},{0,1},{0,-1}}};
+            for(const auto& d:dirs){
+                const int nx=x+d.first,ny=y+d.second;
+                if(nx<4||nx>=W-2||ny<42||ny>58||prev[size_t(ny*W+nx)]!=-1)continue;
+                if(nx>=tx&&nx<tx+side&&ny>=ty&&ny<ty+side)continue;
+                bool blocked=false;
+                for(const auto& r:reserved)if(nx>=r.first&&nx<r.first+3&&ny>=r.second&&ny<r.second+3){blocked=true;break;}
+                if(blocked)continue;
+                const size_t c=size_t(base+ny*228+nx);
+                if(int8_t(ctx().resourceGrowth->surface.gBEBF3A[c])!=1)continue;
+                if((ctx().terrain->at(c)&~1u)!=0x80u||ctx().terrainOwners->at(c))continue;
+                bool ok3=true;
+                for(int ndy=-1;ndy<=1&&ok3;++ndy)for(int ndx=-1;ndx<=1&&ok3;++ndx){
+                    const size_t nc=size_t(base+(ny+ndy)*228+(nx+ndx));
+                    if(int8_t(ctx().resourceGrowth->surface.gBEBF3A[nc])!=1||(ctx().terrain->at(nc)&0x94800u))ok3=false;
+                }
+                if(!ok3)continue;
+                prev[size_t(ny*W+nx)]=y*W+x;queue.push_back({nx,ny});
+            }
+        }
+        if(goal<0)return false;
+        std::vector<std::pair<int,int>> path;
+        for(int cur=goal;prev[size_t(cur)]!=cur;cur=prev[size_t(cur)])path.push_back({cur%W,cur/W});
+        std::reverse(path.begin(),path.end());
+        for(const auto& p:path)if(!road(p.first,p.second))return false;
+        return isRoadAdj(tx,ty,side);
+    };
+    // Pause idle Xia V luxury/raw-material buildings to free workers and wages.
+    player.setBuildingWorking(63,66,false);
+    player.setBuildingWorking(72,66,false);
+    player.setBuildingWorking(59,66,false);
+    player.setBuildingWorking(61,66,false);
+    player.setBuildingWorking(62,60,false);
+    cp(72,39,69,2);cp(72,38,66,2);
+    // Northern plateau housing grid (h=1).
+    for(int y=58;y>=36;--y)road(58,y);
+    for(int ry:{36,40,44,48}){
+        for(int x=57;x>=54;--x)road(x,ry);
+        for(int x=59;x<=71;++x)road(x,ry);
+    }
+    for(int y=37;y<=47;++y){road(54,y);road(71,y);}
+    for(int x=59;x<=68;++x)road(x,51);
+    for(int y=49;y<=50;++y)road(68,y);
+    stepCampaign(player);
+    for(int ry:{34,37,41,45,49,52})for(int x=54;x<=70;x+=2){
+        if(x==58||((ry==37||ry==41||ry==45||ry==49)&&(x==60||x==66)))continue;
+        if(isRoadAdj(x,ry,2))cp(2,x,ry,2);
+    }
+    for(int y:{36,38,40,42,44,46})if(isRoadAdj(72,y,2))cp(2,72,y,2);
+    for(int ry:{37,41,45,49}){cp(72,60,ry,2);cp(124,66,ry,2);}
+    cp(72,60,52,2);
+    stepCampaign(player);
+    // Lower plain housing (leaving y=46 open for the ramp road to the bronze plateau).
+    for(int x=39;x>=34;--x)road(x,57);
+    for(int y=56;y>=38;--y)road(34,y);
+    for(int y=38;y<=55;y+=2){
+        if(y!=46)cp(2,32,y,2);
+        if(y!=48&&y!=50&&y!=38&&y!=40)cp(2,35,y,2);
+    }
+    cp(72,35,38,2);cp(124,35,40,2);cp(72,35,48,2);cp(124,35,50,2);
+    stepCampaign(player);
+    // Southwest housing district.
+    road(40,75);
+    for(int x=40;x<=48;++x)road(x,76);
+    for(int x=39;x>=35;--x)road(x,76);
+    for(int y=77;y<=92;++y)road(44,y);
+    for(int ry:{81,86,91}){
+        for(int x=43;x>=35;--x)road(x,ry);
+        for(int x=45;x<=51;++x)road(x,ry);
+    }
+    for(int y=77;y<=92;++y){road(35,y);road(48,y);}
+    for(int x=45;x<=52;++x)road(x,76);
+    for(int ry:{77,79,82,84,87,89,92})for(int x=36;x<=50;x+=2){
+        if(x==44||x==48||x==43||x==47||((ry==79||ry==87)&&(x==38||x==40))||(ry==84&&x==38))continue;
+        if(isRoadAdj(x,ry,2))cp(2,x,ry,2);
+    }
+    for(int y:{77,79,82,84,87,89,92}){
+        if(isRoadAdj(49,y,2))cp(2,49,y,2);
+        if(isRoadAdj(33,y,2))cp(2,33,y,2);
+    }
+    cp(72,38,79,2);cp(124,40,79,2);cp(72,38,84,2);
+    cp(72,38,87,2);cp(124,40,87,2);
+    if(isRoadAdj(49,84,2))cp(72,49,84,2);
+    stepCampaign(player);
+    // Western bronze plateau: connect ramp (31,46)/(30,46) and keep row 54 open into the ore field.
+    for(int rx=33;rx>=20;--rx)road(rx,46);
+    for(int y=47;y<=54;++y)road(20,y);
+    for(int x=19;x>=10;--x)road(x,54);
+    const std::vector<std::pair<int,int>> smCands={{23,43},{26,43},{15,47},{15,55},{12,55},{6,55},{12,47}};
+    unsigned smelters=0;
+    for(const auto& s:smCands){
+        if(smelters>=5)break;
+        if(bfsRoadTo(s.first,s.second,3,smCands)&&isRoadAdj(s.first,s.second,3)&&cp(39,s.first,s.second,3))++smelters;
+    }
+    for(int y=47;y<=56;++y){road(20,y);road(24,y);road(28,y);}
+    for(int x=21;x<=27;++x){road(x,50);road(x,54);}
+    for(const auto& w:std::vector<std::pair<int,int>>{{21,47},{21,51},{25,47}})if(isRoadAdj(w.first,w.second,3))cp(54,w.first,w.second,3);
+    unsigned ws=0;
+    for(const auto& w:std::vector<std::pair<int,int>>{{25,51},{25,55},{21,55},{25,43},{20,43},{22,43},{19,43},{28,43}})
+        if(ws<8&&isRoadAdj(w.first,w.second,2)&&cp(226,w.first,w.second,2))++ws;
+    for(int y=43;y<=57&&ws<8;++y)for(int x=19;x<=29&&ws<8;++x)
+        if(isRoadAdj(x,y,2)&&cp(226,x,y,2))++ws;
+    unsigned insp=0;
+    for(int y=42;y<=58&&insp<10;++y)for(int x=10;x<=29&&insp<10;++x)
+        if(isRoadAdj(x,y,2)&&cp(124,x,y,2))++insp;
+    for(int y=52;y<=58&&insp<10;++y)for(int x=8;x<=29&&insp<10;++x)
+        if(isRoadAdj(x,y,2)&&cp(124,x,y,2))++insp;
+    unsigned extra=0;
+    for(int ry:{34,35,36,37,38,40,42,44,46,48,50,52,54,56})
+        for(int rx=30;rx<=76&&extra<10;++rx)
+            if(isRoadAdj(rx,ry,2)&&cp(2,rx,ry,2))++extra;
+    for(int ry:{74,75,76,77,78,79,80,82,84,86,87,89,90,92,93})
+        for(int rx=31;rx<=56&&extra<10;++rx)
+            if(isRoadAdj(rx,ry,2)&&cp(2,rx,ry,2))++extra;
+    need(smelters>=5&&ws>=7&&insp>=8&&extra>=10,"Xia VI builds connected bronze, weaponsmith, safety and housing districts");
+    for(const auto& entry:city().buildings){
+        const auto bt=entry.second.state.building.type;
+        if((bt>=2&&bt<=17)||bt==39||bt==226||bt==54||bt==124)
+            need(ctx().poolRoadSelected->at(entry.first),"Xia VI buildings are road-connected");
+    }
+    stepCampaign(player);
+    for(unsigned category:{1u,2u,3u,7u})
+        need(player.adjustLaborPriority(category,1).has_value(),"staff Xia VI industry, storage, safety and military");
+    const unsigned limit=player.status().updates+3*9792;
+    while(surface.pendingCampaignChoice()==AppCampaignChoice::None&&player.status().updates<limit){
+        stepCampaign(player);
+        if(player.status().updates%816==0){
+            std::cout<<"Xia VI N="<<player.status().updates<<" population="<<*ctx().populationTotal
+                     <<" treasury="<<*ctx().treasury<<" p21="<<ctx().previousYearProduction[21]
+                     <<" G0="<<city().activeGoals->at(0).current<<"/"<<city().activeGoals->at(0).target
+                     <<" G1="<<city().activeGoals->at(1).current<<"/"<<city().activeGoals->at(1).target<<std::endl;
+        }
+    }
+    need(surface.pendingCampaignChoice()==AppCampaignChoice::Proceed&&city().goalCompletionObserved&&
+         ctx().populationTotal.value_or(0)>=1500&&city().activeGoals->at(0).current>=1500&&
+         city().activeGoals->at(1).current>=2000&&city().activeGoals->at(1).current>=ctx().previousYearProduction[21],
+         "Xia VI naturally earns Proceed with 1500 population and 2000 annual weapons");
+}
 void enterEarnedXiaSix(const game_lab::ResourceRoot& root,game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player){
     using namespace game_lab;
     constexpr auto slot=returnCitySlots[2];
@@ -4311,6 +4518,8 @@ int main(int argc,char** argv){try{
     if(argc==3&&std::string(argv[1])=="--xia-estates-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::EstatesV);
     if(argc==3&&std::string(argv[1])=="--xia-earned-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonV);
     if(argc==3&&std::string(argv[1])=="--xia-return-vi")return xiaPlaythrough(argv[0],argv[2],XiaStage::ReturnVI);
+    if(argc==3&&std::string(argv[1])=="--xia-won-vi")return xiaPlaythrough(argv[0],argv[2],XiaStage::WonVI);
+    if(argc==3&&std::string(argv[1])=="--xia-complete-vi")return xiaPlaythrough(argv[0],argv[2],XiaStage::CompleteVI);
     if(argc==3&&std::string(argv[1])=="--xia-meals-v")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsV);
     if(argc==3&&std::string(argv[1])=="--xia-meals-wheat")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsWheatV);
     if(argc==3&&std::string(argv[1])=="--xia-meals-market")return xiaPlaythrough(argv[0],argv[2],XiaStage::MealsMarketV);

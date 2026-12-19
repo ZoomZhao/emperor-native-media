@@ -109,9 +109,9 @@ private:
             const auto result=AudioQueueEnqueueBuffer(queue_,slot.buffer,0,nullptr);
             if(result!=noErr){slot.busy=false;check(result,"enqueue");}
             submitted_+=count;
-            // Ownership moved from the decoder's pending packet. Release it
-            // after enqueue so continuation storage still costs one packet.
-            std::vector<int16_t>().swap(packet_);
+            // Reuse packet_ storage across audio chunks to avoid repeated heap
+            // reallocations while streaming; close() releases the allocation.
+            packet_.clear();
         }
     }
     uint64_t readClock(){

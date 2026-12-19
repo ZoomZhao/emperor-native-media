@@ -18,6 +18,20 @@ def run_step(name: str, cmd: list[str], env: dict[str, str]) -> dict:
     return {"name": name, "passed": ok, "returncode": proc.returncode, "tail": tail}
 
 
+def compile_and_run_cpp(name: str, source: str, binary: Path, env: dict[str, str]) -> list[dict]:
+    compile_step = run_step(
+        f"{name}_compile",
+        [
+            "/usr/bin/clang++", "-std=c++17", "-O2", "-Wall", "-Wextra",
+            "-Igame_lab", source, "-o", str(binary),
+        ],
+        env,
+    )
+    if not compile_step["passed"]:
+        return [compile_step]
+    return [compile_step, run_step(name, [str(binary)], env)]
+
+
 def main() -> int:
     env = dict(os.environ)
     data_root = env.get("EMPEROR_GAMEDATA_ROOT") or str(ROOT / "GameData")
@@ -26,36 +40,48 @@ def main() -> int:
 
     steps: list[dict] = []
     with tempfile.TemporaryDirectory(prefix="emperor-full-verify-") as tmp:
+        tmp_path = Path(tmp)
         # 1. Demolish & player building unit tests
-        bin_pb = Path(tmp) / "test_player_building"
-        steps.append(run_step(
+        steps.extend(compile_and_run_cpp(
             "player_building_and_demolish_tests",
-            ["bash", "-lc", f"clang++ -std=c++20 -O2 -Wall -Wextra -Igame_lab game_lab/original_player_building_tests.cpp -o {bin_pb} && {bin_pb}"],
+            "game_lab/original_player_building_tests.cpp",
+            tmp_path / "test_player_building",
             env,
         ))
         # 2. All 27 monuments catalog loader test
-        bin_mon = Path(tmp) / "test_monument_catalog"
-        steps.append(run_step(
+        steps.extend(compile_and_run_cpp(
             "monument_catalog_27_tests",
-            ["bash", "-lc", f"clang++ -std=c++20 -O2 -Wall -Wextra -Igame_lab game_lab/original_monument_catalog_tests.cpp -o {bin_mon} && {bin_mon}"],
+            "game_lab/original_monument_catalog_tests.cpp",
+            tmp_path / "test_monument_catalog",
             env,
         ))
         # 3. Military & Diplomacy engine tests
-        bin_dip = Path(tmp) / "test_diplomacy_military"
-        steps.append(run_step(
+        steps.extend(compile_and_run_cpp(
             "military_and_diplomacy_tests",
-            ["bash", "-lc", f"clang++ -std=c++20 -O2 -Wall -Wextra -Igame_lab game_lab/original_diplomacy_military_tests.cpp -o {bin_dip} && {bin_dip}"],
+            "game_lab/original_diplomacy_military_tests.cpp",
+            tmp_path / "test_diplomacy_military",
             env,
         ))
-        # 4. Make targets: app-surface-test, pak-native-test, building-update-test
+        # 4. Icon pipeline and release packager unit tests
+        steps.append(run_step(
+            "create_app_icon_tests",
+            ["/usr/bin/python3", "-I", "-B", "scripts/create_app_icon_tests.py", "-v"],
+            env,
+        ))
+        steps.append(run_step(
+            "package_native_release_tests",
+            ["/usr/bin/python3", "-I", "-B", "scripts/package_native_release_tests.py", "-v"],
+            env,
+        ))
+        # 5. Make targets: app-surface-test, pak-native-test, building-update-test
         steps.append(run_step("app_surface_test", ["make", "app-surface-test"], env))
         steps.append(run_step("pak_native_test", ["make", "pak-native-test"], env))
         steps.append(run_step("building_update_test", ["make", "building-update-test"], env))
-        # 5. Native macOS App bundle build
-        app_dir = Path(tmp) / "app-build"
-        env_app = dict(env, EMPEROR_BUILD_DIR=str(app_dir))
+        # 6. Native macOS App bundle build (without copying GameData into /tmp)
+        app_dir = tmp_path / "app-build"
+        env_app = dict(env, EMPEROR_BUILD_DIR=str(app_dir), EMPEROR_BUNDLE_GAMEDATA="none")
         steps.append(run_step("macos_app_bundle_build", ["/bin/sh", "game_lab/app/build.sh"], env_app))
-        # 6. Primary metric regression gate (N=100; pass --full-year for N=9792)
+        # 7. Primary metric regression gate (N=100; pass --full-year for N=9792)
         updates = "9792" if "--full-year" in sys.argv else "100"
         steps.append(run_step(f"primary_metric_N{updates}", ["make", "primary-metric", f"UPDATES={updates}"], env))
 

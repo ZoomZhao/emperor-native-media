@@ -77,4 +77,4 @@
 
 真实依赖清单、当前包证据和限制见 [APP_INTEGRATION.md](docs/APP_INTEGRATION.md)。runtime_core 仍没有 App 消费者；音频队列/视频/Metal demo 未被接入 EmperorApp，完整业务引擎与状态/调度/交互/存档合同仍缺失。先前“只静态/未构建”是当时记录；当前新包与无 UI 集成已实际验证，不能推广为完整游戏或声音/GUI通过。新修复未 commit/push。
 
-当前仓库 runner 已统一为 scripts/independent_runner.py，按明确白名单冻结源码、保存实际输入并限制每进程60秒。含空格的干净导出/无关cwd复现：数据各91、TLV各11、媒体各65,691、App无UI各62通过，App仅构建签名通过。当前证据见 [portable-reproduction-receipt.json](docs/portable-reproduction-receipt.json) 和 [BLOCKERS-AND-HANDOFF.md](docs/BLOCKERS-AND-HANDOFF.md)。旧报告是其当时版本记录，不能把旧runner指纹用于新runner通过声明。
+当前仓库 runner 已统一为 scripts/independent_runner.py，按明确白名单冻结源码、保存实际输入并限制单进程时限（全量 `app-build` 为 240 秒，其余单测套件为 60 秒）。含空格的干净导出/无关cwd复现：数据各91、TLV各11、媒体各65,691、App无UI各62通过，App仅构建签名通过。当时历史快照记录于 `docs/portable-reproduction-receipt.json` 和 `docs/BLOCKERS-AND-HANDOFF.md`（历史本地报告；最新里程碑结果见 [STATUS.md](STATUS.md)）。旧报告是其当时版本记录，不能把旧runner指纹用于新runner通过声明。

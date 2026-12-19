@@ -939,7 +939,7 @@ inline std::optional<std::map<size_t,OriginalBuildingProductionInputs>> original
     // carries its raft progress in the same 51CE00 payload position (tail+4)
     // as the other industry classes. 0x5F3DD0 reads it at +0x40 in the
     // runtime object; that runtime-to-wire offset has no saved instance yet.
-    for(const auto& f:profile.footprints){if(!originalDynastyOre(f.type)&&!originalDynastyWorkshop(f.type)&&f.type!=48&&f.type!=31&&f.type!=33&&f.type!=35&&f.type!=36&&f.type!=38&&f.type!=40&&f.type!=43&&f.type!=44&&f.type!=47)continue;
+    for(const auto& f:profile.footprints){if(!originalDynastyOre(f.type)&&!originalDynastyWorkshop(f.type)&&f.type!=48&&f.type!=31&&f.type!=33&&f.type!=35&&f.type!=36&&f.type!=38&&f.type!=40&&f.type!=43&&f.type!=44&&f.type!=47&&f.type!=226)continue;
         size_t at=f.recordOffset;if(at>data.size()||data.size()-at<2)return std::nullopt;
         const auto tag=detail::u16(data.data()+at);at+=2;
         if(tag==0xffff){if(data.size()-at<4)return std::nullopt;const size_t n=detail::u16(data.data()+at+2);

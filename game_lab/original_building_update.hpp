@@ -23,7 +23,7 @@ inline bool originalBuildingIsHouse(uint16_t type);
 // buildings. Their specialized worker dispatch and combat virtuals are deferred.
 inline bool originalBuildingCommonServices(uint16_t type){
     return originalBuildingMonument(type)||originalBuildingDefenses(type)||originalBuildingFort(type)||
-        originalBuildingExtendedTemple(type)||type==56||type==226;
+        originalBuildingExtendedTemple(type)||type==56;
 }
 inline bool originalBuildingIsCropField(uint16_t type);
 inline uint16_t originalBuildingCropFlags(const OriginalBuildingUpdateInputs& i);
@@ -472,7 +472,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 // CropField 7AEA40 and 7AECC8 use 426D80 at +D0.
                 //Individually cited+D0=426D80;415700 walls and7E reject.
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
-                resolved=type==6||originalRoadOwnerKeepsOffset(type)||originalBuildingCommonServices(type);}
+                resolved=type==6||originalRoadOwnerKeepsOffset(type)||originalBuildingCommonServices(type)||type==226;}
             // HYPOTHESIS(saved-ruin-road-identity): use the same unchanged
             // neighbor probe already used for newly created ruins.
             if(c.savedRuinRoadIdentity&&c.ownerTypes&&owner<4000&&c.ownerTypes->at(owner)==161)resolved=true;
@@ -519,7 +519,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                         return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
             }else if(!originalBuildingCommonServices(type)&&!originalDynastyExtra(type))switch(type){case 2:case 3:case 5:case 7:case 9:case 10:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
-                case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:
+                case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:case 226:
             case 62:case 65:case 66:case 67:case 68:case 69:case 72:case 124:case 126:case 127:case 28:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:
             // Private garden 7AA5C0 uses the ordinary E4 and 190 callbacks.
             case 94:case 119:case 122:case 125:case 207:case 208:case 209:case 211:case 212:case 214:case 215:case 219:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
@@ -1272,7 +1272,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStorageHook(OriginalBuildin
                         // HYPOTHESIS(jade-warehouse-supplier): admit only the
                         // playable studio's catalog input to the existing type22 route.
                         (playableStorage&&targetType==46&&bay.resource==originalDynastyWorkshopInput(46))||
-                        (targetType==47&&bay.resource==12)||((targetType==125||targetType==219)&&target.model==int(bay.resource)))&&target.stock<400)
+                        (targetType==47&&bay.resource==12)||((targetType==125||targetType==219||targetType==226)&&target.model==int(bay.resource)))&&target.stock<400)
                         return OriginalBuildingUpdateBlocker::BuildingVirtual20;}}}
         const auto output=originalBuildingStorageExport(b,*c.goods,percent,true);if(!output)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*output>0||*output==0)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
@@ -1956,14 +1956,16 @@ inline OriginalBuildingUpdateBlocker originalBuildingHookStep(OriginalBuildingUp
         }
         return OriginalBuildingUpdateBlocker::None;
     }
-    if(type==37||(originalDynastyWorkshop(type)&&type!=49)||type==35||type==43||type==44||type==47){ //5F1280,+29C=5F14A0
+    // HYPOTHESIS(player-weaponsmith-production): type 226 shares the workshop cart
+    // dispatch (5F1280) with output 21 (Weapons) and cap 320.
+    if(type==37||(originalDynastyWorkshop(type)&&type!=49)||type==35||type==43||type==44||type==47||type==226){ //5F1280,+29C=5F14A0
         if(i.operational<=0)i.roadFailure=2;
         if(!c.poolRoadSelected||!c.poolRoadSelected->count(s.building.slot))return OriginalBuildingUpdateBlocker::MissingContext;
         if(!c.poolRoadSelected->at(s.building.slot))return OriginalBuildingUpdateBlocker::None;
         const auto present=originalBuildingHookFigure(i.primaryFigure,19,s.building.slot,c);if(!present)return OriginalBuildingUpdateBlocker::MissingContext;
         if(*present)return OriginalBuildingUpdateBlocker::None;
         if(!s.production)return OriginalBuildingUpdateBlocker::MissingContext;
-        if(detail::i16(s.production->industry.data())<(type==43||originalDynastyWorkshop(type)?320:160))return OriginalBuildingUpdateBlocker::None;
+        if(detail::i16(s.production->industry.data())<(type==43||type==226||originalDynastyWorkshop(type)?320:160))return OriginalBuildingUpdateBlocker::None;
         if(!c.industryCarts||!*c.industryCarts)return OriginalBuildingUpdateBlocker::BuildingVirtual20;
         if(!c.poolHookRoadAccess||!c.poolHookRoadAccess->count(s.building.slot)||i.output>=36)return OriginalBuildingUpdateBlocker::MissingContext;
         auto& p=*s.production;const int amount=i.upgrade?400:100;i.upgrade=0; //5F12D3 runtime70,legacy wire99
@@ -2954,7 +2956,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingLifecycleStep(OriginalBuild
     // industry base, so 428C40 reaches the same 413A00/4E1C20 no-op pair as
     // 35/36/38/40/43/44/47. Compare vtable 0x7C0C68 +B8/+A0 with a saved
     // industry class before treating it as proven.
-    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=31&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=60&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=119&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=231&&type!=235&&type!=236)
+    else if(type!=2&&type!=3&&type!=4&&type!=5&&type!=6&&type!=7&&type!=8&&type!=31&&type!=33&&type!=35&&type!=36&&type!=38&&type!=40&&type!=43&&type!=44&&type!=47&&type!=53&&type!=54&&type!=58&&type!=59&&type!=60&&type!=62&&type!=65&&type!=66&&type!=67&&type!=68&&type!=69&&type!=71&&type!=119&&type!=122&&type!=126&&type!=28&&type!=192&&type!=193&&type!=194&&type!=195&&type!=196&&type!=197&&type!=198&&type!=199&&type!=239&&type!=207&&type!=208&&type!=211&&type!=212&&type!=214&&type!=215&&type!=219&&type!=226&&type!=231&&type!=235&&type!=236)
         return OriginalBuildingUpdateBlocker::UnclosedPhase;
     ++c.lifecycleCalls;return OriginalBuildingUpdateBlocker::None;
 }
@@ -4803,7 +4805,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingAvailabilityStep(OriginalBu
         }
         // Canal secondary parts and 5E markers reach +1A4=4273F0 and +1A0=427420.
         if((!originalBuildingEmploymentCategory(b.type,c)&&!(b.type==161&&c.disasters))||!b.imageInputs||b.imageInputs->gridIndex>=c.terrain->size())return OriginalBuildingUpdateBlocker::Availability;
-        bool inputIndustry=false;if(originalDynastyWorkshopInput(b.type)||b.type==33||b.type==35||b.type==43||b.type==44||b.type==47){if(!c.productionInputs)return OriginalBuildingUpdateBlocker::Availability;
+        bool inputIndustry=false;if(originalDynastyWorkshopInput(b.type)||b.type==33||b.type==35||b.type==43||b.type==44||b.type==47||b.type==226){if(!c.productionInputs)return OriginalBuildingUpdateBlocker::Availability;
             const auto p=c.productionInputs->find(e.first);if(p==c.productionInputs->end())return OriginalBuildingUpdateBlocker::Availability;
             inputIndustry=p->second.primaryResource!=0||p->second.secondaryResource!=0;} //5F1510 tests input-resource virtuals, not stored quantities.
         if(inputIndustry){if(!c.poolRoadSelected)return OriginalBuildingUpdateBlocker::Availability;
@@ -5389,7 +5391,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
     if(type==31)return OriginalBuildingUpdateBlocker::None;
     if(!originalBuildingIsCropField(type)){
         // Stoneworks 7B75E0 shares the production gates and caps progress at 160 (+204).
-        if(!originalDynastyWorkshop(type)&&type!=37&&type!=33&&type!=35&&type!=36&&type!=38&&type!=43&&type!=44&&type!=47)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
+        if(!originalDynastyWorkshop(type)&&type!=37&&type!=33&&type!=35&&type!=36&&type!=38&&type!=43&&type!=44&&type!=47&&type!=226)return OriginalBuildingUpdateBlocker::ProductionVirtuals;
         if(!s.production)return OriginalBuildingUpdateBlocker::MissingContext;
         auto& p=*s.production;
         //+198=416AE0 ->+F8=416A90; +78=4289F0. These precede
@@ -5410,7 +5412,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingProductionStep(
         //51E581 is a word addition BEFORE the signed virtual+204 cap.
         const int delta=int(percent)/(*c.festivalProductionBoost?5:10);
         auto progress=originalBuildingSignedWord(uint16_t(uint32_t(detail::u16(p.industry.data()))+uint32_t(delta)));
-        const int cap=type==43||originalDynastyWorkshop(type)?320:160; //416B70 /558FF0
+        const int cap=type==43||type==226||originalDynastyWorkshop(type)?320:160; //416B70 /558FF0
         if(progress>cap)progress=int16_t(cap);
         p.industry[0]=uint8_t(progress);p.industry[1]=uint8_t(uint16_t(progress)>>8);
         return OriginalBuildingUpdateBlocker::None;
