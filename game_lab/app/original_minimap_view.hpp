@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 #include "original_build_palette.hpp"
 #include "../original_map.hpp"
@@ -23,6 +24,7 @@ struct OriginalMinimapObject {
 @interface MinimapSwitchButton : ImperialChromeButton
 @end
 @implementation MinimapSwitchButton
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {(void)event;return YES;}
 - (void)drawRect:(NSRect)dirty {
     if(!self.faceArt){[super drawRect:dirty];return;}
     [self.faceArt drawInRect:NSInsetRect(self.bounds,3,2) fromRect:NSZeroRect
@@ -39,6 +41,12 @@ struct OriginalMinimapObject {
     NSImage* _terrainImage;
     uint32_t _side;
     uint32_t _origin;
+    std::vector<uint32_t> _flags;
+    double _minU;
+    double _minV;
+    double _spanU;
+    double _spanV;
+    size_t _activeCells;
     std::vector<game_lab::OriginalMinimapObject> _objects;
     NSBezierPath* _roadMarks;
     NSBezierPath* _buildingMarks;
@@ -80,6 +88,7 @@ struct OriginalMinimapObject {
 - (instancetype)initWithFrame:(NSRect)frame {
     self=[super initWithFrame:frame];
     if(!self)return nil;
+    _spanU=1.0;_spanV=1.0;
     _modeButton=[[MinimapSwitchButton alloc] initWithFrame:NSZeroRect];
     _previousButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _nextButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
@@ -109,10 +118,10 @@ struct OriginalMinimapObject {
 }
 - (void)layoutMinimapControls {
     // China_Interface 1383 matches 450/450 pixels at (202,2) of both 1224
-    // and 1225. The live panel crops three points on each side.
-    const CGFloat scale=(NSHeight(self.bounds)+48.0)/310.0;
+    // and 1225. Keep the 18x25 switch (records 1384/1385) at 1:1 pixel size
+    // with its (3,2) inset rather than stretching it with window height.
     const CGFloat x=NSWidth(self.bounds)-24.0;
-    _modeButton.frame=NSMakeRect(x,0,24,std::round(25*scale)+4);
+    _modeButton.frame=NSMakeRect(x,0,24,29);
     _previousButton.frame=NSMakeRect(x+2,NSMaxY(_modeButton.frame)+1,20,20);
     _nextButton.frame=NSMakeRect(x+2,NSHeight(self.bounds)-24,20,20);
 }
@@ -145,7 +154,7 @@ struct OriginalMinimapObject {
 }
 
 static uint32_t minimapColour(uint32_t value) {
-    if(value&0x00080000u)return 0x00000000u;          // outside the active crop
+    if(value&0x00080000u)return 0xff21201du;          // outside the active crop
     if(value&(1u<<2))return 0xff4b79a8u;              // water
     if(value&(1u<<6))return 0xffbba678u;              // road
     if(value&(1u<<0))return 0xff3d6138u;              // trees
@@ -155,8 +164,22 @@ static uint32_t minimapColour(uint32_t value) {
     return 0xffa89870u;                               // ordinary terrain
 }
 
+- (NSPoint)projectCellX:(double)x y:(double)y {
+    const double spanU=_spanU>0.0?_spanU:1.0;
+    const double spanV=_spanV>0.0?_spanV:1.0;
+    return NSMakePoint((x-y-_minU)/spanU,(x+y-_minV)/spanV);
+}
+
+- (NSPoint)inverseNormalizedU:(double)nu v:(double)nv {
+    const double uw=_minU+nu*_spanU;
+    const double vw=_minV+nv*_spanV;
+    return NSMakePoint((uw+vw)*0.5,(vw-uw)*0.5);
+}
+
 - (void)clearTerrain {
-    _terrainImage=nil;_side=0;_origin=0;_objects.clear();_roadMarks=nil;_buildingMarks=nil;
+    _terrainImage=nil;_side=0;_origin=0;_flags.clear();
+    _minU=0.0;_minV=0.0;_spanU=1.0;_spanV=1.0;_activeCells=0;
+    _objects.clear();_roadMarks=nil;_buildingMarks=nil;
     _hasCamera=NO;_pressed=NO;_showingMessages=NO;
     if(_onToggleMessages)_onToggleMessages(NO);
     [self refreshMinimapControls];
@@ -165,17 +188,61 @@ static uint32_t minimapColour(uint32_t value) {
 - (void)installTerrain:(const game_lab::OriginalMapTerrain&)terrain {
     if(!terrain.valid()){[self clearTerrain];return;}
     const auto analysis=game_lab::analyzeOriginalMap(terrain);
-    _side=analysis.cropSupported?analysis.cropSide:game_lab::OriginalMapTerrain::storageSide;
-    _origin=analysis.cropSupported?analysis.cropOrigin:0;
-    if(!_side||_side>game_lab::OriginalMapTerrain::storageSide){[self clearTerrain];return;}
-    std::vector<uint32_t> pixels(size_t(_side)*_side,0xff21201du);
-    for(uint32_t y=0;y<_side;++y)for(uint32_t x=0;x<_side;++x){
-        const auto value=terrain.flags[size_t(y+_origin)*game_lab::OriginalMapTerrain::storageSide+x+_origin];
-        pixels[size_t(y)*_side+x]=minimapColour(value);
+    const uint32_t side=analysis.cropSupported?analysis.cropSide:game_lab::OriginalMapTerrain::storageSide;
+    const uint32_t origin=analysis.cropSupported?analysis.cropOrigin:0;
+    if(!side||side>game_lab::OriginalMapTerrain::storageSide){[self clearTerrain];return;}
+    constexpr uint32_t storageSide=game_lab::OriginalMapTerrain::storageSide;
+    std::vector<uint32_t> flags(size_t(side)*side,0u);
+    double minU=1e9,minV=1e9,maxU=-1e9,maxV=-1e9;
+    size_t activeCells=0;
+    for(uint32_t y=0;y<side;++y){
+        for(uint32_t x=0;x<side;++x){
+            const uint32_t value=terrain.flags[size_t(y+origin)*storageSide+x+origin];
+            flags[size_t(y)*side+x]=value;
+            if(value&0x00080000u)continue;
+            ++activeCells;
+            const double u=double(x)-double(y);
+            const double v=double(x)+double(y);
+            minU=std::min(minU,u-1.0);
+            maxU=std::max(maxU,u+1.0);
+            minV=std::min(minV,v-1.0);
+            maxV=std::max(maxV,v+1.0);
+        }
     }
-    CGImageRef cg=game_lab::createCGImageFromPremultipliedBGRA(_side,_side,pixels);
+    if(activeCells==0){
+        minU=-double(side);
+        maxU=double(side);
+        minV=-1.0;
+        maxV=2.0*double(side)-1.0;
+    }
+    const double spanU=std::max(1.0,maxU-minU);
+    const double spanV=std::max(1.0,maxV-minV);
+    // Stage 53 isometric 45-degree rotated radar rasterized at 2x Retina
+    // resolution for the 111x111 radarRect (matching native_minimap.hpp).
+    constexpr uint32_t rasterSize=222;
+    std::vector<uint32_t> pixels(size_t(rasterSize)*rasterSize,0xff21201du);
+    for(uint32_t py=0;py<rasterSize;++py){
+        const double nv=(double(py)+0.5)/double(rasterSize);
+        const double vw=minV+nv*spanV;
+        for(uint32_t px=0;px<rasterSize;++px){
+            const double nu=(double(px)+0.5)/double(rasterSize);
+            const double uw=minU+nu*spanU;
+            const double fx=(uw+vw)*0.5;
+            const double fy=(vw-uw)*0.5;
+            const int ix=int(std::floor(fx+0.5));
+            const int iy=int(std::floor(fy+0.5));
+            if(ix>=0&&iy>=0&&ix<int(side)&&iy<int(side)){
+                const uint32_t flag=flags[size_t(iy)*side+size_t(ix)];
+                if(activeCells==0||!(flag&0x00080000u))
+                    pixels[size_t(py)*rasterSize+px]=minimapColour(flag);
+            }
+        }
+    }
+    CGImageRef cg=game_lab::createCGImageFromPremultipliedBGRA(rasterSize,rasterSize,pixels);
     if(!cg){[self clearTerrain];return;}
-    _terrainImage=[[NSImage alloc] initWithCGImage:cg size:NSMakeSize(_side,_side)];
+    _side=side;_origin=origin;_flags=std::move(flags);
+    _minU=minU;_minV=minV;_spanU=spanU;_spanV=spanV;_activeCells=activeCells;
+    _terrainImage=[[NSImage alloc] initWithCGImage:cg size:NSMakeSize(rasterSize,rasterSize)];
     CGImageRelease(cg);
     _objects.clear();_roadMarks=nil;_buildingMarks=nil;_hasCamera=NO;_pressed=NO;
     _showingMessages=NO;
@@ -196,9 +263,13 @@ static uint32_t minimapColour(uint32_t value) {
         _objects=objects;_roadMarks=[NSBezierPath bezierPath];_buildingMarks=[NSBezierPath bezierPath];
         for(const auto&o:objects){
             NSBezierPath* path=o.road?_roadMarks:_buildingMarks;
-            const double x=double(o.x)/_side,y=double(o.y)/_side;
-            const double w=std::max(1u,o.width)/double(_side),h=std::max(1u,o.height)/double(_side);
-            [path appendBezierPathWithRect:NSMakeRect(x,y,w,h)];
+            const double x=double(o.x),y=double(o.y);
+            const double w=double(std::max(1u,o.width)),h=double(std::max(1u,o.height));
+            [path moveToPoint:[self projectCellX:x y:y]];
+            [path lineToPoint:[self projectCellX:x+w y:y]];
+            [path lineToPoint:[self projectCellX:x+w y:y+h]];
+            [path lineToPoint:[self projectCellX:x y:y+h]];
+            [path closePath];
         }
     }
     self.needsDisplay=YES;
@@ -306,23 +377,32 @@ static uint32_t minimapColour(uint32_t value) {
     auto camera=_camera;
     if(!camera.width)camera.width=798;
     if(!camera.height)camera.height=720;
-    if(!(game_lab::originalMapEffectiveScale(camera)>0))camera.scale=1;
-    const auto corners=game_lab::flatMapViewport(camera,game_lab::FlatMapTurn::North);
-    if(!corners)return NSZeroRect;
-    // Keep the existing bounding rectangle. Its extents alone cannot
-    // distinguish a quarter turn from north on this square world grid.
-    double minX=_side,maxX=0,minY=_side,maxY=0;
-    for(const auto& [x,y]:*corners){
-        minX=std::min(minX,x);maxX=std::max(maxX,x);
-        minY=std::min(minY,y);maxY=std::max(maxY,y);
-    }
-    minX=std::clamp(minX,0.0,double(_side));maxX=std::clamp(maxX,0.0,double(_side));
-    minY=std::clamp(minY,0.0,double(_side));maxY=std::clamp(maxY,0.0,double(_side));
-    if(maxX<=minX)maxX=std::min(double(_side),minX+1);
-    if(maxY<=minY)maxY=std::min(double(_side),minY+1);
+    double effScale=game_lab::originalMapEffectiveScale(camera);
+    if(!(effScale>0.0)||!std::isfinite(effScale))effScale=1.0;
+    const double spanU=_spanU>0.0?_spanU:1.0;
+    const double spanV=_spanV>0.0?_spanV:1.0;
+    const NSPoint mid=[self projectCellX:camera.centerX y:camera.centerY];
+    const double rx=double(camera.width)/(80.0*effScale*spanU);
+    const double ry=double(camera.height)/(40.0*effScale*spanV);
+    double left=std::clamp(mid.x-rx,0.0,1.0);
+    double right=std::clamp(mid.x+rx,0.0,1.0);
+    double top=std::clamp(mid.y-ry,0.0,1.0);
+    double bottom=std::clamp(mid.y+ry,0.0,1.0);
     const NSRect radar=[self radarRect];
-    const double sx=NSWidth(radar)/double(_side),sy=NSHeight(radar)/double(_side);
-    return NSMakeRect(NSMinX(radar)+minX*sx,NSMinY(radar)+minY*sy,(maxX-minX)*sx,(maxY-minY)*sy);
+    const double minW=NSWidth(radar)>0.0?std::min(1.0,2.0/NSWidth(radar)):0.0;
+    const double minH=NSHeight(radar)>0.0?std::min(1.0,2.0/NSHeight(radar)):0.0;
+    if(right-left<minW){
+        const double cx=std::clamp(mid.x,minW*0.5,1.0-minW*0.5);
+        left=cx-minW*0.5;right=cx+minW*0.5;
+    }
+    if(bottom-top<minH){
+        const double cy=std::clamp(mid.y,minH*0.5,1.0-minH*0.5);
+        top=cy-minH*0.5;bottom=cy+minH*0.5;
+    }
+    return NSMakeRect(NSMinX(radar)+left*NSWidth(radar),
+                      NSMinY(radar)+top*NSHeight(radar),
+                      (right-left)*NSWidth(radar),
+                      (bottom-top)*NSHeight(radar));
 }
 
 - (void)drawRect:(NSRect)dirty {
@@ -368,8 +448,31 @@ static uint32_t minimapColour(uint32_t value) {
     if(!_side||size.width<=0||size.height<=0)return;
     const double px=std::clamp(p.x-NSMinX(radar),0.0,double(size.width));
     const double py=std::clamp(p.y-NSMinY(radar),0.0,double(size.height));
-    const double x=std::clamp(px/double(size.width)*double(_side),0.0,double(_side)-.001);
-    const double y=std::clamp(py/double(size.height)*double(_side),0.0,double(_side)-.001);
+    const double nu=px/double(size.width);
+    const double nv=py/double(size.height);
+    const NSPoint inv=[self inverseNormalizedU:nu v:nv];
+    double x=std::clamp(inv.x,0.0,double(_side)-0.001);
+    double y=std::clamp(inv.y,0.0,double(_side)-0.001);
+    if(_activeCells>0&&_flags.size()==size_t(_side)*_side){
+        const int ix=int(std::floor(x+0.5));
+        const int iy=int(std::floor(y+0.5));
+        const bool onMap=ix>=0&&iy>=0&&ix<int(_side)&&iy<int(_side)&&
+            !(_flags[size_t(iy)*_side+size_t(ix)]&0x00080000u);
+        if(!onMap){
+            double best=std::numeric_limits<double>::infinity();
+            double bestX=x,bestY=y;
+            for(uint32_t cy=0;cy<_side;++cy){
+                for(uint32_t cx=0;cx<_side;++cx){
+                    if(_flags[size_t(cy)*_side+size_t(cx)]&0x00080000u)continue;
+                    const double dx=double(cx)-x;
+                    const double dy=double(cy)-y;
+                    const double d=dx*dx+dy*dy;
+                    if(d<best){best=d;bestX=double(cx);bestY=double(cy);}
+                }
+            }
+            if(std::isfinite(best)){x=bestX;y=bestY;}
+        }
+    }
     if(_onLocate)_onLocate(x,y);
 }
 - (void)mouseDown:(NSEvent*)event {

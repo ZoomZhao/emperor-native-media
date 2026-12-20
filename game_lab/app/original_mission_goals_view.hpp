@@ -70,15 +70,29 @@ struct MissionGoalNames {
     if(event.keyCode==53){[self cancelOperation:nil];return;}
     // Swallow city hotkeys until the player leaves the report.
 }
+- (void)rightMouseDown:(NSEvent*)event {
+    (void)event;
+    [_backButton performClick:nil];
+}
+- (void)mouseDown:(NSEvent*)event {
+    const NSPoint pt=[self convertPoint:event.locationInWindow fromView:nil];
+    if(!_frameView||!NSPointInRect(pt,_frameView.frame)){
+        [_backButton performClick:nil];
+    }
+    // Absorb clicks inside _frameView so nothing leaks through to the map.
+}
 - (void)drawRect:(NSRect)dirty {
-    [[NSColor colorWithWhite:0.03 alpha:0.44] setFill];NSRectFillUsingOperation(dirty,NSCompositingOperationSourceOver);
+    [[NSColor colorWithCalibratedRed:0.025 green:0.016 blue:0.008 alpha:0.56] setFill];
+    NSRectFillUsingOperation(dirty,NSCompositingOperationSourceOver);
 }
 - (instancetype)initWithFrame:(NSRect)frame {
     if((self=[super initWithFrame:frame])){
         self.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
         self.accessibilityIdentifier=@"original-mission-goals";
-        _backButton=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(404,21,110,32)];
+        _backButton=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(420,16,116,32)];
         _backButton.title=@"返回城市";_backButton.chromeFontSize=14;
+        _backButton.prominent=YES;
+        _backButton.keyEquivalent=@"\r";
         _backButton.accessibilityIdentifier=@"original-mission-goals-close";
     }
     return self;
@@ -102,8 +116,8 @@ struct MissionGoalNames {
     _rowNames=[labels copy];_scroll=nil;
     _report=[report copy];
     [_frameView removeFromSuperview];
-    const CGFloat rowHeight=55,visibleRows=std::clamp<size_t>(count,1,6),height=156+visibleRows*rowHeight;
-    const CGFloat w=542;
+    const CGFloat rowHeight=58,visibleRows=std::clamp<size_t>(count,1,6),height=164+visibleRows*rowHeight;
+    const CGFloat w=560;
     _frameView=[[OriginalAdvisorBackdropView alloc] initWithFrame:NSMakeRect(
         floor(NSMidX(self.bounds)-w/2),floor(NSMidY(self.bounds)-height/2),w,height)];
     _frameView.autoresizingMask=NSViewMinXMargin|NSViewMaxXMargin|NSViewMinYMargin|NSViewMaxYMargin;
@@ -111,36 +125,78 @@ struct MissionGoalNames {
     auto text=[](NSView* parent,NSString* value,NSRect rect,NSFont* font,NSColor* color,NSTextAlignment alignment){
         NSTextField* label=[NSTextField labelWithString:value];
         label.font=font;label.textColor=color;label.alignment=alignment;
-        label.lineBreakMode=NSLineBreakByTruncatingTail;label.frame=rect;[parent addSubview:label];
+        label.lineBreakMode=NSLineBreakByTruncatingTail;label.frame=rect;
+        ImperialInstallCenteredCell(label,0.0);
+        [parent addSubview:label];
     };
     auto rule=[](NSView* parent,NSRect rect,NSColor* color){
         NSBox* line=[[NSBox alloc] initWithFrame:rect];line.boxType=NSBoxCustom;line.borderWidth=0;
         line.fillColor=color;[parent addSubview:line];
     };
-    text(_frameView,@"任务目标",NSMakeRect(26,height-53,122,32),OriginalAdvisorFont(21,YES),OriginalAdvisorBrightGoldColor(),NSTextAlignmentLeft);
-    text(_frameView,title,NSMakeRect(156,height-49,358,24),OriginalAdvisorFont(15,NO),OriginalAdvisorIvoryColor(),NSTextAlignmentRight);
-    rule(_frameView,NSMakeRect(28,height-62,486,1),[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.58]);
+    text(_frameView,@"任务目标",NSMakeRect(24,height-50,130,30),OriginalAdvisorFont(21,YES),OriginalAdvisorBrightGoldColor(),NSTextAlignmentLeft);
+    text(_frameView,title,NSMakeRect(160,height-47,w-184,24),OriginalAdvisorFont(14.5,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentRight);
+    rule(_frameView,NSMakeRect(24,height-58,w-48,1),[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.58]);
+    rule(_frameView,NSMakeRect(24,56,w-48,1),[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.32]);
     if(!count){
-        text(_frameView,empty,NSMakeRect(28,98,486,25),OriginalAdvisorFont(16,NO),OriginalAdvisorIvoryColor(),NSTextAlignmentCenter);
+        NSView* emptyCard=OriginalAdvisorMakeCardWell(NSMakeRect(24,72,w-48,height-146),0.72);
+        [_frameView addSubview:emptyCard];
+        text(_frameView,empty,NSMakeRect(36,std::round((72+height-74)*0.5)-14,w-72,28),OriginalAdvisorFont(15.5,NO),OriginalAdvisorIvoryColor(),NSTextAlignmentCenter);
         return;
     }
-    text(_frameView,note,NSMakeRect(26,25,361,22),OriginalAdvisorFont(13,NO),OriginalAdvisorDimGoldColor(),NSTextAlignmentLeft);
-    text(_frameView,@"要求",NSMakeRect(26,height-93,240,21),OriginalAdvisorFont(13,NO),OriginalAdvisorGoldTextColor(),NSTextAlignmentLeft);
-    for(int i=0;i<2;++i)
-        text(_frameView,i?@"目标":@"当前",NSMakeRect(270+i*122,height-93,122,21),OriginalAdvisorFont(13,NO),OriginalAdvisorGoldTextColor(),NSTextAlignmentRight);
-    NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,62,510,rowHeight*visibleRows)];
-    _scroll=scroll;scroll.drawsBackground=NO;scroll.hasVerticalScroller=count>visibleRows;
-    NSView* rows=[[NSView alloc] initWithFrame:NSMakeRect(0,0,492,rowHeight*count)];
+    text(_frameView,note,NSMakeRect(24,18,384,28),OriginalAdvisorFont(12.5,NO),OriginalAdvisorDimGoldColor(),NSTextAlignmentLeft);
+    text(_frameView,@"胜利条件",NSMakeRect(36,height-88,240,20),OriginalAdvisorFont(12.0,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentLeft);
+    text(_frameView,@"当前进度",NSMakeRect(288,height-88,116,20),OriginalAdvisorFont(12.0,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentRight);
+    text(_frameView,@"目标要求",NSMakeRect(406,height-88,116,20),OriginalAdvisorFont(12.0,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentRight);
+    NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,66,w-48,rowHeight*visibleRows)];
+    _scroll=scroll;
+    scroll.drawsBackground=NO;
+    scroll.borderType=NSNoBorder;
+    scroll.hasVerticalScroller=count>visibleRows;
+    scroll.autohidesScrollers=YES;
+    scroll.scrollerStyle=NSScrollerStyleOverlay;
+    scroll.scrollerKnobStyle=NSScrollerKnobStyleLight;
+    const CGFloat docW=NSWidth(scroll.bounds);
+    NSView* rows=[[NSView alloc] initWithFrame:NSMakeRect(0,0,docW,rowHeight*count)];
     scroll.documentView=rows;[_frameView addSubview:scroll];
     for(size_t i=0;i<count;++i){
         const auto& g=goals->at(i);
         const CGFloat y=(count-i-1)*rowHeight;
-        text(rows,labels[i],NSMakeRect(2,y+21,242,25),OriginalAdvisorFont(16,YES),OriginalAdvisorIvoryColor(),NSTextAlignmentLeft);
-        text(rows,preview?@"—":@(g.current).stringValue,NSMakeRect(246,y+21,122,25),OriginalAdvisorDigitFont(17),OriginalAdvisorBrightGoldColor(),NSTextAlignmentRight);
-        text(rows,@(g.target).stringValue,NSMakeRect(368,y+21,122,25),OriginalAdvisorDigitFont(17),OriginalAdvisorIvoryColor(),NSTextAlignmentRight);
-        rule(rows,NSMakeRect(4,y+11,486,3),[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.22]);
-        if(!preview&&g.target>0&&g.current>0)
-            rule(rows,NSMakeRect(4,y+11,486*std::min(1.0,double(g.current)/g.target),3),OriginalAdvisorGoldColor());
+        const BOOL met=!preview&&g.target>0&&g.current>=g.target;
+        NSView* card=[[NSView alloc] initWithFrame:NSMakeRect(0,y+4,docW,rowHeight-8)];
+        card.wantsLayer=YES;
+        card.layer.cornerRadius=4.0;
+        card.layer.backgroundColor=(met
+            ?[NSColor colorWithCalibratedRed:0.16 green:0.13 blue:0.055 alpha:0.88]
+            :[OriginalAdvisorLacquerWellColor() colorWithAlphaComponent:0.86]).CGColor;
+        card.layer.borderWidth=1.0;
+        card.layer.borderColor=(met
+            ?[OriginalAdvisorBrightGoldColor() colorWithAlphaComponent:0.62]
+            :[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.28]).CGColor;
+        [rows addSubview:card];
+
+        NSString* rowTitle=met?[@"✓ " stringByAppendingString:labels[i]]:labels[i];
+        text(rows,rowTitle,NSMakeRect(12,y+22,256,24),OriginalAdvisorFont(15.0,YES),
+             met?OriginalAdvisorBrightGoldColor():OriginalAdvisorIvoryColor(),NSTextAlignmentLeft);
+        text(rows,preview?@"—":@(g.current).stringValue,NSMakeRect(268,y+22,112,24),
+             OriginalAdvisorDigitFont(16.5),
+             met?[NSColor colorWithCalibratedRed:0.58 green:0.92 blue:0.62 alpha:1.0]:OriginalAdvisorBrightGoldColor(),
+             NSTextAlignmentRight);
+        text(rows,@(g.target).stringValue,NSMakeRect(386,y+22,112,24),
+             OriginalAdvisorDigitFont(16.5),OriginalAdvisorIvoryColor(),NSTextAlignmentRight);
+
+        const CGFloat barW=docW-24.0;
+        NSView* track=[[NSView alloc] initWithFrame:NSMakeRect(12,y+11,barW,4)];
+        track.wantsLayer=YES;track.layer.cornerRadius=2.0;
+        track.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.20].CGColor;
+        [rows addSubview:track];
+        if(!preview&&g.target>0&&g.current>0){
+            NSView* fill=[[NSView alloc] initWithFrame:NSMakeRect(12,y+11,MAX(4.0,barW*std::min(1.0,double(g.current)/g.target)),4)];
+            fill.wantsLayer=YES;fill.layer.cornerRadius=2.0;
+            fill.layer.backgroundColor=(met
+                ?[NSColor colorWithCalibratedRed:0.58 green:0.90 blue:0.60 alpha:0.95]
+                :OriginalAdvisorBrightGoldColor()).CGColor;
+            [rows addSubview:fill];
+        }
     }
     [rows scrollPoint:NSMakePoint(0,keepPosition?priorY:NSHeight(rows.bounds)-NSHeight(scroll.bounds))];
 }

@@ -318,6 +318,11 @@ void integration() {
     {
         game_lab::AppMedia app(root,factory);
         require(app.muted() && factory.calls==0,"construction creates no player");
+        const auto lateMusic=files/"Audio/Music/late.wav";
+        std::filesystem::remove(lateMusic);
+        require(!app.hasResource("Audio/Music/late.wav"),"missing optional resource is reported absent");
+        write(lateMusic,pcm);
+        require(app.hasResource("Audio/Music/late.wav"),"resource created after an earlier miss is discovered");
         app.selectMusic("Audio/Music/self.wav");
         require(factory.calls==0 && !app.musicPlaying(),"muted selection creates no player");
         app.playSfx("Audio/Wavs/self.wav");
@@ -357,6 +362,30 @@ void integration() {
         app.playSfx("Audio/Wavs/self.wav"); sfx=factory.records.back();
         app.playSfx("missing.wav");
         require(sfx->destroyed && sfx->stops==1 && app.status().state==game_lab::PlaybackState::ResourceFailure,"missing SFX clears previous playback");
+
+        // Removing a cached file must evict its relative-keyed entry. Recreate
+        // it with the old timestamp so a stale metadata hit would be visible
+        // as the old PCM bytes reaching the factory.
+        const auto cacheRel=std::string("Audio/Wavs/cache.wav");
+        const auto cachePath=files/cacheRel;
+        write(cachePath,pcm);
+        const auto originalCacheTime=std::filesystem::last_write_time(cachePath);
+        app.playSfx(cacheRel);
+        const auto cacheCalls=factory.calls;
+        require(factory.records.back()->bytes==pcm,"initial cached SFX reaches the factory");
+        std::filesystem::remove(cachePath);
+        app.playSfx(cacheRel);
+        require(factory.calls==cacheCalls&&app.status().state==game_lab::PlaybackState::ResourceFailure,
+                "removed cached SFX is rejected without a factory call");
+        auto changedPcm=pcm; changedPcm.back()^=1u;
+        write(cachePath,changedPcm);
+        std::error_code cacheTimeError;
+        std::filesystem::last_write_time(cachePath,originalCacheTime,cacheTimeError);
+        require(!cacheTimeError,"cache fixture timestamp reset");
+        app.playSfx(cacheRel);
+        require(factory.calls==cacheCalls+1&&factory.records.back()->bytes==changedPcm,
+                "recreated cached SFX does not reuse stale bytes");
+
         factory.failCreate=true; app.selectMusic("Audio/Music/self.wav");
         require(!app.musicPlaying() && app.status().state==game_lab::PlaybackState::DecodeFailure,"native factory error reaches App status");
         factory.failPlay=true; app.toggleMusic(); auto failed=factory.records.back();

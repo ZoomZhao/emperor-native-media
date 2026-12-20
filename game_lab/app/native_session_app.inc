@@ -87,14 +87,19 @@
 - (void)onNativeHouseConditions:(id)sender {
     (void)sender;NSString* text=[self nativeHouseConditionsText];if(!text.length)return;
     if(!_nativeHousePopover){
-        NSPopover* popover=[NSPopover new];popover.behavior=NSPopoverBehaviorTransient;popover.contentSize=NSMakeSize(340,300);
-        NSView* content=[[NSView alloc]initWithFrame:NSMakeRect(0,0,340,300)];
-        NSScrollView* scroll=[[NSScrollView alloc]initWithFrame:content.bounds];
+        NSPopover* popover=[NSPopover new];popover.behavior=NSPopoverBehaviorTransient;popover.contentSize=NSMakeSize(348,308);
+        popover.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        OriginalAdvisorBackdropView* content=[[OriginalAdvisorBackdropView alloc]initWithFrame:NSMakeRect(0,0,348,308)];
+        NSScrollView* scroll=[[NSScrollView alloc]initWithFrame:NSInsetRect(content.bounds,8,8)];
         scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;scroll.hasVerticalScroller=YES;scroll.borderType=NSNoBorder;
+        scroll.scrollerStyle=NSScrollerStyleOverlay;scroll.scrollerKnobStyle=NSScrollerKnobStyleLight;
+        scroll.drawsBackground=NO;
         scroll.accessibilityIdentifier=@"native-house-conditions-scroll";
-        NSTextView* textView=[[NSTextView alloc]initWithFrame:NSMakeRect(0,0,320,300)];
-        textView.editable=NO;textView.selectable=YES;textView.drawsBackground=NO;textView.font=[NSFont systemFontOfSize:12];
-        textView.textContainerInset=NSMakeSize(8,8);textView.verticallyResizable=YES;textView.horizontallyResizable=NO;
+        NSTextView* textView=[[NSTextView alloc]initWithFrame:NSMakeRect(0,0,320,292)];
+        textView.editable=NO;textView.selectable=YES;textView.drawsBackground=NO;
+        textView.font=OriginalAdvisorFont(12.5,NO);
+        textView.textColor=OriginalAdvisorIvoryColor();
+        textView.textContainerInset=NSMakeSize(10,10);textView.verticallyResizable=YES;textView.horizontallyResizable=NO;
         textView.autoresizingMask=NSViewWidthSizable;textView.textContainer.widthTracksTextView=YES;
         textView.accessibilityIdentifier=@"native-house-conditions-text";textView.accessibilityLabel=@"住宅完整条件";
         scroll.documentView=textView;[content addSubview:scroll];
@@ -454,7 +459,7 @@
     auto camera=_nativeCamera;camera.centerX=x;camera.centerY=y;[self nativeViewCamera:camera];
 }
 - (void)nativeError:(NSString*)message {
-    NSAlert* alert=[[NSAlert alloc]init];alert.messageText=@"原生城市";alert.informativeText=message;[alert addButtonWithTitle:@"知道了"];[alert runModal];
+    NSAlert* alert=makeImperialAlert();alert.messageText=@"原生城市";alert.informativeText=message;[alert addButtonWithTitle:@"知道了"];styleImperialAlert(alert);[alert runModal];
 }
 - (BOOL)nativeHasUnsavedChanges {
     if(!_nativeSource||!_nativeState)return NO;
@@ -491,11 +496,12 @@
     [self flushNativeVisualForUI];
     if(![self nativeHasUnsavedChanges])return YES;
     if(!_nativeState->paused)[self onNativePause:nil];
-    NSAlert* alert=[[NSAlert alloc]init];alert.messageText=@"城市有未保存的进度";
+    NSAlert* alert=makeImperialAlert();alert.messageText=@"城市有未保存的进度";
     alert.informativeText=[NSString stringWithFormat:@"%@前要保存吗？城市已暂停。取消会保留当前城市。",operation];
     [alert addButtonWithTitle:@"保存后继续"].accessibilityIdentifier=@"native-unsaved-save";
     [alert addButtonWithTitle:@"取消"].accessibilityIdentifier=@"native-unsaved-cancel";
     [alert addButtonWithTitle:@"不保存继续"].accessibilityIdentifier=@"native-unsaved-discard";
+    styleImperialAlert(alert);
     const auto answer=[alert runModal];if(answer==NSAlertFirstButtonReturn)return [self saveNativeWithChooser];return answer==NSAlertThirdButtonReturn;
 }
 - (void)onNativeReturn:(id)sender {
@@ -607,12 +613,12 @@
     (void)sender;if(_nativeStartPicker)return;[self flushNativeVisualForUI];
     if(!_nativeStartQueue)_nativeStartQueue=dispatch_queue_create("org.emperor.native-source-reader",DISPATCH_QUEUE_SERIAL);
     _nativeStartWork=std::make_shared<game_lab::NativeStartWork>();_nativeStartCatalog={};
-    NSAlert* alert=[NSAlert new];alert.messageText=@"选择开局来源";
+    NSAlert* alert=makeImperialAlert();alert.messageText=@"选择开局来源";
     alert.informativeText=@"后台逐份核验，最多128份。按真实文件名选择，不支持项可查看原因。默认v6；开发模式需明确勾选。创建后暂停，先铺路连入城口路网，再建住宅。原始来源只读，不兼容原版任务续玩。";
     NSView* content=[[NSView alloc]initWithFrame:NSMakeRect(0,0,620,350)];
     _nativeStartProgress=[NSTextField labelWithString:@"正在后台查找SAV来源…可随时取消"];_nativeStartProgress.frame=NSMakeRect(26,318,594,24);_nativeStartProgress.font=[NSFont systemFontOfSize:12];_nativeStartProgress.accessibilityIdentifier=@"native-new-progress";[content addSubview:_nativeStartProgress];
     _nativeStartSpinner=[[NSProgressIndicator alloc]initWithFrame:NSMakeRect(0,321,18,18)];_nativeStartSpinner.style=NSProgressIndicatorStyleSpinning;[_nativeStartSpinner startAnimation:nil];[content addSubview:_nativeStartSpinner];
-    _nativeStartPicker=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(0,282,620,28) pullsDown:NO];_nativeStartPicker.font=[NSFont systemFontOfSize:13];_nativeStartPicker.accessibilityIdentifier=@"native-new-source";_nativeStartPicker.enabled=NO;
+    _nativeStartPicker=[[ImperialPopUpButton alloc]initWithFrame:NSMakeRect(0,282,620,30) pullsDown:NO];_nativeStartPicker.font=[NSFont systemFontOfSize:13];_nativeStartPicker.accessibilityIdentifier=@"native-new-source";_nativeStartPicker.enabled=NO;
     _nativeStartPicker.target=self;_nativeStartPicker.action=@selector(onNativeStartSelection:);[content addSubview:_nativeStartPicker];
     _nativeStartPreview=[[NSImageView alloc]initWithFrame:NSMakeRect(0,28,240,240)];_nativeStartPreview.imageScaling=NSImageScaleProportionallyUpOrDown;_nativeStartPreview.accessibilityIdentifier=@"native-new-preview";[content addSubview:_nativeStartPreview];
     NSTextField* caption=[NSTextField labelWithString:@"真实地形概览 · 原生配色"];caption.frame=NSMakeRect(0,0,260,24);caption.font=[NSFont systemFontOfSize:12];[content addSubview:caption];
@@ -624,6 +630,7 @@
     cityContract.frame=NSMakeRect(260,4,360,26);cityContract.font=[NSFont systemFontOfSize:12];cityContract.accessibilityIdentifier=@"native-new-city-contract";
     cityContract.toolTip=@"显式新版：包含送水、住宅演化与预防巡检；工人按派工阶段更新并保存，食物统计使用独立物资账。完整日历、物流、灭火及灾后恢复尚未接通；遇未支持灾害会暂停并保留原状态。旧存档不会自动开启。";[content addSubview:cityContract];
     alert.accessoryView=content;_nativeStartConfirm=[alert addButtonWithTitle:@"创建城市"];_nativeStartConfirm.accessibilityIdentifier=@"native-new-confirm";_nativeStartConfirm.enabled=NO;[alert addButtonWithTitle:@"取消"].accessibilityIdentifier=@"native-new-cancel";
+    styleImperialAlert(alert);
     [self beginNativeStartCatalog];
     const auto answer=[alert runModal];const NSInteger index=_nativeStartPicker.indexOfSelectedItem;
     const auto selected=index>=0&&size_t(index)<_nativeStartCatalog.entries.size()?std::make_optional(_nativeStartCatalog.entries[size_t(index)]):std::nullopt;
@@ -651,7 +658,8 @@
     auto state=source?game_lab::decodeNativeSession(source->seed,*bytes,error):std::nullopt;
     if(!source||!state){[self nativeError:[NSString stringWithFormat:@"会话未载入：%@。请使用保存时的原始数据目录；当前城市未替换。",[NSString stringWithUTF8String:error.c_str()]]];return;}
     if(state->rulesVersion==8){error=game_lab::validateNativeHouseRuntimeReady(source->seed,*state,*source->runtime);if(!error.empty()){[self nativeError:[NSString stringWithUTF8String:error.c_str()]];return;}}
-    NSAlert* info=[[NSAlert alloc]init];info.messageText=[NSString stringWithFormat:@"继续原生 v%u",state->rulesVersion];info.informativeText=[NSString stringWithFormat:@"原始来源：%@\n更新%llu · 人口%llu · 余额%lld\n保留该版本规则，载入后暂停。",[NSString stringWithUTF8String:source->seed.source.c_str()],state->ticks,game_lab::nativePopulation(*state),state->funds];[info addButtonWithTitle:@"继续此会话"].accessibilityIdentifier=@"native-continue-confirm";[info addButtonWithTitle:@"取消"];
+    NSAlert* info=makeImperialAlert();info.messageText=[NSString stringWithFormat:@"继续原生 v%u",state->rulesVersion];info.informativeText=[NSString stringWithFormat:@"原始来源：%@\n更新%llu · 人口%llu · 余额%lld\n保留该版本规则，载入后暂停。",[NSString stringWithUTF8String:source->seed.source.c_str()],state->ticks,game_lab::nativePopulation(*state),state->funds];[info addButtonWithTitle:@"继续此会话"].accessibilityIdentifier=@"native-continue-confirm";[info addButtonWithTitle:@"取消"];
+    styleImperialAlert(info);
     if([info runModal]!=NSAlertFirstButtonReturn||![self confirmNativeReplacement:@"载入另一份会话"])return;
     source=game_lab::reloadNativeStartSource(_resourceRoot,game_lab::nativeStartIdentity(*source),error);
     if(!source){[self nativeError:[NSString stringWithFormat:@"会话未载入：%@。当前城市未替换。",[NSString stringWithUTF8String:error.c_str()]]];return;}
@@ -683,7 +691,7 @@
     if(_nativePanel){[_nativePanel makeKeyAndOrderFront:nil];[self updateNativeSessionLabels];return;}
     std::string error;auto source=game_lab::loadNativeSessionSource(_resourceRoot,_originalSourceRelative,error);
     if(!source){_cityPlaybackMessage="原生子集未建立："+error;[self updateCityPlaybackStatusText];
-        NSAlert* alert=[[NSAlert alloc]init];alert.messageText=@"原生子集暂不支持该来源";alert.informativeText=[NSString stringWithUTF8String:error.c_str()];[alert addButtonWithTitle:@"知道了"];[alert runModal];return;}
+        NSAlert* alert=makeImperialAlert();alert.messageText=@"原生子集暂不支持该来源";alert.informativeText=[NSString stringWithUTF8String:error.c_str()];[alert addButtonWithTitle:@"知道了"];styleImperialAlert(alert);[alert runModal];return;}
     auto state=game_lab::startNativeSession(source->seed,game_lab::nativeLatestRulesVersion);
     [self presentNativeSource:std::move(*source) state:std::move(state) checkpoint:nil];
 }

@@ -49,7 +49,7 @@ inline CityIndustryReading cityIndustryReading(const OriginalCombinedState* city
         if(e.unemployed>=0)r.unemployed=e.unemployed;
         // HYPOTHESIS(industry-quick-view): use the wage-button projection
         // and the latest employment pass. Never change the ledger on display.
-        if(c.accounting&&r.wages&&r.employed&&c.accounting->wagesPaid>=0&&c.month&&*c.month<=12){
+        if(c.accounting&&r.wages.has_value()&&r.employed.has_value()&&c.accounting->wagesPaid>=0&&c.month&&*c.month<=12){
             auto accounting=*c.accounting;
             originalCityRefreshWages(accounting,*r.employed,*c.month?13-int(*c.month):1);
             if(accounting.wageForecast>=0)r.forecast=accounting.wageForecast;
@@ -132,6 +132,36 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
 }
 }
 
+@interface OriginalIndustryReportPanel : NSPanel
+@end
+@implementation OriginalIndustryReportPanel
+- (void)cancelOperation:(id)sender {
+    (void)sender;
+    [self close];
+}
+- (void)keyDown:(NSEvent*)event {
+    if(event.keyCode==53){[self close];return;}
+    [super keyDown:event];
+}
+- (void)rightMouseDown:(NSEvent*)event {
+    NSPoint pt=self.contentView.superview
+        ?[self.contentView.superview convertPoint:event.locationInWindow fromView:nil]
+        :event.locationInWindow;
+    NSView* hit=[self.contentView hitTest:pt];
+    for(NSView* v=hit;v;v=v.superview){
+        if([v isKindOfClass:[NSControl class]]&&![v isKindOfClass:[NSTextField class]]){
+            [super rightMouseDown:event];
+            return;
+        }
+        if([v isKindOfClass:[NSTextField class]]&&(((NSTextField*)v).isEditable||((NSTextField*)v).isSelectable)){
+            [super rightMouseDown:event];
+            return;
+        }
+    }
+    [self close];
+}
+@end
+
 @interface OriginalIndustryView : NSView {
     OriginalAdvisorChromeButton* _reportButton;
     NSPanel* _reportPanel;
@@ -206,8 +236,8 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
 }
 - (void)ensureReportPanel {
     if(_reportPanel)return;
-    const NSRect content=NSMakeRect(0,0,500,452);
-    _reportPanel=[[NSPanel alloc] initWithContentRect:content
+    const NSRect content=NSMakeRect(0,0,500,460);
+    _reportPanel=[[OriginalIndustryReportPanel alloc] initWithContentRect:content
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskUtilityWindow
         backing:NSBackingStoreBuffered defer:NO];
     _reportPanel.title=@"工业部 · 劳工优先级与生产报告";
@@ -221,10 +251,11 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
     _reportPanel.contentView=backdrop;
 
     // Header title + rule
-    NSTextField* heading=[NSTextField labelWithString:@"部门劳工优先级与生产概况"];
+    NSTextField* heading=[NSTextField labelWithString:@"◆ 部门劳工优先级与生产概况"];
     heading.frame=NSMakeRect(18,content.size.height-38,content.size.width-36,22);
-    heading.font=OriginalAdvisorFont(15.0,YES);
+    heading.font=OriginalAdvisorFont(15.5,YES);
     heading.textColor=OriginalAdvisorBrightGoldColor();
+    ImperialInstallCenteredCell(heading,0.0);
     [backdrop addSubview:heading];
     NSView* topRule=[[NSView alloc] initWithFrame:NSMakeRect(16,content.size.height-45,content.size.width-32,1)];
     topRule.wantsLayer=YES;
@@ -232,21 +263,17 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
     [backdrop addSubview:topRule];
 
     // Summary card (wages & workforce)
-    NSView* summaryCard=[[NSView alloc] initWithFrame:NSMakeRect(16,content.size.height-114,content.size.width-32,60)];
-    summaryCard.wantsLayer=YES;
-    summaryCard.layer.backgroundColor=OriginalAdvisorLacquerWellColor().CGColor;
-    summaryCard.layer.borderWidth=1.0;
-    summaryCard.layer.borderColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.35].CGColor;
-    summaryCard.layer.cornerRadius=3.0;
+    NSView* summaryCard=OriginalAdvisorMakeCardWell(NSMakeRect(16,content.size.height-120,content.size.width-32,66),0.90);
     [backdrop addSubview:summaryCard];
     _reportSummary=[NSTextField wrappingLabelWithString:@""];
-    _reportSummary.frame=NSMakeRect(12,8,NSWidth(summaryCard.bounds)-24,44);
-    _reportSummary.font=OriginalAdvisorFont(12.0,NO);
+    _reportSummary.frame=NSMakeRect(14,8,NSWidth(summaryCard.bounds)-28,50);
+    _reportSummary.font=OriginalAdvisorFont(12.5,NO);
     _reportSummary.textColor=OriginalAdvisorIvoryColor();
+    ImperialInstallCenteredCell(_reportSummary,0.0);
     [summaryCard addSubview:_reportSummary];
 
     // Department column headers
-    CGFloat y=content.size.height-138;
+    CGFloat y=content.size.height-144;
     NSTextField* colDept=[NSTextField labelWithString:@"部门"];
     colDept.frame=NSMakeRect(24,y,130,18);
     NSTextField* colStaff=[NSTextField labelWithString:@"在岗 / 需求"];
@@ -256,13 +283,18 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
     colPri.frame=NSMakeRect(276,y,64,18);
     colPri.alignment=NSTextAlignmentCenter;
     NSTextField* colAdj=[NSTextField labelWithString:@"调整"];
-    colAdj.frame=NSMakeRect(360,y,110,18);
+    colAdj.frame=NSMakeRect(366,y,94,18);
     colAdj.alignment=NSTextAlignmentCenter;
     for(NSTextField* h in @[colDept,colStaff,colPri,colAdj]){
-        h.font=OriginalAdvisorFont(11.0,YES);
+        h.font=OriginalAdvisorFont(11.5,YES);
         h.textColor=OriginalAdvisorGoldTextColor();
+        ImperialInstallCenteredCell(h,0.0);
         [backdrop addSubview:h];
     }
+    NSView* colRule=[[NSView alloc] initWithFrame:NSMakeRect(16,y-3,content.size.width-32,1)];
+    colRule.wantsLayer=YES;
+    colRule.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.30].CGColor;
+    [backdrop addSubview:colRule];
 
     // 6 department rows
     _deptNames=[NSMutableArray array];
@@ -270,47 +302,50 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
     _deptStaffing=[NSMutableArray array];
     _deptDownButtons=[NSMutableArray array];
     _deptUpButtons=[NSMutableArray array];
-    y-=32;
+    y-=34;
     for(NSInteger i=0;i<6;++i){
-        NSView* rowBg=[[NSView alloc] initWithFrame:NSMakeRect(16,y-3,content.size.width-32,28)];
+        NSView* rowBg=[[NSView alloc] initWithFrame:NSMakeRect(16,y-2,content.size.width-32,28)];
         rowBg.wantsLayer=YES;
         rowBg.layer.backgroundColor=(i%2==0
-            ?[OriginalAdvisorLacquerWellColor() colorWithAlphaComponent:0.95]
-            :[OriginalAdvisorLacquerWellColor() colorWithAlphaComponent:0.55]).CGColor;
-        rowBg.layer.cornerRadius=2.0;
+            ?[OriginalAdvisorLacquerWellColor() colorWithAlphaComponent:0.92]
+            :[OriginalAdvisorLacquerWellColor() colorWithAlphaComponent:0.52]).CGColor;
+        rowBg.layer.cornerRadius=3.0;
         [backdrop addSubview:rowBg];
 
         NSTextField* name=[NSTextField labelWithString:@""];
-        name.frame=NSMakeRect(24,y+2,134,20);
+        name.frame=NSMakeRect(26,y,134,24);
         name.font=OriginalAdvisorFont(12.5,YES);
         name.textColor=OriginalAdvisorIvoryColor();
+        ImperialInstallCenteredCell(name,0.0);
         [backdrop addSubview:name];
         [_deptNames addObject:name];
 
         NSTextField* staff=[NSTextField labelWithString:@"—"];
-        staff.frame=NSMakeRect(164,y+2,100,20);
+        staff.frame=NSMakeRect(164,y,100,24);
         staff.alignment=NSTextAlignmentRight;
-        staff.font=OriginalAdvisorDigitFont(12.0);
+        staff.font=OriginalAdvisorDigitFont(12.5);
         staff.textColor=OriginalAdvisorDimGoldColor();
+        ImperialInstallCenteredCell(staff,0.0);
         [backdrop addSubview:staff];
         [_deptStaffing addObject:staff];
 
         NSTextField* pri=[NSTextField labelWithString:@"—"];
-        pri.frame=NSMakeRect(276,y+2,64,20);
+        pri.frame=NSMakeRect(276,y,64,24);
         pri.alignment=NSTextAlignmentCenter;
-        pri.font=OriginalAdvisorDigitFont(13.0);
+        pri.font=OriginalAdvisorDigitFont(13.5);
         pri.textColor=OriginalAdvisorBrightGoldColor();
+        ImperialInstallCenteredCell(pri,0.0);
         [backdrop addSubview:pri];
         [_deptPriorities addObject:pri];
 
-        OriginalAdvisorChromeButton* downBtn=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(366,y,42,22)];
+        OriginalAdvisorChromeButton* downBtn=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(366,y,44,24)];
         downBtn.title=@"−";downBtn.tag=i;
         downBtn.target=self;downBtn.action=@selector(deptPriorityDown:);
         downBtn.accessibilityIdentifier=[NSString stringWithFormat:@"original-industry-priority-down-%ld",(long)i];
         [backdrop addSubview:downBtn];
         [_deptDownButtons addObject:downBtn];
 
-        OriginalAdvisorChromeButton* upBtn=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(416,y,42,22)];
+        OriginalAdvisorChromeButton* upBtn=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(416,y,44,24)];
         upBtn.title=@"+";upBtn.tag=i;
         upBtn.target=self;upBtn.action=@selector(deptPriorityUp:);
         upBtn.accessibilityIdentifier=[NSString stringWithFormat:@"original-industry-priority-up-%ld",(long)i];
@@ -320,35 +355,43 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
     }
 
     // Active workshop & resource status card
-    NSView* workCard=[[NSView alloc] initWithFrame:NSMakeRect(16,52,content.size.width-32,68)];
-    workCard.wantsLayer=YES;
-    workCard.layer.backgroundColor=OriginalAdvisorLacquerWellColor().CGColor;
-    workCard.layer.borderWidth=1.0;
-    workCard.layer.borderColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.35].CGColor;
-    workCard.layer.cornerRadius=3.0;
+    NSView* workCard=OriginalAdvisorMakeCardWell(NSMakeRect(16,54,content.size.width-32,68),0.90);
     [backdrop addSubview:workCard];
     NSTextField* workTitle=[NSTextField labelWithString:@"活跃作坊与产业设施"];
-    workTitle.frame=NSMakeRect(12,44,240,18);
+    workTitle.frame=NSMakeRect(14,44,240,18);
     workTitle.font=OriginalAdvisorFont(11.5,YES);
     workTitle.textColor=OriginalAdvisorGoldTextColor();
+    ImperialInstallCenteredCell(workTitle,0.0);
     [workCard addSubview:workTitle];
     _reportWorkshop=[NSTextField wrappingLabelWithString:@""];
-    _reportWorkshop.frame=NSMakeRect(12,6,NSWidth(workCard.bounds)-24,36);
+    _reportWorkshop.frame=NSMakeRect(14,6,NSWidth(workCard.bounds)-28,36);
     _reportWorkshop.font=OriginalAdvisorFont(12.0,NO);
     _reportWorkshop.textColor=OriginalAdvisorIvoryColor();
     [workCard addSubview:_reportWorkshop];
 
+    NSView* footRule=[[NSView alloc] initWithFrame:NSMakeRect(16,47,content.size.width-32,1)];
+    footRule.wantsLayer=YES;
+    footRule.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.28].CGColor;
+    [backdrop addSubview:footRule];
+
     // Footer actions
-    _openAdvisorsButton=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(16,14,176,28)];
+    _openAdvisorsButton=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(16,12,184,28)];
     _openAdvisorsButton.title=@"打开大臣（全部 9 类）";
     _openAdvisorsButton.target=self;_openAdvisorsButton.action=@selector(openAdvisorsClicked:);
     _openAdvisorsButton.accessibilityIdentifier=@"original-industry-open-advisors";
     [backdrop addSubview:_openAdvisorsButton];
 
-    OriginalAdvisorChromeButton* closeBtn=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(content.size.width-96,14,80,28)];
+    ImperialChromeButton* closeBtn=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(content.size.width-104,12,88,28)];
     closeBtn.title=@"关闭";
-    closeBtn.target=_reportPanel;closeBtn.action=@selector(orderOut:);
+    closeBtn.chromeFontSize=13.0;
+    closeBtn.prominent=YES;
+    closeBtn.keyEquivalent=@"\e";
+    closeBtn.target=self;closeBtn.action=@selector(closeReportPanel:);
     [backdrop addSubview:closeBtn];
+}
+- (void)closeReportPanel:(id)sender {
+    (void)sender;
+    [_reportPanel close];
 }
 - (int)departmentCategoryForRow:(NSInteger)row {
     if(row>=0&&NSUInteger(row)<_laborCategories.count){
@@ -395,8 +438,12 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
             name=entry[@"name"]?:@"";
             if(entry[@"priority"]){priVal=[entry[@"priority"] integerValue];priText=[NSString stringWithFormat:@"%ld",(long)priVal];hasRow=YES;}
             if(entry[@"detail"])staffText=entry[@"detail"];
-            else if(entry[@"allocated"]&&entry[@"demand"])
-                staffText=[NSString stringWithFormat:@"%@ / %@",entry[@"allocated"],entry[@"demand"]];
+            else {
+                NSNumber* allocated=entry[@"allocated"];
+                NSNumber* demand=entry[@"demand"];
+                if([allocated isKindOfClass:[NSNumber class]]&&[demand isKindOfClass:[NSNumber class]])
+                    staffText=[NSString stringWithFormat:@"%@ / %@",allocated,demand];
+            }
         }else{
             const auto& d=_snapshot.departments[i];
             name=[NSString stringWithUTF8String:d.name];

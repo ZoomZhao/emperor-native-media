@@ -177,9 +177,18 @@ bool validateWAVHeader(const std::vector<uint8_t>& bytes) {
 bool AppMedia::hasResource(const std::string& relative) const {
     if (relative.empty()) return false;
     auto it = resourceExistsCache_.find(relative);
-    if (it != resourceExistsCache_.end()) return it->second;
+    // A missing resource may be created later while the app is running (for
+    // example after a user supplies an optional music pack). Cache only
+    // successful resolutions so a transient miss cannot hide the resource for
+    // the rest of the session.
+    if (it != resourceExistsCache_.end() && it->second) return true;
     const bool exists = !resourcePath(relative).empty();
-    if (resourceExistsCache_.size() < 256) resourceExistsCache_.emplace(relative, exists);
+    if (exists) {
+        if (resourceExistsCache_.size() < 256 || it != resourceExistsCache_.end())
+            resourceExistsCache_[relative] = true;
+    } else {
+        resourceExistsCache_.erase(relative);
+    }
     return exists;
 }
 bool AppMedia::anySfxPlaying() const {
@@ -201,9 +210,18 @@ bool AppMedia::readAudio(const std::string& relative, bool wav, std::vector<uint
     return true;
 }
 const std::vector<uint8_t>* AppMedia::loadCachedSfx(const std::string& relative) {
+    const auto evict = [&](const std::string& key) {
+        const auto cached = sfxCache_.find(key);
+        if (cached == sfxCache_.end()) return;
+        sfxCacheBytes_ -= std::min(sfxCacheBytes_, cached->second.bytes.size());
+        sfxCache_.erase(cached);
+    };
     const auto path = resourcePath(relative);
     if (path.empty()) {
-        sfxCache_.erase(relative);
+        // Cache entries are keyed by the validated relative name. This also
+        // evicts a previously valid sound when the file is removed or becomes
+        // inaccessible, keeping the byte accounting exact.
+        evict(relative);
         setStatus(PlaybackState::ResourceFailure, "音频资源不可读取或超出大小限制");
         return nullptr;
     }
@@ -211,13 +229,17 @@ const std::vector<uint8_t>* AppMedia::loadCachedSfx(const std::string& relative)
     const auto fileSize = std::filesystem::file_size(path, ec);
     const auto writeTime = ec ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(path, ec);
     if (ec || fileSize == 0 || fileSize > kMaxWavBytes) {
+        evict(relative);
         setStatus(PlaybackState::ResourceFailure, "音频资源不可读取或超出大小限制");
         return nullptr;
     }
-    auto cached = sfxCache_.find(path);
+    auto cached = sfxCache_.find(relative);
     if (cached != sfxCache_.end() && cached->second.fileSize == fileSize &&
         cached->second.writeTime == writeTime) {
         return &cached->second.bytes;
+    }
+    if (cached != sfxCache_.end()) {
+        evict(relative);
     }
     std::vector<uint8_t> bytes;
     if (!detail::readFile(path, kMaxWavBytes, bytes) || bytes.empty()) {
@@ -228,16 +250,12 @@ const std::vector<uint8_t>* AppMedia::loadCachedSfx(const std::string& relative)
         setStatus(PlaybackState::DecodeFailure, "音效不是受支持的完整 PCM16 WAV");
         return nullptr;
     }
-    if (cached != sfxCache_.end()) {
-        sfxCacheBytes_ -= std::min(sfxCacheBytes_, cached->second.bytes.size());
-        sfxCache_.erase(cached);
-    }
     if (bytes.size() <= kMaxSfxCacheBytes && sfxCacheBytes_ + bytes.size() > kMaxSfxCacheBytes) {
         sfxCache_.clear();
         sfxCacheBytes_ = 0;
     }
     sfxCacheBytes_ += bytes.size();
-    auto [inserted, ok] = sfxCache_.emplace(path, CachedWav{std::move(bytes), fileSize, writeTime});
+    auto [inserted, ok] = sfxCache_.emplace(relative, CachedWav{std::move(bytes), fileSize, writeTime});
     (void)ok;
     return &inserted->second.bytes;
 }

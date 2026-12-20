@@ -85,44 +85,70 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
     if(!(self=[super initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO]))return nil;
     _options=options;_hero=12;
     self.title=@"举行祭祀";self.releasedWhenClosed=NO;self.hasShadow=YES;
+    self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     auto* body=[[OriginalAdvisorBackdropView alloc] initWithFrame:frame];self.contentView=body;
-    storageLabel(body,self.title,NSMakeRect(20,height-41,512,26),NSTextAlignmentCenter,19,YES);
-    _cancel=storageButton(body,blocked?@"关闭":@"取消",NSMakeRect(blocked?230:314,16,92,30),self,@selector(cancelOperation:),@"返回城市");
+    storageLabel(body,self.title,NSMakeRect(20,height-40,512,26),NSTextAlignmentCenter,19,YES);
+    NSView* titleRule=[[NSView alloc] initWithFrame:NSMakeRect(24,height-46,504,1)];
+    titleRule.wantsLayer=YES;
+    titleRule.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.48].CGColor;
+    [body addSubview:titleRule];
+
+    _cancel=storageButton(body,blocked?@"关闭":@"取消",NSMakeRect(blocked?228:312,15,96,32),self,@selector(cancelOperation:),@"返回城市");
     _cancel.keyEquivalent=@"\e";
-    _preview=storageLabel(body,@"",NSMakeRect(14,55,524,24),NSTextAlignmentCenter,14,YES);
+    if(blocked)_cancel.prominent=YES;
+    NSView* previewWell=OriginalAdvisorMakeCardWell(NSMakeRect(24,blocked?66:54,504,30),0.78);
+    [body addSubview:previewWell];
+    _preview=storageLabel(body,@"",NSMakeRect(28,blocked?69:57,496,24),NSTextAlignmentCenter,13.5,YES);
     if(blocked){
-        _preview.stringValue=[NSString stringWithUTF8String:_options.reason.c_str()];_preview.frameOrigin=NSMakePoint(14,81);
+        _preview.stringValue=[NSString stringWithUTF8String:_options.reason.c_str()];
         return self;
     }
     _heroes=[NSMutableArray array];_goods=[NSMutableArray array];_sizes=[NSMutableArray array];
-    storageLabel(body,@"选择神明　·　全城每月限一次",NSMakeRect(24,height-68,504,21),NSTextAlignmentLeft,14);
+    NSTextField* heroHeader=storageLabel(body,@"选择神明　·　全城每月限一次",NSMakeRect(24,height-72,504,21),NSTextAlignmentLeft,13.5,YES);
+    heroHeader.textColor=OriginalAdvisorGoldTextColor();
     for(unsigned id_:_options.heroes){
         const auto i=_heroes.count;
         NSString* name=[NSString stringWithUTF8String:names.heroes[id_].c_str()];
-        auto* b=storageButton(body,name,NSMakeRect(24+127*(i%4),height-100-34*(i/4),122,30),self,@selector(pickHero:),name);
+        auto* b=storageButton(body,name,NSMakeRect(24+127*(i%4),height-105-34*(i/4),122,30),self,@selector(pickHero:),name);
         b.tag=id_;b.accessibilityIdentifier=[NSString stringWithFormat:@"homage-hero-%u",id_];[_heroes addObject:b];
     }
-    storageLabel(body,@"祭品与可用存量",NSMakeRect(24,244,240,21),NSTextAlignmentLeft,14);
-    storageLabel(body,@"祭祀规模",NSMakeRect(305,244,210,21),NSTextAlignmentLeft,14);
-    auto* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,91,255,148)];
-    scroll.hasVerticalScroller=options.items.size()>4;scroll.backgroundColor=OriginalAdvisorLacquerWellColor();
+    NSTextField* goodHeader=storageLabel(body,@"祭品与可用存量",NSMakeRect(24,246,240,21),NSTextAlignmentLeft,13.5,YES);
+    goodHeader.textColor=OriginalAdvisorGoldTextColor();
+    NSTextField* sizeHeader=storageLabel(body,@"祭祀规模",NSMakeRect(305,246,210,21),NSTextAlignmentLeft,13.5,YES);
+    sizeHeader.textColor=OriginalAdvisorGoldTextColor();
+    auto* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,92,258,148)];
+    scroll.hasVerticalScroller=options.items.size()>4;
+    scroll.autohidesScrollers=YES;
+    scroll.scrollerStyle=NSScrollerStyleOverlay;
+    scroll.scrollerKnobStyle=NSScrollerKnobStyleLight;
+    scroll.borderType=NSNoBorder;
+    scroll.drawsBackground=YES;
+    scroll.backgroundColor=OriginalAdvisorLacquerWellColor();
+    scroll.contentView.backgroundColor=OriginalAdvisorLacquerWellColor();
+    scroll.wantsLayer=YES;
+    scroll.layer.cornerRadius=4.0;
+    scroll.layer.borderWidth=1.0;
+    scroll.layer.borderColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.38].CGColor;
     const CGFloat h=std::max<CGFloat>(148,37*options.items.size());
     auto* list=[[NSView alloc] initWithFrame:NSMakeRect(0,0,scroll.contentSize.width,h)];
     scroll.documentView=list;[body addSubview:scroll];
     for(unsigned r:_options.items){
         NSString* name=[NSString stringWithUTF8String:names.goods[r].c_str()];
         NSString* label=[NSString stringWithFormat:@"%@　%@ 件",name,@(_options.stock[r])];
-        auto* b=storageButton(list,label,NSMakeRect(4,h-35-37*_goods.count,scroll.contentSize.width-8,32),self,@selector(pickGood:),label);
+        auto* b=storageButton(list,label,NSMakeRect(6,h-35-37*_goods.count,scroll.contentSize.width-12,32),self,@selector(pickGood:),label);
         b.tag=r;b.identifier=name;b.accessibilityIdentifier=[NSString stringWithFormat:@"homage-good-%u",r];[_goods addObject:b];
     }
     [list scrollPoint:NSMakePoint(0,h-148)];
     for(unsigned n:{100u,200u,400u}){
         NSString* label=[NSString stringWithFormat:@"%@　%u 件",(@[@"小",@"中",@"大"])[_sizes.count],n];
-        auto* b=storageButton(body,label,NSMakeRect(305,201-50*_sizes.count,216,34),self,@selector(pickSize:),label);
+        auto* b=storageButton(body,label,NSMakeRect(305,204-52*_sizes.count,223,36),self,@selector(pickSize:),label);
         b.tag=n;b.accessibilityIdentifier=[NSString stringWithFormat:@"homage-size-%u",n];[_sizes addObject:b];
     }
-    storageLabel(body,@"祭品从仓库或贸易站扣除。",NSMakeRect(25,20,275,22),NSTextAlignmentLeft,13);
-    _confirm=storageButton(body,self.title,NSMakeRect(416,16,106,30),self,@selector(apply:),self.title);
+    NSTextField* footNote=storageLabel(body,@"祭品从仓库或贸易站扣除。",NSMakeRect(25,20,275,22),NSTextAlignmentLeft,12.5);
+    footNote.textColor=OriginalAdvisorDimGoldColor();
+    _confirm=storageButton(body,self.title,NSMakeRect(418,15,110,32),self,@selector(apply:),self.title);
+    _confirm.prominent=YES;
+    _confirm.keyEquivalent=@"\r";
     [self refresh];return self;
 }
 - (void)refresh {
@@ -139,4 +165,22 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
 - (void)pickSize:(NSButton*)b {_quantity=unsigned(b.tag);[self refresh];}
 - (void)apply:(id)sender {(void)sender;if(_confirm.enabled)[NSApp stopModalWithCode:NSModalResponseOK];}
 - (void)cancelOperation:(id)sender {(void)sender;[NSApp stopModalWithCode:NSModalResponseCancel];}
+- (void)keyDown:(NSEvent*)event {
+    if(event.keyCode==53){[NSApp stopModalWithCode:NSModalResponseCancel];return;}
+    [super keyDown:event];
+}
+- (void)rightMouseDown:(NSEvent*)event {
+    NSPoint pt=self.contentView.superview
+        ?[self.contentView.superview convertPoint:event.locationInWindow fromView:nil]
+        :event.locationInWindow;
+    NSView* hit=[self.contentView hitTest:pt];
+    for(NSView* v=hit;v;v=v.superview){
+        if([v isKindOfClass:[NSControl class]]&&((NSControl*)v).enabled&&
+           (![v isKindOfClass:[NSTextField class]]||((NSTextField*)v).isEditable||((NSTextField*)v).isSelectable)){
+            [super rightMouseDown:event];
+            return;
+        }
+    }
+    [NSApp stopModalWithCode:NSModalResponseCancel];
+}
 @end

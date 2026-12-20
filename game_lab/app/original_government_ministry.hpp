@@ -67,6 +67,37 @@ inline NSArray<NSArray<NSString*>*>* cityFinanceRows(const CityFinance& f){
 }
 } // namespace game_lab
 
+@interface OriginalGovernmentReportPanel : NSPanel
+@end
+@implementation OriginalGovernmentReportPanel
+- (void)cancelOperation:(id)sender {
+    (void)sender;
+    [self close];
+}
+- (void)keyDown:(NSEvent*)event {
+    if(event.keyCode==53){[self close];return;}
+    [super keyDown:event];
+}
+- (void)rightMouseDown:(NSEvent*)event {
+    NSPoint pt=self.contentView.superview
+        ?[self.contentView.superview convertPoint:event.locationInWindow fromView:nil]
+        :event.locationInWindow;
+    NSView* hit=[self.contentView hitTest:pt];
+    for(NSView* v=hit;v;v=v.superview){
+        if([v isKindOfClass:[NSButton class]]||
+           ([v isKindOfClass:[NSControl class]]&&![v isKindOfClass:[NSTextField class]])){
+            [super rightMouseDown:event];
+            return;
+        }
+        if([v isKindOfClass:[NSTextField class]]&&(((NSTextField*)v).isEditable||((NSTextField*)v).isSelectable)){
+            [super rightMouseDown:event];
+            return;
+        }
+    }
+    [self close];
+}
+@end
+
 @interface OriginalGovernmentView : NSView
 @property(nonatomic,copy) NSArray<NSImage*>* tiles;
 @property(nonatomic,readonly) NSArray<NSString*>* lines;
@@ -116,28 +147,90 @@ inline NSArray<NSArray<NSString*>*>* cityFinanceRows(const CityFinance& f){
 }
 - (void)showReport:(const game_lab::OriginalCombinedState*)city {
     if(!_report){
-        NSRect frame=NSMakeRect(0,0,432,346);
-        _report=[[NSPanel alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable
+        NSRect frame=NSMakeRect(0,0,464,432);
+        _report=[[OriginalGovernmentReportPanel alloc] initWithContentRect:frame
+            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskUtilityWindow
             backing:NSBackingStoreBuffered defer:NO];
-        _report.title=@"城市财政";_report.releasedWhenClosed=NO;
-        _report.contentView=[[OriginalAdvisorBackdropView alloc] initWithFrame:frame];
+        _report.title=@"城市财政";_report.releasedWhenClosed=NO;_report.hidesOnDeactivate=NO;
+        _report.floatingPanel=YES;
+        _report.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        _report.backgroundColor=OriginalAdvisorLacquerColor();
+        OriginalAdvisorBackdropView* body=[[OriginalAdvisorBackdropView alloc] initWithFrame:frame];
+        _report.contentView=body;
+
+        NSTextField* heading=[NSTextField labelWithString:@"◆ 城市年度收支与税务报表"];
+        heading.frame=NSMakeRect(20,frame.size.height-38,frame.size.width-40,22);
+        heading.font=OriginalAdvisorFont(15.5,YES);
+        heading.textColor=OriginalAdvisorBrightGoldColor();
+        ImperialInstallCenteredCell(heading,0.0);
+        [body addSubview:heading];
+        NSView* topRule=[[NSView alloc] initWithFrame:NSMakeRect(18,frame.size.height-45,frame.size.width-36,1)];
+        topRule.wantsLayer=YES;
+        topRule.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.55].CGColor;
+        [body addSubview:topRule];
+
+        NSView* tableWell=OriginalAdvisorMakeCardWell(NSMakeRect(18,84,frame.size.width-36,294),0.82);
+        [body addSubview:tableWell];
+
         NSMutableArray* cells=[NSMutableArray array];
         for(int i=0;i<9;++i){
-            NSMutableArray* row=[NSMutableArray array];const BOOL strong=i==0||i==3||i>=7;
+            const BOOL isHeader=(i==0);
+            const BOOL isSubtotal=(i==3||i==7);
+            const BOOL isNet=(i==8);
+            const BOOL strong=isHeader||isSubtotal||isNet;
+            const CGFloat rowY=346-i*30-(i>=4?8:0)-(i==8?8:0);
+            NSView* stripe=[[NSView alloc] initWithFrame:NSMakeRect(22,rowY-2,frame.size.width-44,28)];
+            stripe.wantsLayer=YES;
+            stripe.layer.cornerRadius=3.0;
+            if(isHeader){
+                stripe.layer.backgroundColor=[NSColor colorWithCalibratedRed:0.18 green:0.12 blue:0.06 alpha:0.90].CGColor;
+            }else if(isNet){
+                stripe.layer.backgroundColor=[NSColor colorWithCalibratedRed:0.28 green:0.18 blue:0.07 alpha:0.65].CGColor;
+                stripe.layer.borderWidth=1.0;
+                stripe.layer.borderColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.45].CGColor;
+            }else if(isSubtotal){
+                stripe.layer.backgroundColor=[NSColor colorWithCalibratedRed:0.20 green:0.13 blue:0.065 alpha:0.50].CGColor;
+            }else if(i%2==0){
+                stripe.layer.backgroundColor=[OriginalAdvisorLacquerColor() colorWithAlphaComponent:0.36].CGColor;
+            }
+            [body addSubview:stripe];
+            if(i==4||i==8){
+                NSView* sep=[[NSView alloc] initWithFrame:NSMakeRect(26,rowY+30,frame.size.width-52,1)];
+                sep.wantsLayer=YES;
+                sep.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.32].CGColor;
+                [body addSubview:sep];
+            }
+            NSMutableArray* row=[NSMutableArray array];
             for(int j=0;j<3;++j){
                 NSTextField* field=[NSTextField labelWithString:@""];
-                field.frame=NSMakeRect(20+j*132,303-i*30-(i>=4?9:0)-(i==8?9:0),126,23);
+                field.frame=NSMakeRect(30+j*136,rowY,j==0?140:124,24);
                 field.alignment=j?NSTextAlignmentRight:NSTextAlignmentLeft;
-                field.font=i&&j?OriginalAdvisorDigitFont(15):OriginalAdvisorFont(15,strong);
-                field.textColor=strong?OriginalAdvisorBrightGoldColor():OriginalAdvisorIvoryColor();
-                [row addObject:field];[_report.contentView addSubview:field];
+                field.font=(!isHeader&&j)?OriginalAdvisorDigitFont(strong?15.0:14.0):OriginalAdvisorFont(isHeader?13.0:14.0,strong);
+                field.textColor=isHeader?OriginalAdvisorGoldTextColor()
+                    :(strong?OriginalAdvisorBrightGoldColor():OriginalAdvisorIvoryColor());
+                ImperialInstallCenteredCell(field,0.0);
+                [row addObject:field];[body addSubview:field];
             }
             [cells addObject:row];
         }
         _cells=cells;
         NSTextField* note=[NSTextField labelWithString:@"仅列主要明细。总收支为账面实数，不含未征税款。"];
-        note.frame=NSMakeRect(20,14,392,20);note.font=OriginalAdvisorFont(12,NO);note.textColor=OriginalAdvisorIvoryColor();
-        [_report.contentView addSubview:note];
+        note.frame=NSMakeRect(20,54,frame.size.width-40,20);
+        note.font=OriginalAdvisorFont(12,NO);
+        note.textColor=OriginalAdvisorDimGoldColor();
+        ImperialInstallCenteredCell(note,0.0);
+        [body addSubview:note];
+        NSView* footRule=[[NSView alloc] initWithFrame:NSMakeRect(18,48,frame.size.width-36,1)];
+        footRule.wantsLayer=YES;
+        footRule.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.28].CGColor;
+        [body addSubview:footRule];
+        ImperialChromeButton* closeBtn=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(frame.size.width-108,12,90,28)];
+        closeBtn.title=@"关闭";
+        closeBtn.chromeFontSize=13.0;
+        closeBtn.prominent=YES;
+        closeBtn.keyEquivalent=@"\e";
+        closeBtn.target=_report;closeBtn.action=@selector(close);
+        [body addSubview:closeBtn];
     }
     [self updateFrom:city];[_report center];[_report makeKeyAndOrderFront:nil];
 }

@@ -113,22 +113,69 @@ static inline NSFont* OriginalAdvisorDigitFont(CGFloat size) {
     return [NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightMedium];
 }
 
+static inline void OriginalAdvisorDrawImperialFrame(NSRect bounds,BOOL isFlipped) {
+    NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:
+        [NSColor colorWithCalibratedRed:0.162 green:0.108 blue:0.060 alpha:1.0]
+        endingColor:[NSColor colorWithCalibratedRed:0.084 green:0.055 blue:0.030 alpha:1.0]];
+    [gradient drawInRect:bounds angle:isFlipped?90.0:-90.0];
+    // Subtle top lacquer sheen
+    const CGFloat sheenH=std::min<CGFloat>(44.0,NSHeight(bounds)*0.25);
+    if(sheenH>4.0){
+        const NSRect sheenRect=isFlipped?NSMakeRect(1,1,MAX(0.0,NSWidth(bounds)-2),sheenH)
+                                        :NSMakeRect(1,NSMaxY(bounds)-sheenH-1,MAX(0.0,NSWidth(bounds)-2),sheenH);
+        NSGradient* sheen=[[NSGradient alloc] initWithStartingColor:
+            [NSColor colorWithCalibratedRed:1.0 green:0.86 blue:0.50 alpha:0.055]
+            endingColor:[NSColor colorWithCalibratedRed:1.0 green:0.86 blue:0.50 alpha:0.0]];
+        [sheen drawInRect:sheenRect angle:isFlipped?90.0:-90.0];
+    }
+    NSBezierPath* outer=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,0.6,0.6)];
+    [[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.95] setStroke];
+    outer.lineWidth=1.2;[outer stroke];
+    if(NSWidth(bounds)>24.0&&NSHeight(bounds)>24.0){
+        const NSRect innerRect=NSInsetRect(bounds,5.5,5.5);
+        NSBezierPath* inner=[NSBezierPath bezierPathWithRect:innerRect];
+        [[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.32] setStroke];
+        inner.lineWidth=1.0;[inner stroke];
+        // Classical Chinese double-corner fret accents
+        if(NSWidth(bounds)>=160.0&&NSHeight(bounds)>=110.0){
+            const CGFloat arm=11.0,box=4.0;
+            NSBezierPath* frets=[NSBezierPath bezierPath];
+            const CGFloat x0=NSMinX(innerRect),x1=NSMaxX(innerRect);
+            const CGFloat y0=NSMinY(innerRect),y1=NSMaxY(innerRect);
+            auto addCorner=[&](CGFloat cx,CGFloat cy,CGFloat dx,CGFloat dy){
+                [frets moveToPoint:NSMakePoint(cx,cy+dy*arm)];
+                [frets lineToPoint:NSMakePoint(cx,cy)];
+                [frets lineToPoint:NSMakePoint(cx+dx*arm,cy)];
+                [frets appendBezierPathWithRect:NSMakeRect(
+                    dx>0?cx:cx-box,dy>0?cy:cy-box,box,box)];
+            };
+            addCorner(x0,y0,1,1);
+            addCorner(x1,y0,-1,1);
+            addCorner(x0,y1,1,-1);
+            addCorner(x1,y1,-1,-1);
+            [[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.62] setStroke];
+            frets.lineWidth=1.0;[frets stroke];
+        }
+    }
+}
+
+static inline NSView* OriginalAdvisorMakeCardWell(NSRect frame,CGFloat alpha=0.92) {
+    NSView* card=[[NSView alloc] initWithFrame:frame];
+    card.wantsLayer=YES;
+    card.layer.backgroundColor=[OriginalAdvisorLacquerWellColor() colorWithAlphaComponent:alpha].CGColor;
+    card.layer.cornerRadius=4.0;
+    card.layer.borderWidth=1.0;
+    card.layer.borderColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.34].CGColor;
+    return card;
+}
+
 // Lacquer backdrop with the double carved-gold frame used by the city chrome.
 @interface OriginalAdvisorBackdropView : NSView
 @end
 @implementation OriginalAdvisorBackdropView
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
-    const NSRect bounds=self.bounds;
-    NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:
-        [NSColor colorWithCalibratedRed:0.155 green:0.104 blue:0.058 alpha:1.0]
-        endingColor:[NSColor colorWithCalibratedRed:0.095 green:0.064 blue:0.036 alpha:1.0]];
-    [gradient drawInRect:bounds angle:90];
-    NSBezierPath* outer=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,0.5,0.5)];
-    [OriginalAdvisorGoldColor() setStroke];outer.lineWidth=1.0;[outer stroke];
-    NSBezierPath* inner=[NSBezierPath bezierPathWithRect:NSInsetRect(bounds,4.5,4.5)];
-    [[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.28] setStroke];
-    inner.lineWidth=1.0;[inner stroke];
+    OriginalAdvisorDrawImperialFrame(self.bounds,self.isFlipped);
 }
 @end
 
@@ -217,36 +264,41 @@ static inline NSFont* OriginalAdvisorDigitFont(CGFloat size) {
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL pressed=_pressed||self.highlighted;
     const BOOL lit=active&&(_hovered||pressed);
-    CGFloat red=.185,green=.120,blue=.060;
+    CGFloat red=.190,green=.124,blue=.062;
     if(!active){red=.115;green=.082;blue=.047;}
-    else if(pressed){red=.300;green=.190;blue=.082;}
-    else if(selected){red=.300;green=.185;blue=.078;}
-    else if(_hovered){red=.250;green=.160;blue=.076;}
-    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.5,0.5)
-        xRadius:3 yRadius:3];
+    else if(pressed){red=.295;green=.185;blue=.078;}
+    else if(selected){red=.340;green=.210;blue=.084;}
+    else if(_hovered){red=.255;green=.165;blue=.076;}
+    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.6,0.6)
+        xRadius:3.5 yRadius:3.5];
     NSColor* top=[NSColor colorWithCalibratedRed:red*1.22 green:green*1.22 blue:blue*1.15 alpha:active?1.0:0.55];
     NSColor* bottom=[NSColor colorWithCalibratedRed:red*0.72 green:green*0.72 blue:blue*0.72 alpha:active?1.0:0.55];
-    [[[NSGradient alloc] initWithStartingColor:top endingColor:bottom] drawInBezierPath:plate angle:90];
+    [[[NSGradient alloc] initWithStartingColor:top endingColor:bottom]
+        drawInBezierPath:plate angle:self.isFlipped?90.0:-90.0];
     NSColor* gold=(lit||selected)?OriginalAdvisorBrightGoldColor():
-        [OriginalAdvisorGoldColor() colorWithAlphaComponent:active?0.92:0.32];
-    [gold setStroke];plate.lineWidth=(lit||selected)?1.6:1.0;[plate stroke];
+        [OriginalAdvisorGoldColor() colorWithAlphaComponent:active?0.90:0.32];
+    [gold setStroke];plate.lineWidth=(lit||selected)?1.5:1.0;[plate stroke];
+    const CGFloat hiY=self.isFlipped?1.5:(NSHeight(self.bounds)-2.5);
+    [[OriginalAdvisorBrightGoldColor() colorWithAlphaComponent:active?(selected?0.36:0.22):0.08] setFill];
+    NSRectFillUsingOperation(NSMakeRect(4,hiY,MAX(0.0,NSWidth(self.bounds)-8),1),NSCompositingOperationSourceOver);
     if(selected){
-        [[OriginalAdvisorBrightGoldColor() colorWithAlphaComponent:active?0.92:0.32] setFill];
-        NSRectFill(NSMakeRect(5,2,MAX(0.0,NSWidth(self.bounds)-10),2));
+        const CGFloat barY=self.isFlipped?(NSHeight(self.bounds)-3.5):1.5;
+        [[OriginalAdvisorBrightGoldColor() colorWithAlphaComponent:active?0.95:0.32] setFill];
+        NSRectFill(NSMakeRect(6,barY,MAX(0.0,NSWidth(self.bounds)-12),2));
     }
     if(self.title.length){
         NSMutableParagraphStyle* style=[[NSMutableParagraphStyle alloc] init];
         style.alignment=NSTextAlignmentCenter;style.lineBreakMode=NSLineBreakByTruncatingTail;
         NSColor* textColor=!active?[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.38]:
-            (selected?[NSColor colorWithCalibratedRed:1.0 green:0.95 blue:0.76 alpha:1.0]:
+            ((selected||lit)?[NSColor colorWithCalibratedRed:1.0 green:0.96 blue:0.80 alpha:1.0]:
                       OriginalAdvisorIvoryColor());
         NSDictionary* attributes=@{
             NSFontAttributeName:self.font?self.font:OriginalAdvisorFont(12.0,YES),
             NSForegroundColorAttributeName:textColor,
             NSParagraphStyleAttributeName:style};
         const NSSize textSize=[self.title sizeWithAttributes:attributes];
-        const NSRect textRect=NSMakeRect(6,(NSHeight(self.bounds)-textSize.height)/2.0,
-            MAX(1.0,NSWidth(self.bounds)-12),textSize.height+1);
+        const NSRect textRect=NSMakeRect(5,std::round((NSHeight(self.bounds)-textSize.height)/2.0),
+            MAX(1.0,NSWidth(self.bounds)-10),textSize.height+2);
         [self.title drawInRect:textRect withAttributes:attributes];
     }
 }
@@ -266,6 +318,8 @@ static inline NSFont* OriginalAdvisorDigitFont(CGFloat size) {
     NSButton* _wagesDown;
     NSButton* _wagesUp;
     NSMutableArray<NSTextField*>* _laborValues;
+    NSMutableArray<NSButton*>* _priorityDownButtons;
+    NSMutableArray<NSButton*>* _priorityUpButtons;
     NSTextView* _agricultureText;
     NSTextView* _safetyText;
     NSTextView* _religionText;
@@ -521,79 +575,147 @@ static inline NSFont* OriginalAdvisorDigitFont(CGFloat size) {
 }
 - (void)buildFinanceTab {
     NSView* page=[[NSView alloc] initWithFrame:NSMakeRect(0,0,720,480)];
+    NSView* summaryCard=OriginalAdvisorMakeCardWell(NSMakeRect(16,312,688,152));
+    summaryCard.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    [page addSubview:summaryCard];
+    NSTextField* summaryTitle=[NSTextField labelWithString:@"◆ 城市人口与国库总览"];
+    summaryTitle.frame=NSMakeRect(18,118,320,22);
+    summaryTitle.font=OriginalAdvisorFont(14.5,YES);
+    summaryTitle.textColor=OriginalAdvisorBrightGoldColor();
+    [summaryCard addSubview:summaryTitle];
+    NSView* sRule=[[NSView alloc] initWithFrame:NSMakeRect(18,112,652,1)];
+    sRule.wantsLayer=YES;sRule.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    sRule.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.35].CGColor;
+    [summaryCard addSubview:sRule];
     _financeSummary=[NSTextField wrappingLabelWithString:@"尚无城市数据。"];
-    _financeSummary.frame=NSMakeRect(24,330,660,120);
-    _financeSummary.maximumNumberOfLines=6;_financeSummary.font=OriginalAdvisorFont(14.0,NO);
+    _financeSummary.frame=NSMakeRect(18,12,652,92);
+    _financeSummary.maximumNumberOfLines=6;_financeSummary.font=OriginalAdvisorFont(13.5,NO);
     _financeSummary.textColor=OriginalAdvisorIvoryColor();
-    _financeSummary.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
-    [page addSubview:_financeSummary];
-    NSTextField* taxLabel=[NSTextField labelWithString:@"税率"];
-    taxLabel.frame=NSMakeRect(24,250,80,24);taxLabel.font=OriginalAdvisorFont(14.0,YES);
+    _financeSummary.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    [summaryCard addSubview:_financeSummary];
+
+    NSView* rateCard=OriginalAdvisorMakeCardWell(NSMakeRect(16,136,688,160));
+    rateCard.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    [page addSubview:rateCard];
+    NSTextField* rateTitle=[NSTextField labelWithString:@"◆ 税率与工资调控"];
+    rateTitle.frame=NSMakeRect(18,126,320,22);
+    rateTitle.font=OriginalAdvisorFont(14.5,YES);
+    rateTitle.textColor=OriginalAdvisorBrightGoldColor();
+    [rateCard addSubview:rateTitle];
+    NSView* rRule=[[NSView alloc] initWithFrame:NSMakeRect(18,120,652,1)];
+    rRule.wantsLayer=YES;rRule.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    rRule.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.35].CGColor;
+    [rateCard addSubview:rRule];
+
+    // Add controls directly to page above rateCard so coordinates and hitTest remain direct & crisp.
+    NSTextField* taxLabel=[NSTextField labelWithString:@"城市税率"];
+    taxLabel.frame=NSMakeRect(36,210,96,24);taxLabel.font=OriginalAdvisorFont(14.0,YES);
     taxLabel.textColor=OriginalAdvisorGoldTextColor();taxLabel.autoresizingMask=NSViewMinYMargin;
     [page addSubview:taxLabel];
     _financeTax=[NSTextField labelWithString:@"—"];
-    _financeTax.frame=NSMakeRect(104,250,120,24);_financeTax.font=OriginalAdvisorDigitFont(15.0);
-    _financeTax.textColor=OriginalAdvisorIvoryColor();_financeTax.autoresizingMask=NSViewMinYMargin;
+    _financeTax.frame=NSMakeRect(140,210,100,24);_financeTax.font=OriginalAdvisorDigitFont(16.0);
+    _financeTax.textColor=OriginalAdvisorBrightGoldColor();_financeTax.autoresizingMask=NSViewMinYMargin;
     [page addSubview:_financeTax];
-    _taxDown=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(240,246,100,30)];
+    _taxDown=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(256,207,116,30)];
     _taxDown.title=@"− 降低";_taxDown.target=self;_taxDown.action=@selector(taxDown:);
     _taxDown.accessibilityIdentifier=@"original-advisor-tax-down";
     _taxDown.autoresizingMask=NSViewMinYMargin;[page addSubview:_taxDown];
-    _taxUp=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(348,246,100,30)];
+    _taxUp=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(382,207,116,30)];
     _taxUp.title=@"+ 提高";_taxUp.target=self;_taxUp.action=@selector(taxUp:);
     _taxUp.accessibilityIdentifier=@"original-advisor-tax-up";
     _taxUp.autoresizingMask=NSViewMinYMargin;[page addSubview:_taxUp];
-    NSTextField* wageLabel=[NSTextField labelWithString:@"工资"];
-    wageLabel.frame=NSMakeRect(24,200,80,24);wageLabel.font=OriginalAdvisorFont(14.0,YES);
+
+    NSView* midRule=[[NSView alloc] initWithFrame:NSMakeRect(34,196,652,1)];
+    midRule.wantsLayer=YES;midRule.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    midRule.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.18].CGColor;
+    [page addSubview:midRule];
+
+    NSTextField* wageLabel=[NSTextField labelWithString:@"工人工资"];
+    wageLabel.frame=NSMakeRect(36,158,96,24);wageLabel.font=OriginalAdvisorFont(14.0,YES);
     wageLabel.textColor=OriginalAdvisorGoldTextColor();wageLabel.autoresizingMask=NSViewMinYMargin;
     [page addSubview:wageLabel];
     _financeWages=[NSTextField labelWithString:@"—"];
-    _financeWages.frame=NSMakeRect(104,200,120,24);_financeWages.font=OriginalAdvisorDigitFont(15.0);
-    _financeWages.textColor=OriginalAdvisorIvoryColor();_financeWages.autoresizingMask=NSViewMinYMargin;
+    _financeWages.frame=NSMakeRect(140,158,100,24);_financeWages.font=OriginalAdvisorDigitFont(16.0);
+    _financeWages.textColor=OriginalAdvisorBrightGoldColor();_financeWages.autoresizingMask=NSViewMinYMargin;
     [page addSubview:_financeWages];
-    _wagesDown=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(240,196,100,30)];
+    _wagesDown=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(256,155,116,30)];
     _wagesDown.title=@"− 降低";_wagesDown.target=self;_wagesDown.action=@selector(wagesDown:);
     _wagesDown.accessibilityIdentifier=@"original-advisor-wage-down";
     _wagesDown.autoresizingMask=NSViewMinYMargin;[page addSubview:_wagesDown];
-    _wagesUp=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(348,196,100,30)];
+    _wagesUp=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(382,155,116,30)];
     _wagesUp.title=@"+ 提高";_wagesUp.target=self;_wagesUp.action=@selector(wagesUp:);
     _wagesUp.accessibilityIdentifier=@"original-advisor-wage-up";
     _wagesUp.autoresizingMask=NSViewMinYMargin;[page addSubview:_wagesUp];
-    NSTextField* note=[NSTextField wrappingLabelWithString:@"点击按钮立即调整一档。调整税率或工资时，国库余额不会立即变化。"];
-    note.frame=NSMakeRect(24,90,660,48);note.font=OriginalAdvisorFont(12.0,NO);
+
+    NSTextField* note=[NSTextField wrappingLabelWithString:@"点击按钮立即调整一档。调整税率或工资时，国库余额不会立即变化，将在月度税收与工资结算时生效。"];
+    note.frame=NSMakeRect(22,74,676,44);note.font=OriginalAdvisorFont(12.0,NO);
     note.textColor=OriginalAdvisorDimGoldColor();note.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
     [page addSubview:note];
     [self addTabItem:@"人口与财政" view:page];
 }
 - (void)buildLaborTab {
     NSView* page=[[NSView alloc] initWithFrame:NSMakeRect(0,0,720,480)];
+    NSView* listWell=OriginalAdvisorMakeCardWell(NSMakeRect(16,66,688,400),0.65);
+    listWell.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    [page addSubview:listWell];
+
+    NSTextField* hDept=[NSTextField labelWithString:@"行业部门"];
+    hDept.frame=NSMakeRect(36,436,160,20);
+    NSTextField* hPri=[NSTextField labelWithString:@"当前优先级"];
+    hPri.frame=NSMakeRect(204,436,100,20);hPri.alignment=NSTextAlignmentCenter;
+    NSTextField* hAdj=[NSTextField labelWithString:@"调整优先级（0–5）"];
+    hAdj.frame=NSMakeRect(340,436,180,20);hAdj.alignment=NSTextAlignmentCenter;
+    for(NSTextField* h in @[hDept,hPri,hAdj]){
+        h.font=OriginalAdvisorFont(12.0,YES);
+        h.textColor=OriginalAdvisorGoldTextColor();
+        h.autoresizingMask=NSViewMinYMargin;
+        [page addSubview:h];
+    }
+    NSView* hRule=[[NSView alloc] initWithFrame:NSMakeRect(28,430,664,1)];
+    hRule.wantsLayer=YES;hRule.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+    hRule.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.42].CGColor;
+    [page addSubview:hRule];
+
     NSArray<NSString*>* names=@[@"农业",@"工业",@"商业",@"安全",@"政府",@"娱乐",@"宗教",@"军事",@"奇观"];
     _laborValues=[NSMutableArray array];
-    CGFloat y=420;
+    _priorityDownButtons=[NSMutableArray array];
+    _priorityUpButtons=[NSMutableArray array];
+    CGFloat y=394;
     for(NSUInteger i=0;i<names.count;++i){
+        NSView* stripe=[[NSView alloc] initWithFrame:NSMakeRect(26,y-3,668,32)];
+        stripe.wantsLayer=YES;
+        stripe.layer.cornerRadius=3.0;
+        stripe.layer.backgroundColor=(i%2==0
+            ?[OriginalAdvisorLacquerWellColor() colorWithAlphaComponent:0.88]
+            :[OriginalAdvisorLacquerColor() colorWithAlphaComponent:0.45]).CGColor;
+        stripe.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+        [page addSubview:stripe];
+
         NSTextField* name=[NSTextField labelWithString:names[i]];
-        name.frame=NSMakeRect(28,y,120,24);name.font=OriginalAdvisorFont(14.0,NO);
+        name.frame=NSMakeRect(40,y+1,150,23);name.font=OriginalAdvisorFont(14.0,YES);
         name.textColor=OriginalAdvisorIvoryColor();name.autoresizingMask=NSViewMinYMargin;
         [page addSubview:name];
         NSTextField* value=[NSTextField labelWithString:@"—"];
-        value.frame=NSMakeRect(156,y,80,24);value.alignment=NSTextAlignmentRight;
-        value.font=OriginalAdvisorDigitFont(15.0);value.textColor=OriginalAdvisorIvoryColor();
+        value.frame=NSMakeRect(204,y+1,100,23);value.alignment=NSTextAlignmentCenter;
+        value.font=OriginalAdvisorDigitFont(15.0);value.textColor=OriginalAdvisorBrightGoldColor();
         value.autoresizingMask=NSViewMinYMargin;[page addSubview:value];
         [_laborValues addObject:value];
-        OriginalAdvisorChromeButton* down=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(256,y-2,52,28)];
+        OriginalAdvisorChromeButton* down=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(366,y-1,58,28)];
         down.title=@"−";down.target=self;down.action=@selector(laborDown:);
         down.tag=NSInteger(i);down.font=OriginalAdvisorFont(14.0,YES);
         down.accessibilityIdentifier=[NSString stringWithFormat:@"original-advisor-labor-down-%lu",(unsigned long)i];
         down.autoresizingMask=NSViewMinYMargin;[page addSubview:down];
-        OriginalAdvisorChromeButton* up=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(316,y-2,52,28)];
+        [_priorityDownButtons addObject:down];
+        OriginalAdvisorChromeButton* up=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(434,y-1,58,28)];
         up.title=@"+";up.target=self;up.action=@selector(laborUp:);
         up.tag=NSInteger(i);up.font=OriginalAdvisorFont(14.0,YES);
         up.accessibilityIdentifier=[NSString stringWithFormat:@"original-advisor-labor-up-%lu",(unsigned long)i];
         up.autoresizingMask=NSViewMinYMargin;[page addSubview:up];
+        [_priorityUpButtons addObject:up];
         y-=36;
     }
-    NSTextField* note=[NSTextField wrappingLabelWithString:@"优先级 0–5 由原版劳工分配器消费；提高会重新分配现有工人。"];
-    note.frame=NSMakeRect(28,20,660,40);note.font=OriginalAdvisorFont(12.0,NO);
+    NSTextField* note=[NSTextField wrappingLabelWithString:@"优先级 0–5 由原版劳工分配器消费；数字越大越优先获得工人，提高优先级会立即在下一次分配中重新调配现有劳力。"];
+    note.frame=NSMakeRect(22,16,676,40);note.font=OriginalAdvisorFont(12.0,NO);
     note.textColor=OriginalAdvisorDimGoldColor();note.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
     [page addSubview:note];
     [self addTabItem:@"劳工与优先级" view:page];
@@ -614,14 +736,47 @@ static inline NSFont* OriginalAdvisorDigitFont(CGFloat size) {
         _financeSummary.stringValue=[_financeSummary.stringValue stringByAppendingFormat:@"\n%@",[NSString stringWithUTF8String:snapshot.financeSummary.c_str()]];
     _financeTax.stringValue=snapshot.taxRate.value(snapshot.taxRate.current);
     _financeWages.stringValue=snapshot.wages.value(snapshot.wages.current);
-    for(NSUInteger i=0;i<_laborValues.count&&i<snapshot.laborPriorities.size();++i)
-        _laborValues[i].stringValue=snapshot.hasCity?[NSString stringWithFormat:@"%d",snapshot.laborPriorities[i]]:@"—";
+    for(NSUInteger i=0;i<_laborValues.count&&i<snapshot.laborPriorities.size();++i){
+        const int32_t priority=snapshot.laborPriorities[i];
+        _laborValues[i].stringValue=snapshot.hasCity?[NSString stringWithFormat:@"%d",priority]:@"—";
+        if(i<_priorityDownButtons.count)_priorityDownButtons[i].enabled=snapshot.hasCity&&priority>0;
+        if(i<_priorityUpButtons.count)_priorityUpButtons[i].enabled=snapshot.hasCity&&priority<5;
+    }
     [self setReportTextView:_agricultureText raw:[NSString stringWithUTF8String:snapshot.agricultureSummary.c_str()] sectionTitle:@"农业与工业" accentLine:nil];
     [self setReportTextView:_safetyText raw:[NSString stringWithUTF8String:snapshot.safetySummary.c_str()] sectionTitle:@"安全与卫生" accentLine:nil];
     [self setReportTextView:_religionText raw:[NSString stringWithUTF8String:snapshot.religionSummary.c_str()] sectionTitle:@"宗教与娱乐" accentLine:nil];
     NSString* milAccent=snapshot.hasCity?[NSString stringWithFormat:@"城市军事力量  %d",snapshot.militaryStrength]:nil;
     [self setReportTextView:_militaryText raw:[NSString stringWithUTF8String:snapshot.militarySummary.c_str()] sectionTitle:@"军事与防务" accentLine:milAccent];
     [self setReportTextView:_goalsText raw:[NSString stringWithUTF8String:snapshot.goalsSummary.c_str()] sectionTitle:@"奇观与目标" accentLine:nil];
+}
+- (void)cancelOperation:(id)sender {
+    (void)sender;
+    [self close];
+}
+- (void)keyDown:(NSEvent*)event {
+    if(event.keyCode==53){[self close];return;}
+    [super keyDown:event];
+}
+- (void)rightMouseDown:(NSEvent*)event {
+    NSPoint pt=self.contentView.superview
+        ?[self.contentView.superview convertPoint:event.locationInWindow fromView:nil]
+        :event.locationInWindow;
+    NSView* hit=[self.contentView hitTest:pt];
+    for(NSView* v=hit;v;v=v.superview){
+        if([v isKindOfClass:[NSTextView class]]){
+            [super rightMouseDown:event];
+            return;
+        }
+        if([v isKindOfClass:[NSControl class]]&&![v isKindOfClass:[NSTextField class]]){
+            [super rightMouseDown:event];
+            return;
+        }
+        if([v isKindOfClass:[NSTextField class]]&&(((NSTextField*)v).isEditable||((NSTextField*)v).isSelectable)){
+            [super rightMouseDown:event];
+            return;
+        }
+    }
+    [self close];
 }
 - (void)showCentered {
     [self center];

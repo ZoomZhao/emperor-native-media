@@ -74,12 +74,45 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
 @property(nonatomic,copy) NSIndexSet* held;
 @property(nonatomic,copy) void (^onStockpile)(unsigned,BOOL);
 @end
-@implementation OriginalCommerceRows
+@implementation OriginalCommerceRows {
+    NSInteger _hoveredRow;
+    NSTrackingArea* _hoverTracking;
+}
+- (instancetype)initWithFrame:(NSRect)frame {
+    if(!(self=[super initWithFrame:frame]))return nil;
+    _hoveredRow=-1;
+    return self;
+}
 - (BOOL)isFlipped {return YES;}
 - (BOOL)acceptsFirstMouse:(NSEvent*)event {(void)event;return YES;}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
+    _hoverTracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseMoved|NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:_hoverTracking];
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if(_hoveredRow!=-1){_hoveredRow=-1;self.needsDisplay=YES;}
+}
+- (void)mouseMoved:(NSEvent*)event {
+    NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
+    NSInteger next=-1;
+    if(NSPointInRect(p,self.visibleRect)&&p.y>=0&&p.x>=2&&p.x<=NSWidth(self.bounds)-4){
+        const NSUInteger i=NSUInteger(p.y/21);
+        if(i<_resources.count)next=NSInteger(i);
+    }
+    if(next!=_hoveredRow){_hoveredRow=next;self.needsDisplay=YES;}
+}
+- (void)mouseExited:(NSEvent*)event {
+    (void)event;
+    if(_hoveredRow!=-1){_hoveredRow=-1;self.needsDisplay=YES;}
+}
 - (void)mouseDown:(NSEvent*)event {
     NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
-    if(!self.onStockpile||!NSPointInRect(p,self.visibleRect)||p.y<0||p.x<3||p.x>=48)return;
+    if(!self.onStockpile||!NSPointInRect(p,self.visibleRect)||p.y<0||p.x<2||p.x>NSWidth(self.bounds)-4)return;
     NSUInteger i=NSUInteger(p.y/21);
     if(i>=_resources.count)return;
     unsigned r=_resources[i].unsignedIntValue;
@@ -89,18 +122,22 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
     (void)dirty;
     CGFloat y=0;
     for(NSArray* row in _entries){
-        if(((NSInteger)y/21)%2){
+        const NSUInteger i=NSUInteger(y/21);
+        if(i%2){
             [[NSColor colorWithWhite:0 alpha:.12] setFill];
             NSRectFillUsingOperation(NSMakeRect(0,y,self.bounds.size.width,21),NSCompositingOperationSourceOver);
         }
-        const NSUInteger i=NSUInteger(y/21);
+        if(NSInteger(i)==_hoveredRow&&i<_resources.count){
+            [[NSColor colorWithCalibratedRed:0.96 green:0.78 blue:0.34 alpha:0.12] setFill];
+            NSRectFillUsingOperation(NSMakeRect(0,y,self.bounds.size.width,21),NSCompositingOperationSourceOver);
+        }
         BOOL held=i<_resources.count&&[_held containsIndex:_resources[i].unsignedIntValue];
         for(unsigned column=0;column<3;++column){
             NSString* word=row[column];
             NSDictionary* attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:12],
                 NSForegroundColorAttributeName:column==0&&held?NSColor.systemRedColor:column==1?[NSColor colorWithSRGBRed:1 green:.84 blue:.34 alpha:1]:NSColor.whiteColor};
             NSSize size=[word sizeWithAttributes:attrs];
-            CGFloat x=column==0?3:column==1?85-size.width:115-size.width/2;
+            CGFloat x=column==0?3:column==1?92-size.width:120-size.width/2;
             [word drawAtPoint:NSMakePoint(floor(x),floor(y+(21-size.height)/2)) withAttributes:attrs];
         }
         y+=21;
@@ -124,10 +161,13 @@ inline NSString* commodityTrade(const CityCommodity& row,bool known){
     _status.font=[NSFont systemFontOfSize:10];_status.alignment=NSTextAlignmentCenter;
     _status.toolTip=@"可囤积苎麻、瓷器、丝绸、漆器、铜器。点击红字解除囤积。成品囤积不影响生丝、树漆、铜。囤积暂停该商品的市场采购和出口；野味肉和粟子仅支持单磨坊、无调味料且无大市场的城市。仓库的 × 仅让该仓库不再接受所有商品。";
     _status.accessibilityHelp=_status.toolTip;[self addSubview:_status];
-    const int x[]={8,56,108};
+    const int x[]={9,50,104};
+    const int w[]={44,48,44};
+    const NSTextAlignment aligns[]={NSTextAlignmentLeft,NSTextAlignmentRight,NSTextAlignmentCenter};
     for(unsigned i=0;i<3;++i){
         NSTextField* label=[NSTextField labelWithString:@[@"商品",@"实存/担",@"贸易"][i]];
-        label.frame=NSMakeRect(x[i],195,43,19);label.font=[NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        label.frame=NSMakeRect(x[i],195,w[i],19);label.font=[NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        label.alignment=aligns[i];
         label.textColor=[NSColor colorWithSRGBRed:1 green:.84 blue:.34 alpha:1];[self addSubview:label];
     }
     _list=[[NSScrollView alloc] initWithFrame:NSMakeRect(6,24,148,168)];

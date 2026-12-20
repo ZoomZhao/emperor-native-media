@@ -15,18 +15,25 @@ parser.add_argument('--mode',choices=['release','undefined'],default='undefined'
 parser.add_argument('--output',type=Path,required=True)
 args=parser.parse_args()
 assert args.output.is_absolute()
+args.output=args.output.resolve()
 SOURCES=['scripts/lifecycle_runner.py','scripts/self_fixture_evidence.hpp',
  'game_lab/app_media_lifecycle_tests.mm','game_lab/app_media.cpp','game_lab/app_media.hpp',
- 'game_lab/emperor_assets.mm','game_lab/emperor_assets.hpp','game_lab/asset_bytes.hpp','game_lab/asset_limits.hpp',
+ 'game_lab/original_map.hpp','game_lab/emperor_assets.mm','game_lab/emperor_assets.hpp','game_lab/asset_bytes.hpp','game_lab/asset_limits.hpp',
  'game_lab/wav_pcm.cpp','game_lab/asset_pixels.cpp','game_lab/resource_root.cpp','game_lab/resource_root.hpp',
- 'game_lab/audio_policy.hpp','surface_lab/surface.cpp','surface_lab/surface.hpp']
+ 'game_lab/sg3.cpp','game_lab/original_map.cpp',
+ 'game_lab/audio_policy.hpp','game_lab/movie_session.mm','game_lab/movie_session.hpp','game_lab/bink_preview.hpp','game_lab/bink_audio.hpp',
+ 'game_lab/image_presentation.hpp','stream_lab/movie_io.mm','stream_lab/movie_io.hpp','stream_lab/bink_process.hpp',
+ 'stream_lab/presenter.cpp','stream_lab/presenter.hpp','video_lab/stream.cpp','video_lab/stream.hpp','video_lab/video.hpp',
+ 'metal_lab/backend.mm','metal_lab/backend.hpp','audio_lab/audio.cpp','audio_lab/audio.hpp',
+ 'media_demo/controller.cpp','media_demo/controller.hpp','media_demo/host_clock.hpp','media_demo/device_monitor.hpp',
+ 'surface_lab/surface.cpp','surface_lab/surface.hpp']
 def sha(path):
     h=hashlib.sha256()
     with path.open('rb') as stream:
         while block:=stream.read(1024*1024):h.update(block)
     return h.hexdigest()
 args.output.mkdir(parents=True,exist_ok=True)
-report=Path(tempfile.mkdtemp(prefix='lifecycle-'+args.mode+'-',dir=args.output))
+report=Path(tempfile.mkdtemp(prefix='lifecycle-'+args.mode+'-',dir=args.output)).resolve()
 snapshot=report/'source'
 records={}
 for name in SOURCES:
@@ -42,11 +49,16 @@ temporary=report/'tmp';temporary.mkdir()
 env={'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','LANG':'en_US.UTF-8','TMPDIR':str(temporary),
      'SELF_FIXTURE_DIR':str(report/'fixtures'),'SELF_INPUT_TRACE':str(report/'inputs.jsonl')}
 compiled=['game_lab/app_media.cpp','game_lab/emperor_assets.mm','game_lab/wav_pcm.cpp',
-          'game_lab/asset_pixels.cpp','game_lab/resource_root.cpp','surface_lab/surface.cpp']
+          'game_lab/asset_pixels.cpp','game_lab/resource_root.cpp','game_lab/sg3.cpp','game_lab/original_map.cpp',
+          'game_lab/movie_session.mm',
+          'stream_lab/movie_io.mm','stream_lab/presenter.cpp','video_lab/stream.cpp','metal_lab/backend.mm',
+          'audio_lab/audio.cpp','media_demo/controller.cpp','surface_lab/surface.cpp']
 commands=[('compile',['/usr/bin/clang++','-std=c++17','-fobjc-arc','-fno-modules','-Wall','-Wextra','-Werror',
                     *(['-O2'] if args.mode=='release' else ['-O1','-g','-fsanitize=undefined','-fno-sanitize-recover=all']),'-I',str(snapshot/'game_lab'),
                     '-I',str(snapshot),str(test),*[str(snapshot/n) for n in compiled],
-                    '-framework','Foundation','-framework','ImageIO','-framework','CoreGraphics','-lz',
+                    '-framework','Foundation','-framework','AVFoundation','-framework','AudioToolbox',
+                    '-framework','CoreMedia','-framework','CoreVideo','-framework','Metal',
+                    '-framework','ImageIO','-framework','CoreGraphics','-lz',
                     '-o',str(report/'event-tests')]),('original-four',[str(report/'event-tests')]),*[ (path+'-'+kind,[str(report/'event-tests'),path,kind]) for path in ('music-start','music-resume','sfx-start') for kind in ('error','finished') ],
           *[(action,[str(report/'event-tests'),action]) for action in ('nested-replacement','stop-during-play')]]
 processes=[]

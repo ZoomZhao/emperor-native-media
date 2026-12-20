@@ -208,6 +208,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 - (void)exerciseContextualToolHelp;
 - (void)exercisePaletteScrollOnResize;
 - (void)exerciseMinistrySwitchDisarmsTool;
+- (void)exerciseInteractionAndResolutionPolish;
 - (void)clickFileMenuItem:(NSString*)title;
 @end
 
@@ -2088,7 +2089,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityMusicButton.hidden,"music must remain in 选项, not the map rotation slot");
     NSArray<NSButton*>* utilityActions=@[_cityRoadButton,_cityRoadblockButton,_cityClearButton,
         _cityUndoButton,_cityLastEventButton];
-    const CGFloat plateH=std::round(H*310.0/768.0);
+    const CGFloat plateH=310.0;
     for(NSUInteger i=0;i<utilityActions.count;++i){
         NSButton* button=utilityActions[i];
         same(button.frame,NSMakeRect(W-170+34*i,plateH-3,33,33),"original utility slot");
@@ -2100,9 +2101,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         _cityLastEventButton.accessibilityHelp.length,
         "last-event control must expose its location action and availability");
     same(_cityMinimap.frame,NSMakeRect(railLeft,48,220,plateH-51),"minimap");
+    same(_cityMinimap.modeButton.frame,NSMakeRect(196,0,24,29),"minimap mode switch");
     same(_citySidebarLowerArtView.frame,NSMakeRect(railLeft,0,220,plateH),"lower wood plate");
-    requireUI(_citySidebarLowerArtView.sourceSideInset==3.0&&_citySidebarUpperArtView.fixedTopHeight==18.0,
-        "wood registration or fixed roof cap changed at "+at);
+    const NSRect radarInWindow=[_cityMinimap convertRect:[_cityMinimap radarRect] toView:_window.contentView];
+    same(radarInWindow,NSMakeRect(W-171,115,111,111),"radar recess alignment");
+    requireUI(_citySidebarLowerArtView.sourceSideInset==3.0&&_citySidebarUpperArtView.fixedTopHeight==18.0&&
+        _citySidebarUpperArtView.fixedBottomHeight==146.0,
+        "wood registration or fixed roof/shelf caps changed at "+at);
     auto* heading=(ImperialChromeButton*)findViewWithIdentifier(_cityPalette,@"original-city-ministry-heading");
     requireUI(heading!=nil&&uiVisible(heading)&&heading.plainMinistryTitle,"right-panel bare ministry title missing at "+at);
     if(_cityPalette.selectedCategoryIndex==1&&!_cityPalette.activeType){
@@ -2611,17 +2616,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // actions and the compact sub-bar live on the right sidebar rail with zero
 // pairwise overlap.
 - (void)exerciseWindowLayoutAudit {
-    const NSSize sizes[]={NSMakeSize(1024,768),NSMakeSize(1280,800),NSMakeSize(1440,900)};
+    const NSSize sizes[]={NSMakeSize(1024,768),NSMakeSize(1280,800),NSMakeSize(1440,900),NSMakeSize(1920,1080)};
     // Manual p. 19 plus the corresponding China_Interface pixel records.
     const auto archive=_media->sg3("DATA/China_Interface.sg3");
     const NSArray<ImperialChromeButton*>* labeled=@[_cityGoalsButton,_cityAdvisorsButton,_cityEmpireButton,_cityNoticesButton];
     const unsigned expected[]={1259,1267,1263,1271};
     for(NSUInteger i=0;i<labeled.count;++i){
-        for(unsigned state=0;state<2;++state){
+        NSImage* bound[]={labeled[i].faceArt,labeled[i].faceArtHover,labeled[i].faceArtSelected,labeled[i].faceArtDisabled};
+        for(unsigned state=0;state<4;++state){
             const auto src=_media->sprite(archive,expected[i]+state-1,"DATA/China_Interface.555");
             requireUI(src.image.valid(),"documented action face must decode");
             NSImage* art=imageFromPixels(src.image.width,src.image.height,src.image.pixelsBGRA);
-            NSImage* shown=state?labeled[i].faceArtHover:labeled[i].faceArt;
+            NSImage* shown=bound[state];
             requireUI(shown&&[shown.TIFFRepresentation isEqualToData:art.TIFFRepresentation],
                 "bottom action uses wrong original face "+std::to_string(expected[i]+state));
         }
@@ -2936,6 +2942,287 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "keyboard controls refused city playback");
     std::cout<<"keyboard controls: P pause/resume, ]/[ speed, 1-9/0 ministry tabs verified\n";
 }
+- (void)exerciseInteractionAndResolutionPolish {
+    requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"interaction polish test needs a live city");
+    [self showTab:7];[_window makeKeyAndOrderFront:nil];[self onCityPause:nil];
+    [self cancelCityConstruction];
+
+    // 1. Multi-resolution resize keeps fixed 1:1 controls, preserves world camera center,
+    //    and expands the visible map viewport from 798x720 to 1694x1032 at 1920x1080.
+    [self setExactContentSize:NSMakeSize(1024,768)];
+    [self pumpRunLoopFor:0.06];
+    const auto cam1024=[self currentCityCamera];
+    requireUI(cam1024.width==798&&cam1024.height==720,"expected 798x720 camera at 1024x768");
+    [self setExactContentSize:NSMakeSize(1920,1080)];
+    [self pumpRunLoopFor:0.06];
+    const auto cam1920=[self currentCityCamera];
+    requireUI(cam1920.width==1694&&cam1920.height==1032,
+        "1920x1080 resize did not expand map camera to 1694x1032: "+
+        std::to_string(cam1920.width)+"x"+std::to_string(cam1920.height));
+    requireUI(std::abs(cam1920.centerX-cam1024.centerX)<1e-6&&
+        std::abs(cam1920.centerY-cam1024.centerY)<1e-6,
+        "resizing to 1920x1080 shifted world camera center");
+    requireUI(NSEqualSizes(_citySidebarLowerArtView.frame.size,NSMakeSize(220,310))&&
+        NSEqualSizes(_cityMinimap.frame.size,NSMakeSize(220,259))&&
+        NSEqualSizes([_cityMinimap radarRect].size,NSMakeSize(111,111))&&
+        NSEqualSizes(_cityMinimap.modeButton.frame.size,NSMakeSize(24,29)),
+        "1920x1080 resize distorted fixed lower sidebar, radar, or switch chrome");
+    [self setExactContentSize:NSMakeSize(1024,768)];
+    [self pumpRunLoopFor:0.06];
+
+    // 2. Persistent paused / speed badge reflects simulation state without stealing clicks.
+    requireUI(_cityPausedBadge&&!_cityPausedBadge.hidden&&
+        [_cityPausedBadge.stringValue containsString:@"已暂停"]&&
+        [_cityPausedBadge hitTest:NSMakePoint(4,4)]==nil,
+        "paused badge must be visible and mouse-passthrough while paused");
+    _citySpeedControl.selectedSegment=0;[self onCitySpeedChanged:_citySpeedControl];
+    [self onCityPlay:nil];
+    requireUI(_cityPausedBadge.hidden,"paused badge must hide during 1x normal playback");
+    _citySpeedControl.selectedSegment=1;[self onCitySpeedChanged:_citySpeedControl];
+    requireUI(!_cityPausedBadge.hidden&&[_cityPausedBadge.stringValue containsString:@"2×"],
+        "speed badge must indicate 2x playback");
+    _citySpeedControl.selectedSegment=0;[self onCitySpeedChanged:_citySpeedControl];
+    [self onCityPause:nil];
+    requireUI(!_cityPausedBadge.hidden&&[_cityPausedBadge.stringValue containsString:@"已暂停"],
+        "paused badge did not reappear on pause");
+
+    // 3. 4-state utility active highlights & re-click toggle-off.
+    for(ImperialChromeButton* util in @[_cityRoadButton,_cityRoadblockButton,_cityClearButton]){
+        [self clickButton:util];
+        requireUI(_cityConstructionTool.selectedItem.tag==util.tag&&util.state==NSControlStateValueOn,
+            "utility tool did not light its selected SG3 state when armed");
+        for(ImperialChromeButton* other in @[_cityRoadButton,_cityRoadblockButton,_cityClearButton])
+            if(other!=util)requireUI(other.state==NSControlStateValueOff,"inactive utility stayed lit");
+        [self clickButton:util];
+        requireUI(_cityConstructionTool.selectedItem.tag==0&&util.state==NSControlStateValueOff,
+            "re-clicking an armed utility button did not toggle it off");
+    }
+
+    // 4. Right-click context help on Roadblock, Undo, Goals, Ministry tab, and Palette button
+    //    preserves the active Road tool, world revision, and treasury.
+    [self clickButton:_cityRoadButton];
+    requireUI(_cityConstructionTool.selectedItem.tag==22&&_cityRoadButton.state==NSControlStateValueOn,
+        "Road did not arm before extended right-click help checks");
+    const auto helpRev=_originalMapSurface->worldRevision();
+    const int helpCash=[self cityTreasuryNow];
+    NSButton* tabBtn=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-1");
+    [_cityPalette selectCategoryIndex:1];[_cityPalette layoutSubtreeIfNeeded];
+    NSButton* houseBtn=[self paletteButtonForType:2];
+    for(NSView* target in @[_cityRoadblockButton,_cityUndoButton,_cityGoalsButton,tabBtn,houseBtn]){
+        requireUI(target!=nil,"missing context-help target");
+        const NSPoint pt=NSMakePoint(NSMidX(target.bounds),NSMidY(target.bounds));
+        [_window sendEvent:[self mouseEventForView:target type:NSEventTypeRightMouseDown point:pt]];
+        [_window sendEvent:[self mouseEventForView:target type:NSEventTypeRightMouseUp point:pt]];
+        [self pumpRunLoopFor:0.03];
+        requireUI(_cityToolHelpPopover.isShown,"extended context help popover did not open");
+        if(target==_cityGoalsButton)
+            [self captureWindowPNG:@"tool_help_popover.png" content:_cityToolHelpPopover.contentViewController.view];
+        [_cityToolHelpPopover performClose:nil];
+        [self pumpRunLoopFor:0.02];
+        requireUI(_cityConstructionTool.selectedItem.tag==22&&
+            _originalMapSurface->worldRevision()==helpRev&&[self cityTreasuryNow]==helpCash,
+            "right-click help altered active tool, world revision, or treasury");
+    }
+
+    // 5. Right-click 4pt jitter dead-zone vs deliberate right-drag pan, plus middle-mouse pan.
+    const NSPoint mapMid=NSMakePoint(NSMidX(_originalMapImage.bounds),NSMidY(_originalMapImage.bounds));
+    const auto beforeMiddle=[self currentCityCamera];
+    [_originalMapImage otherMouseDown:[self mouseEventForView:_originalMapImage type:NSEventTypeOtherMouseDown point:mapMid]];
+    [_originalMapImage otherMouseDragged:[self mouseEventForView:_originalMapImage type:NSEventTypeOtherMouseDragged
+        point:NSMakePoint(mapMid.x+48,mapMid.y+24)]];
+    [_originalMapImage otherMouseUp:[self mouseEventForView:_originalMapImage type:NSEventTypeOtherMouseUp
+        point:NSMakePoint(mapMid.x+48,mapMid.y+24)]];
+    const auto afterMiddle=[self currentCityCamera];
+    requireUI((std::abs(afterMiddle.centerX-beforeMiddle.centerX)>1e-4||
+               std::abs(afterMiddle.centerY-beforeMiddle.centerY)>1e-4)&&
+        _cityConstructionTool.selectedItem.tag==22,
+        "middle-mouse drag must pan camera while keeping active build tool armed");
+
+    // 24pt right-drag pans without cancelling Road:
+    [_window sendEvent:[self mouseEventForView:_originalMapImage type:NSEventTypeRightMouseDown point:mapMid]];
+    [_window sendEvent:[self mouseEventForView:_originalMapImage type:NSEventTypeRightMouseDragged
+        point:NSMakePoint(mapMid.x-40,mapMid.y-20)]];
+    [_window sendEvent:[self mouseEventForView:_originalMapImage type:NSEventTypeRightMouseUp
+        point:NSMakePoint(mapMid.x-40,mapMid.y-20)]];
+    requireUI(_cityConstructionTool.selectedItem.tag==22,
+        "deliberate right-drag pan must not cancel active Road tool");
+
+    // 2pt right-click jitter (< 4pt dead-zone) MUST still cancel Road:
+    [_window sendEvent:[self mouseEventForView:_originalMapImage type:NSEventTypeRightMouseDown point:mapMid]];
+    [_window sendEvent:[self mouseEventForView:_originalMapImage type:NSEventTypeRightMouseDragged
+        point:NSMakePoint(mapMid.x+2,mapMid.y+1)]];
+    [_window sendEvent:[self mouseEventForView:_originalMapImage type:NSEventTypeRightMouseUp
+        point:NSMakePoint(mapMid.x+2,mapMid.y+1)]];
+    requireUI(_cityConstructionTool.selectedItem.tag==0&&_cityRoadButton.state==NSControlStateValueOff,
+        "sub-4pt right-click micro-jitter swallowed tool cancellation");
+
+    // 6. Releasing a drag outside _originalMapImage (over the sidebar) cancels at zero cost.
+    [self clickButton:_cityRoadButton];
+    const auto beforeOutRev=_originalMapSurface->worldRevision();
+    const int beforeOutCash=[self cityTreasuryNow];
+    [_window sendEvent:[self mouseEventForView:_originalMapImage type:NSEventTypeLeftMouseDown point:mapMid]];
+    const NSPoint onSidebar=NSMakePoint(NSWidth(_originalMapImage.bounds)+40,mapMid.y);
+    [_window sendEvent:[self mouseEventForView:_originalMapImage type:NSEventTypeLeftMouseDragged point:onSidebar]];
+    [_window sendEvent:[self mouseEventForView:_originalMapImage type:NSEventTypeLeftMouseUp point:onSidebar]];
+    requireUI(_originalMapSurface->worldRevision()==beforeOutRev&&[self cityTreasuryNow]==beforeOutCash&&
+        _cityConstructionTool.selectedItem.tag==22,
+        "releasing road drag over the sidebar altered world/treasury or dropped the tool");
+    [self cancelCityConstruction];
+
+    // 7. Physical Shift + '-' (keyCode 27) zooms out instead of switching to category 10;
+    //    Ctrl + 'p' does NOT toggle city pause.
+    [_cityPalette selectCategoryIndex:1];
+    [self sendKeyCode:24 characters:@"="];
+    const double zoomBefore=game_lab::originalMapEffectiveScale([self currentCityCamera]);
+    [_window makeFirstResponder:_originalMapImage];
+    [_window sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagShift timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:_window.windowNumber context:nil characters:@"_" charactersIgnoringModifiers:@"-"
+        isARepeat:NO keyCode:27]];
+    requireUI(game_lab::originalMapEffectiveScale([self currentCityCamera])<zoomBefore&&
+        _cityPalette.selectedCategoryIndex==1,
+        "physical Shift + '-' did not zoom out or hijacked ministry category 10");
+    [self sendKeyCode:24 characters:@"="];
+    requireUI(std::abs(game_lab::originalMapEffectiveScale([self currentCityCamera])-zoomBefore)<1e-6,
+        "'=' did not restore zoom");
+    [_window sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagControl timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:_window.windowNumber context:nil characters:@"\x10" charactersIgnoringModifiers:@"p"
+        isARepeat:NO keyCode:35]];
+    requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused,
+        "Ctrl+P leaked into bare P pause toggle");
+
+    // 8. Global panel active highlight, mutual exclusion, Esc dismissal, and focus restoration.
+    [self clickButton:_cityAdvisorsButton];
+    requireUI(_cityAdvisorsPanel.visible&&_cityAdvisorsButton.state==NSControlStateValueOn,
+        "Advisors button did not show active state when open");
+    [self captureWindowPNG:@"advisors_finance.png" content:_cityAdvisorsPanel.contentView];
+    NSButton* laborTab=(NSButton*)findViewWithIdentifier(_cityAdvisorsPanel.contentView,@"original-advisor-tab-1");
+    NSButton* finTab=(NSButton*)findViewWithIdentifier(_cityAdvisorsPanel.contentView,@"original-advisor-tab-0");
+    if(laborTab&&finTab){
+        [laborTab performClick:nil];
+        [self captureWindowPNG:@"advisors_labor.png" content:_cityAdvisorsPanel.contentView];
+        [finTab performClick:nil];
+    }
+    [self clickButton:_cityEmpireButton];
+    requireUI(_cityEmpirePanel.visible&&!_cityAdvisorsPanel.visible&&
+        _cityEmpireButton.state==NSControlStateValueOn&&_cityAdvisorsButton.state==NSControlStateValueOff,
+        "opening Empire did not mutually exclude Advisors and sync global button states");
+    [self captureWindowPNG:@"empire_panel.png" content:_cityEmpirePanel.contentView];
+    [_cityEmpirePanel sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:_cityEmpirePanel.windowNumber context:nil characters:@"\e"
+        charactersIgnoringModifiers:@"\e" isARepeat:NO keyCode:53]];
+    [self pumpRunLoopFor:0.03];
+    requireUI(!_cityEmpirePanel.visible&&_cityEmpireButton.state==NSControlStateValueOff&&
+        _window.firstResponder==_originalMapImage,
+        "Esc did not close Empire panel, clear button highlight, and restore map focus");
+
+    // Notices, About, Industry report, and Mission Goals modal polish & Esc dismissal.
+    [self clickButton:_cityNoticesButton];
+    requireUI(_cityNoticesPanel&&_cityNoticesPanel.visible,"Notices panel did not open");
+    [self captureWindowPNG:@"notices_panel.png" content:_cityNoticesPanel.contentView];
+    [_cityNoticesPanel sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:_cityNoticesPanel.windowNumber context:nil characters:@"\e"
+        charactersIgnoringModifiers:@"\e" isARepeat:NO keyCode:53]];
+    [self pumpRunLoopFor:0.03];
+    requireUI(!_cityNoticesPanel.visible&&_window.firstResponder==_originalMapImage,
+        "Esc did not close Notices panel and restore map focus");
+
+    [self orderFrontEmperorAboutPanel:nil];
+    requireUI(_aboutPanel&&_aboutPanel.visible,"About panel did not open");
+    [self captureWindowPNG:@"about_panel.png" content:_aboutPanel.contentView];
+    [_aboutPanel sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:_aboutPanel.windowNumber context:nil characters:@"\e"
+        charactersIgnoringModifiers:@"\e" isARepeat:NO keyCode:53]];
+    [self pumpRunLoopFor:0.03];
+    requireUI(!_aboutPanel.visible,"Esc did not dismiss About panel");
+    [_window makeKeyAndOrderFront:nil];
+    [_window makeFirstResponder:_originalMapImage];
+
+    if(_cityIndustry){
+        [_cityIndustry openIndustryReport:nil];
+        requireUI(_cityIndustry.reportPanel&&_cityIndustry.reportPanel.visible,"Industry report did not open");
+        [self captureWindowPNG:@"industry_report.png" content:_cityIndustry.reportPanel.contentView];
+        [_cityIndustry.reportPanel close];
+        [_window makeKeyAndOrderFront:nil];
+        [_window makeFirstResponder:_originalMapImage];
+    }
+    if(_cityGovernment&&_originalMapSurface){
+        [_cityGovernment showReport:_originalMapSurface->cityPlaybackState()];
+        requireUI(_cityGovernment.report&&_cityGovernment.report.visible,"Government finance report did not open");
+        [self captureWindowPNG:@"finance_report.png" content:_cityGovernment.report.contentView];
+        [_cityGovernment.report close];
+        [_window makeKeyAndOrderFront:nil];
+        [_window makeFirstResponder:_originalMapImage];
+    }
+    {
+        std::vector<game_lab::StoragePanelItem> sampleStorage={
+            {4,"野味肉",400,0,1600,true,true,true,1200},
+            {5,"粟子",200,0,1600,true,true,true,1200},
+            {19,"苎麻",100,2,800,true,true,true,700},
+            {25,"瓷器",0,1,400,true,true,false,0}
+        };
+        OriginalStoragePanel* sp=[[OriginalStoragePanel alloc] initWithTitle:@"仓库"
+            summary:@"存量 700 / 3200 件　货格 3 / 8　工人 6 / 6"
+            carts:@[@"运货员待命"] dispatch:@"" items:sampleStorage];
+        [self captureWindowPNG:@"storage_panel.png" content:sp.contentView];
+        if(_originalMapSurface){
+            OriginalHomagePanel* hp=[[OriginalHomagePanel alloc] initWithCity:_originalMapSurface->cityPlaybackState()
+                names:[self cityGoalNames]];
+            [self captureWindowPNG:@"homage_panel.png" content:hp.contentView];
+        }
+    }
+
+    [self clickButton:_cityGoalsButton];
+    if(_cityPlayerGoals&&_cityPlayerGoals.window==_window){
+        [self captureWindowPNG:@"mission_goals_overlay.png" content:_cityPlayerGoals];
+        [self clickButton:_cityPlayerGoals.backButton];
+    }
+
+    // 9. Campaign browser header stays pinned to the top across window resize,
+    //    uses custom non-Aqua focus ring, focuses table initially, and aligns footer controls.
+    [self onChooseOriginalCampaign:nil];
+    requireUI(_campaignBrowserPanel&&_campaignBrowserPanel.visible,"campaign browser did not open");
+    NSView* browserSearch=findViewWithIdentifier(_campaignBrowserPanel.contentView,@"original-campaign-search");
+    NSView* browserDiff=findViewWithIdentifier(_campaignBrowserPanel.contentView,@"original-campaign-difficulty");
+    ImperialChromeButton* browserCancel=(ImperialChromeButton*)findViewWithIdentifier(_campaignBrowserPanel.contentView,@"original-campaign-cancel");
+    ImperialChromeButton* browserStart=(ImperialChromeButton*)findViewWithIdentifier(_campaignBrowserPanel.contentView,@"original-campaign-start");
+    requireUI(browserSearch!=nil&&browserDiff!=nil&&browserCancel!=nil&&browserStart!=nil,
+        "campaign browser controls missing");
+    requireUI(browserSearch.focusRingType==NSFocusRingTypeNone,
+        "campaign browser search field still exposes system blue focus ring");
+    requireUI([_campaignBrowserPanel.firstResponder isKindOfClass:[NSTableView class]],
+        "campaign browser must focus the campaign table initially rather than the search field");
+    requireUI(browserStart.prominent&&!browserCancel.prominent,
+        "campaign browser must distinguish primary Start CTA from secondary Cancel");
+    const CGFloat diffMidY=NSMidY([browserDiff convertRect:browserDiff.bounds toView:_campaignBrowserPanel.contentView]);
+    const CGFloat cancelMidY=NSMidY([browserCancel convertRect:browserCancel.bounds toView:_campaignBrowserPanel.contentView]);
+    const CGFloat startMidY=NSMidY([browserStart convertRect:browserStart.bounds toView:_campaignBrowserPanel.contentView]);
+    requireUI(std::abs(diffMidY-cancelMidY)<=1.0&&std::abs(cancelMidY-startMidY)<=1.0,
+        "campaign browser footer controls are not vertically aligned on a shared centerline");
+    [self captureWindowPNG:@"campaign_browser_960x720.png" content:_campaignBrowserPanel.contentView];
+    const CGFloat topOffsetBefore=NSHeight(_campaignBrowserPanel.contentView.bounds)-
+        NSMaxY([browserSearch convertRect:browserSearch.bounds toView:_campaignBrowserPanel.contentView]);
+    [_campaignBrowserPanel setContentSize:NSMakeSize(1080,780)];
+    [_campaignBrowserPanel.contentView layoutSubtreeIfNeeded];
+    const CGFloat topOffsetAfter=NSHeight(_campaignBrowserPanel.contentView.bounds)-
+        NSMaxY([browserSearch convertRect:browserSearch.bounds toView:_campaignBrowserPanel.contentView]);
+    requireUI(std::abs(topOffsetAfter-topOffsetBefore)<=1.5,
+        "campaign browser header drifted away from top edge on resize");
+    [self captureWindowPNG:@"campaign_browser_1080x780.png" content:_campaignBrowserPanel.contentView];
+    [_campaignBrowserPanel setContentSize:NSMakeSize(960,720)];
+    [_campaignBrowserPanel sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:_campaignBrowserPanel.windowNumber context:nil characters:@"\e"
+        charactersIgnoringModifiers:@"\e" isARepeat:NO keyCode:53]];
+    [self pumpRunLoopFor:0.03];
+    requireUI(!_campaignBrowserPanel.visible&&_window.firstResponder==_originalMapImage,
+        "Esc did not dismiss campaign browser and restore map focus");
+    std::cout<<"PASS: 1920x1080 fixed-chrome expansion, paused/speed badge, 4-state toggles, extended right-click help, 4pt jitter dead-zone, middle-drag pan, off-map drag cancel, Shift+-/Ctrl+P keys, modal mutual exclusion/Esc, and campaign browser polish\n";
+}
 // Real pointer edge scrolling: the cursor must be within 18pt of a side, the
 // camera must pan that way, and leaving the strip must stop immediately.
 - (void)exerciseEdgeScroll {
@@ -3100,25 +3387,40 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(std::fabs(clicked.centerX-before.centerX)>1e-6||
         std::fabs(clicked.centerY-before.centerY)>1e-6,
         "minimap click did not move the camera");
-    const NSPoint from=NSMakePoint(NSMinX(radar)+NSWidth(radar)*0.2,NSMinY(radar)+NSHeight(radar)*0.2);
-    [_cityMinimap mouseDown:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDown point:from]];
-    const auto pressed=[self currentCityCamera];
-    // Drag well past the bottom-right corner: locateClampedAtPoint: must keep
-    // tracking the map edge instead of stalling.
-    const NSPoint beyond=NSMakePoint(size.width+40,size.height+40);
-    [_cityMinimap mouseDragged:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDragged point:beyond]];
-    const auto far=[self currentCityCamera];
-    requireUI(far.centerX>pressed.centerX+1e-6&&far.centerY>pressed.centerY+1e-6,
-        "minimap drag past the bottom-right edge did not track continuously");
-    const NSPoint outside=NSMakePoint(-30,-30);
-    [_cityMinimap mouseDragged:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDragged point:outside]];
-    const auto nearZero=[self currentCityCamera];
-    requireUI(nearZero.centerX<far.centerX-1e-6&&nearZero.centerY<far.centerY-1e-6,
-        "minimap drag past the top-left edge did not clamp/track");
-    [_cityMinimap mouseUp:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseUp point:outside]];
+    const NSPoint leftMid=NSMakePoint(NSMinX(radar)+NSWidth(radar)*0.2,NSMidY(radar));
+    [_cityMinimap mouseDown:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDown point:leftMid]];
+    const auto pressedEast=[self currentCityCamera];
+    // Isometric projection (u = x - y = screen East, v = x + y = screen South):
+    // dragging past the right edge increases x - y; past the left edge decreases x - y.
+    const NSPoint beyondRight=NSMakePoint(size.width+40,NSMidY(radar));
+    [_cityMinimap mouseDragged:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDragged point:beyondRight]];
+    const auto farEast=[self currentCityCamera];
+    requireUI((farEast.centerX-farEast.centerY)>(pressedEast.centerX-pressedEast.centerY)+1e-6,
+        "minimap drag past the right edge did not track East continuously");
+    const NSPoint beyondLeft=NSMakePoint(-30,NSMidY(radar));
+    [_cityMinimap mouseDragged:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDragged point:beyondLeft]];
+    const auto farWest=[self currentCityCamera];
+    requireUI((farWest.centerX-farWest.centerY)<(farEast.centerX-farEast.centerY)-1e-6,
+        "minimap drag past the left edge did not clamp/track West");
+    [_cityMinimap mouseUp:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseUp point:beyondLeft]];
+
+    const NSPoint topMid=NSMakePoint(NSMidX(radar),NSMinY(radar)+NSHeight(radar)*0.2);
+    [_cityMinimap mouseDown:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDown point:topMid]];
+    const auto pressedSouth=[self currentCityCamera];
+    const NSPoint beyondBottom=NSMakePoint(NSMidX(radar),size.height+40);
+    [_cityMinimap mouseDragged:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDragged point:beyondBottom]];
+    const auto farSouth=[self currentCityCamera];
+    requireUI((farSouth.centerX+farSouth.centerY)>(pressedSouth.centerX+pressedSouth.centerY)+1e-6,
+        "minimap drag past the bottom edge did not track South continuously");
+    const NSPoint beyondTop=NSMakePoint(NSMidX(radar),-30);
+    [_cityMinimap mouseDragged:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseDragged point:beyondTop]];
+    const auto farNorth=[self currentCityCamera];
+    requireUI((farNorth.centerX+farNorth.centerY)<(farSouth.centerX+farSouth.centerY)-1e-6,
+        "minimap drag past the top edge did not clamp/track North");
+    [_cityMinimap mouseUp:[self mouseEventForView:_cityMinimap type:NSEventTypeLeftMouseUp point:beyondTop]];
     requireUI(_window.firstResponder==_originalMapImage,
         "minimap drag disturbed map keyboard focus");
-    std::cout<<"minimap click and clamped drag verified; map focus preserved\n";
+    std::cout<<"isometric minimap click and 4-way clamped drag verified; map focus preserved\n";
 }
 - (void)exerciseMinistryIcons {
     requireUI(_cityPalette!=nil,"palette view is missing");
@@ -6575,6 +6877,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI([_cityIndustry.lines[1] isEqualToString:@"30"]&&[_cityIndustry.lines[3] isEqualToString:@"337"]&&
         [_cityIndustry.lines[5] isEqualToString:@"200"]&&[_cityIndustry.lines[7] isEqualToString:@"12"]&&
         [_cityIndustry.lines[9] isEqualToString:@"7"],"industry forecast or workforce fields are mislabelled");
+    sampleContext.accounting->wages=0;
+    sampleContext.cityEmployment->employed=0;
+    [_cityIndustry updateFrom:sample.get() preview:game_lab::CityRatePreview{}];
+    const auto zeroReading=game_lab::cityIndustryReading(sample.get());
+    requireUI(zeroReading.forecast&&*zeroReading.forecast==37&&
+        [_cityIndustry.lines[3] isEqualToString:@"37"],
+        "zero wages and zero employment still produce the ledger wage forecast");
     sampleContext.cityEmployment.reset();
     [_cityIndustry updateFrom:sample.get() preview:game_lab::CityRatePreview{}];
     requireUI([_cityIndustry.lines[3] isEqualToString:@"—"]&&[_cityIndustry.lines[5] isEqualToString:@"—"]&&
@@ -7728,6 +8037,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self exerciseChineseCheckpointAndFocus];
     [self exerciseHoverPreviewAndCancel];
     [self exerciseCityKeyboardControls];
+    [self exerciseInteractionAndResolutionPolish];
     [self exerciseCityMusic];
     [self exerciseReturnSavedCity];
     [self exerciseMovieSkipReturn];

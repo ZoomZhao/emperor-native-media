@@ -30,6 +30,52 @@ static NSRect drawOriginalControlArt(NSImage* art,NSRect box,CGFloat opacity,
     return face;
 }
 
+#ifndef IMPERIAL_CENTERED_CELL_DEFINED
+#define IMPERIAL_CENTERED_CELL_DEFINED
+// Vertically centers single- or multi-line CJK/Latin text inside fixed-height
+// NSTextFields and NSTableView text cells while preserving NSTextField* type.
+@interface ImperialCenteredTextFieldCell : NSTextFieldCell
+@property(nonatomic) CGFloat horizontalInset;
+@end
+@implementation ImperialCenteredTextFieldCell
+- (NSRect)imperialCenteredRectForBounds:(NSRect)bounds {
+    NSRect inset=NSInsetRect(bounds,self.horizontalInset,0.0);
+    if(NSWidth(inset)<1.0)inset=NSMakeRect(NSMinX(bounds),NSMinY(bounds),MAX(1.0,NSWidth(bounds)),NSHeight(bounds));
+    const NSSize textSize=[self cellSizeForBounds:NSMakeRect(0.0,0.0,NSWidth(inset),4096.0)];
+    if(textSize.height>0.0&&textSize.height+0.5<NSHeight(inset)){
+        const CGFloat dy=std::floor((NSHeight(inset)-textSize.height)*0.5);
+        inset.origin.y+=dy;
+        inset.size.height=std::min(NSHeight(bounds),std::ceil(textSize.height)+1.0);
+    }
+    return inset;
+}
+- (NSRect)titleRectForBounds:(NSRect)theRect {
+    return [self imperialCenteredRectForBounds:[super titleRectForBounds:theRect]];
+}
+- (void)drawInteriorWithFrame:(NSRect)cellFrame inView:(NSView*)controlView {
+    [super drawInteriorWithFrame:[self imperialCenteredRectForBounds:cellFrame] inView:controlView];
+}
+@end
+
+static inline void ImperialInstallCenteredCell(NSTextField* field,CGFloat horizontalInset=0.0){
+    if(!field)return;
+    NSString* value=field.stringValue?:@"";
+    NSFont* font=field.font;
+    NSColor* color=field.textColor;
+    NSTextAlignment align=field.alignment;
+    NSLineBreakMode lb=field.lineBreakMode;
+    BOOL wraps=field.cell.wraps;
+    NSInteger maxLines=field.maximumNumberOfLines;
+    ImperialCenteredTextFieldCell* cell=[[ImperialCenteredTextFieldCell alloc] initTextCell:value];
+    cell.horizontalInset=horizontalInset;
+    cell.editable=NO;cell.selectable=NO;cell.bordered=NO;cell.bezeled=NO;cell.drawsBackground=NO;
+    cell.font=font;cell.textColor=color;cell.alignment=align;cell.lineBreakMode=lb;
+    cell.wraps=wraps;
+    field.cell=cell;
+    field.maximumNumberOfLines=maxLines;
+}
+#endif
+
 // The native plate is for text controls or missing art only. Keep synchronous
 // mouseDown/mouseUp for both real clicks and the AppKit test driver.
 @interface ImperialChromeButton : NSButton {
@@ -44,6 +90,10 @@ static NSRect drawOriginalControlArt(NSImage* art,NSRect box,CGFloat opacity,
 @property(nonatomic,strong) NSImage* faceArtDisabled;
 @property(nonatomic) CGFloat chromeFontSize;
 @property(nonatomic) BOOL plainMinistryTitle;
+// Highlights primary call-to-action plates ("开始战役", "确定", "继续", etc.)
+// with a gilded bronze-amber fill and double border so primary vs secondary
+// dialog actions have clear visual hierarchy.
+@property(nonatomic) BOOL prominent;
 // Optional secondary hint revealed on hover (for example "点击查看报告" on the
 // active ministry heading). Nil keeps the plain centred/single-line label.
 @property(nonatomic,copy) NSString* hoverHint;
@@ -62,6 +112,20 @@ static NSRect drawOriginalControlArt(NSImage* art,NSRect box,CGFloat opacity,
         self.font=[NSFont systemFontOfSize:11.0 weight:NSFontWeightSemibold];
     }
     return self;
+}
+- (void)setProminent:(BOOL)prominent {
+    _prominent=prominent;
+    self.needsDisplay=YES;
+}
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {(void)event;return YES;}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    _hovered=NO;_pressed=NO;self.needsDisplay=YES;
+}
+- (void)setEnabled:(BOOL)enabled {
+    [super setEnabled:enabled];
+    if(!enabled){_hovered=NO;_pressed=NO;}
+    self.needsDisplay=YES;
 }
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
@@ -115,81 +179,171 @@ static NSRect drawOriginalControlArt(NSImage* art,NSRect box,CGFloat opacity,
         drawOriginalControlArt(art,self.bounds,active||self.faceArtDisabled?1.0:.40);
         return;
     }
-    CGFloat red=.195,green=.125,blue=.060;
-    if(pressed){red=.315;green=.195;blue=.080;}
-    else if(selected){red=.300;green=.190;blue=.078;}
-    else if(_hovered&&active){red=.265;green=.170;blue=.078;}
-    if(!active){red=.125;green=.090;blue=.052;}
-    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.5,0.5)
-        xRadius:3 yRadius:3];
-    NSColor* top=[NSColor colorWithCalibratedRed:red*1.22 green:green*1.22 blue:blue*1.15 alpha:active?1:.55];
-    NSColor* bottom=[NSColor colorWithCalibratedRed:red*.72 green:green*.72 blue:blue*.72 alpha:active?1:.55];
+    const BOOL cta=self.prominent&&active;
+    const CGFloat radius=NSHeight(self.bounds)>=30.0?4.0:3.0;
+    NSColor *top=nil,*bottom=nil;
+    if(!active){
+        top=[NSColor colorWithCalibratedRed:.145 green:.104 blue:.060 alpha:.55];
+        bottom=[NSColor colorWithCalibratedRed:.095 green:.066 blue:.038 alpha:.55];
+    }else if(cta){
+        if(pressed){
+            top=[NSColor colorWithCalibratedRed:.40 green:.24 blue:.075 alpha:1];
+            bottom=[NSColor colorWithCalibratedRed:.24 green:.135 blue:.042 alpha:1];
+        }else if(_hovered||selected){
+            top=[NSColor colorWithCalibratedRed:.58 green:.365 blue:.115 alpha:1];
+            bottom=[NSColor colorWithCalibratedRed:.34 green:.195 blue:.058 alpha:1];
+        }else{
+            top=[NSColor colorWithCalibratedRed:.48 green:.295 blue:.092 alpha:1];
+            bottom=[NSColor colorWithCalibratedRed:.265 green:.148 blue:.046 alpha:1];
+        }
+    }else{
+        CGFloat red=.195,green=.126,blue=.062;
+        if(pressed){red=.285;green=.180;blue=.076;}
+        else if(selected){red=.315;green=.198;blue=.082;}
+        else if(_hovered){red=.255;green=.165;blue=.076;}
+        top=[NSColor colorWithCalibratedRed:red*1.20 green:green*1.20 blue:blue*1.15 alpha:1];
+        bottom=[NSColor colorWithCalibratedRed:red*.72 green:green*.72 blue:blue*.72 alpha:1];
+    }
+    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.6,0.6)
+        xRadius:radius yRadius:radius];
     NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:top endingColor:bottom];
-    [gradient drawInBezierPath:plate angle:90];
-    NSColor* gold=lit?[NSColor colorWithCalibratedRed:1 green:.86 blue:.49 alpha:1]
-                     :[NSColor colorWithCalibratedRed:.80 green:.62 blue:.30 alpha:active?.92:.32];
-    [gold setStroke];plate.lineWidth=lit?1.6:1.0;[plate stroke];
-    [[NSColor colorWithCalibratedRed:.96 green:.80 blue:.40 alpha:active?.55:.18] setFill];
-    NSRectFill(NSMakeRect(3,NSHeight(self.bounds)-3,MAX(0.0,NSWidth(self.bounds)-6),1));
+    [gradient drawInBezierPath:plate angle:self.isFlipped?90.0:-90.0];
+    if(cta||selected){
+        NSBezierPath* inner=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,2.4,2.4)
+            xRadius:MAX(1.5,radius-1.5) yRadius:MAX(1.5,radius-1.5)];
+        [[NSColor colorWithCalibratedRed:1.0 green:.88 blue:.52 alpha:lit?.36:.24] setStroke];
+        inner.lineWidth=0.8;[inner stroke];
+    }
+    NSColor* gold=cta
+        ?(lit?[NSColor colorWithCalibratedRed:1 green:.91 blue:.58 alpha:1]
+             :[NSColor colorWithCalibratedRed:.95 green:.77 blue:.39 alpha:.98])
+        :(lit?[NSColor colorWithCalibratedRed:1 green:.86 blue:.49 alpha:1]
+             :[NSColor colorWithCalibratedRed:.78 green:.60 blue:.30 alpha:active?.88:.32]);
+    [gold setStroke];
+    plate.lineWidth=cta?(lit?1.7:1.35):(lit?1.5:1.0);
+    [plate stroke];
+    const CGFloat hiY=self.isFlipped?1.5:(NSHeight(self.bounds)-2.5);
+    [[NSColor colorWithCalibratedRed:1.0 green:.86 blue:.48 alpha:cta?.42:(active?.26:.10)] setFill];
+    NSRectFillUsingOperation(NSMakeRect(4,hiY,MAX(0.0,NSWidth(self.bounds)-8),1),NSCompositingOperationSourceOver);
     if(self.title.length){
-        const CGFloat textH=NSHeight(self.bounds);
-        // The heading plates are narrow (the map overlay selector owns the
-        // right-hand strip above the grid), so the hover hint replaces the
-        // label instead of competing for the same pixels. The full title stays
-        // in the tooltip/accessibility label.
         const BOOL showHint=active&&_hovered&&self.hoverHint.length>0;
         NSString* label=showHint?self.hoverHint:self.title;
         NSMutableParagraphStyle* style=[[NSMutableParagraphStyle alloc] init];
         style.alignment=NSTextAlignmentCenter;style.lineBreakMode=NSLineBreakByTruncatingTail;
+        NSShadow* shadow=[[NSShadow alloc] init];
+        shadow.shadowColor=[NSColor colorWithCalibratedWhite:0 alpha:active?.62:.25];
+        shadow.shadowOffset=NSMakeSize(0,self.isFlipped?1:-1);
+        shadow.shadowBlurRadius=1.0;
         NSDictionary* attrs=@{
             NSFontAttributeName:[NSFont systemFontOfSize:showHint?9.5:self.chromeFontSize
-                weight:showHint?NSFontWeightMedium:NSFontWeightSemibold],
+                weight:showHint?NSFontWeightMedium:(cta?NSFontWeightBold:NSFontWeightSemibold)],
             NSForegroundColorAttributeName:showHint
-                ?[NSColor colorWithCalibratedRed:1 green:.88 blue:.55 alpha:.90]
+                ?[NSColor colorWithCalibratedRed:1 green:.88 blue:.55 alpha:.92]
+                :cta?[NSColor colorWithCalibratedRed:1 green:.96 blue:.82 alpha:1]
                 :lit?[NSColor colorWithCalibratedRed:1 green:.95 blue:.75 alpha:1]
-                    :[NSColor colorWithCalibratedRed:.96 green:.87 blue:.64 alpha:active?1:.42],
-            NSParagraphStyleAttributeName:style};
+                    :[NSColor colorWithCalibratedRed:.95 green:.87 blue:.66 alpha:active?1:.40],
+            NSParagraphStyleAttributeName:style,
+            NSShadowAttributeName:shadow};
         const NSSize ts=[label sizeWithAttributes:attrs];
-        const CGFloat y=std::floor((NSHeight(self.bounds)-ts.height)/2.0);
-        [label drawInRect:NSMakeRect(3.0,y,MAX(1.0,NSWidth(self.bounds)-6.0),textH)
+        const CGFloat pressShift=pressed?(self.isFlipped?0.5:-0.5):0.0;
+        const CGFloat y=std::round((NSHeight(self.bounds)-ts.height)*0.5)+pressShift;
+        [label drawInRect:NSMakeRect(4.0,y,MAX(1.0,NSWidth(self.bounds)-8.0),ts.height+2.0)
                 withAttributes:attrs];
     }
-    if(pressed){[[NSColor colorWithWhite:1 alpha:.10] setFill];NSRectFillUsingOperation(self.bounds,NSCompositingOperationSourceOver);}
 }
 @end
 
-// Imperial lacquer pop-up used for the map overlay selector and the campaign
-// difficulty selector.
-@interface ImperialPopUpButton : NSPopUpButton
+// Imperial lacquer pop-up used for the map overlay selector, campaign
+// difficulty selector, and modal trade/gift selectors.
+@interface ImperialPopUpButton : NSPopUpButton {
+    BOOL _hovered;
+    NSTrackingArea* _hoverTracking;
+}
 @end
 @implementation ImperialPopUpButton
+- (void)imperialConfigurePopUp {
+    self.focusRingType=NSFocusRingTypeNone;
+    self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    if(self.menu)self.menu.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+}
+- (instancetype)initWithFrame:(NSRect)buttonFrame pullsDown:(BOOL)flag {
+    if((self=[super initWithFrame:buttonFrame pullsDown:flag]))[self imperialConfigurePopUp];
+    return self;
+}
+- (instancetype)initWithFrame:(NSRect)frameRect {
+    if((self=[super initWithFrame:frameRect]))[self imperialConfigurePopUp];
+    return self;
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    _hovered=NO;self.needsDisplay=YES;
+}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
+    _hoverTracking=[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:_hoverTracking];
+}
+- (void)mouseEntered:(NSEvent*)event {(void)event;_hovered=YES;self.needsDisplay=YES;}
+- (void)mouseExited:(NSEvent*)event {(void)event;_hovered=NO;self.needsDisplay=YES;}
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
-    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.5,0.5)
-        xRadius:3 yRadius:3];
-    NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:
-        [NSColor colorWithCalibratedRed:.27 green:.175 blue:.080 alpha:1]
-        endingColor:[NSColor colorWithCalibratedRed:.145 green:.095 blue:.050 alpha:1]];
-    [gradient drawInBezierPath:plate angle:90];
-    [[NSColor colorWithCalibratedRed:.80 green:.62 blue:.30 alpha:.95] setStroke];
-    plate.lineWidth=1.0;[plate stroke];
+    const BOOL active=self.enabled;
+    const BOOL lit=active&&(_hovered||self.highlighted);
+    const CGFloat radius=NSHeight(self.bounds)>=28.0?4.0:3.0;
+    NSBezierPath* plate=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,0.6,0.6)
+        xRadius:radius yRadius:radius];
+    NSColor* top=!active?[NSColor colorWithCalibratedRed:.15 green:.105 blue:.06 alpha:.55]
+        :lit?[NSColor colorWithCalibratedRed:.33 green:.215 blue:.098 alpha:1]
+            :[NSColor colorWithCalibratedRed:.255 green:.165 blue:.076 alpha:1];
+    NSColor* bottom=!active?[NSColor colorWithCalibratedRed:.10 green:.07 blue:.04 alpha:.55]
+        :lit?[NSColor colorWithCalibratedRed:.185 green:.12 blue:.058 alpha:1]
+            :[NSColor colorWithCalibratedRed:.14 green:.09 blue:.046 alpha:1];
+    NSGradient* gradient=[[NSGradient alloc] initWithStartingColor:top endingColor:bottom];
+    [gradient drawInBezierPath:plate angle:self.isFlipped?90.0:-90.0];
+    NSColor* border=lit?[NSColor colorWithCalibratedRed:1 green:.86 blue:.49 alpha:1]
+        :[NSColor colorWithCalibratedRed:.80 green:.62 blue:.30 alpha:active?.92:.35];
+    [border setStroke];
+    plate.lineWidth=lit?1.4:1.0;[plate stroke];
+    const CGFloat hiY=self.isFlipped?1.5:(NSHeight(self.bounds)-2.5);
+    [[NSColor colorWithCalibratedRed:1 green:.86 blue:.48 alpha:active?.24:.08] setFill];
+    NSRectFillUsingOperation(NSMakeRect(4,hiY,MAX(0.0,NSWidth(self.bounds)-8),1),NSCompositingOperationSourceOver);
+
+    const BOOL roomy=NSHeight(self.bounds)>=28.0&&NSWidth(self.bounds)>=96.0;
+    const CGFloat capW=roomy?28.0:20.0;
+    const CGFloat padLeft=roomy?11.0:7.0;
+    if(roomy){
+        [[NSColor colorWithCalibratedRed:.86 green:.68 blue:.34 alpha:active?.28:.12] setFill];
+        NSRectFillUsingOperation(NSMakeRect(NSWidth(self.bounds)-capW,5.0,1.0,MAX(1.0,NSHeight(self.bounds)-10.0)),
+            NSCompositingOperationSourceOver);
+    }
     NSString* title=self.titleOfSelectedItem?:@"";
     NSMutableParagraphStyle* p=[[NSMutableParagraphStyle alloc] init];
     p.alignment=NSTextAlignmentLeft;p.lineBreakMode=NSLineBreakByTruncatingTail;
+    NSFont* font=self.font?:[NSFont systemFontOfSize:roomy?13.0:11.0 weight:NSFontWeightMedium];
     NSDictionary* attrs=@{
-        NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
-        NSForegroundColorAttributeName:[NSColor colorWithCalibratedRed:.98 green:.90 blue:.68 alpha:1],
+        NSFontAttributeName:font,
+        NSForegroundColorAttributeName:lit?[NSColor colorWithCalibratedRed:1 green:.95 blue:.78 alpha:1]
+            :[NSColor colorWithCalibratedRed:.98 green:.90 blue:.68 alpha:active?1:.45],
         NSParagraphStyleAttributeName:p};
     const NSSize ts=[title sizeWithAttributes:attrs];
-    [title drawInRect:NSMakeRect(7,NSMidY(self.bounds)-ts.height/2,
-            MAX(1.0,NSWidth(self.bounds)-24),ts.height+1) withAttributes:attrs];
+    [title drawInRect:NSMakeRect(padLeft,std::round((NSHeight(self.bounds)-ts.height)*0.5),
+            MAX(1.0,NSWidth(self.bounds)-padLeft-capW-4.0),ts.height+2.0) withAttributes:attrs];
+
+    // NSPopUpButton is flipped (y increases downward): point the chevron DOWN.
     NSBezierPath* chevron=[NSBezierPath bezierPath];
-    const CGFloat x=NSWidth(self.bounds)-12,y=NSMidY(self.bounds);
-    [chevron moveToPoint:NSMakePoint(x-3,y+2)];
-    [chevron lineToPoint:NSMakePoint(x,y-2)];
-    [chevron lineToPoint:NSMakePoint(x+3,y+2)];
-    chevron.lineWidth=1.5;
-    [[NSColor colorWithCalibratedRed:1 green:.85 blue:.47 alpha:.95] setStroke];
+    const CGFloat x=NSWidth(self.bounds)-capW*0.5;
+    const CGFloat y=NSMidY(self.bounds);
+    const CGFloat dir=self.isFlipped?1.0:-1.0;
+    [chevron moveToPoint:NSMakePoint(x-4.0,y-1.8*dir)];
+    [chevron lineToPoint:NSMakePoint(x,y+2.2*dir)];
+    [chevron lineToPoint:NSMakePoint(x+4.0,y-1.8*dir)];
+    chevron.lineWidth=1.6;
+    chevron.lineCapStyle=NSLineCapStyleRound;
+    chevron.lineJoinStyle=NSLineJoinStyleRound;
+    [[NSColor colorWithCalibratedRed:1 green:.86 blue:.48 alpha:active?.95:.38] setStroke];
     [chevron stroke];
 }
 @end
@@ -374,6 +528,7 @@ inline NSInteger originalPaletteCategoryIndex(OriginalBuildingUICategory categor
 @property(nonatomic,strong) NSImage* buildingArt;
 @property(nonatomic,strong) NSImage* buildingHoverArt;
 @property(nonatomic,readonly) BOOL hovered;
+@property(nonatomic,copy) void (^onContextHelp)(void);
 @end
 @implementation OriginalPaletteButton
 - (BOOL)isOpaque {return NO;}
@@ -399,6 +554,19 @@ inline NSInteger originalPaletteCategoryIndex(OriginalBuildingUICategory categor
 - (void)mouseExited:(NSEvent*)event {(void)event;_hovered=NO;_pressed=NO;self.needsDisplay=YES;}
 - (BOOL)hovered {return _hovered;}
 - (BOOL)acceptsFirstMouse:(NSEvent*)event {(void)event;return YES;}
+- (void)rightMouseDown:(NSEvent*)event {
+    if(self.onContextHelp){self.onContextHelp();return;}
+    [super rightMouseDown:event];
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    _hovered=NO;_pressed=NO;self.needsDisplay=YES;
+}
+- (void)setEnabled:(BOOL)enabled {
+    [super setEnabled:enabled];
+    if(!enabled){_hovered=NO;_pressed=NO;}
+    self.needsDisplay=YES;
+}
 // Non-blocking press tracking, matching ImperialChromeButton: real clicks and
 // the automated clickButton: helper both deliver the action on mouseUp without
 // entering NSButton's nested tracking run loop.
@@ -422,7 +590,7 @@ inline NSInteger originalPaletteCategoryIndex(OriginalBuildingUICategory categor
     const BOOL lit=active&&(_hovered||pressed||selected);
     // The well also keeps this face with its placement ghost on the
     // map. A pointer-down event is not the same as a selected tool.
-    if(active&&!pressed&&(_hovered||(selected&&self.tag==72))&&self.buildingHoverArt){
+    if(active&&!pressed&&(_hovered||selected)&&self.buildingHoverArt){
         drawOriginalControlArt(self.buildingHoverArt,bounds,1.0,NSImageInterpolationNone);
         return;
     }
@@ -518,9 +686,24 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,strong) NSImage* selectedIcon;
 @property(nonatomic,strong) NSImage* disabledIcon;
 @property(nonatomic,readonly) BOOL hovered;
+@property(nonatomic,copy) void (^onContextHelp)(void);
 @end
 @implementation OriginalPaletteTabButton
 - (BOOL)isOpaque {return NO;}
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {(void)event;return YES;}
+- (void)rightMouseDown:(NSEvent*)event {
+    if(self.onContextHelp){self.onContextHelp();return;}
+    [super rightMouseDown:event];
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    _hovered=NO;self.needsDisplay=YES;
+}
+- (void)setEnabled:(BOOL)enabled {
+    [super setEnabled:enabled];
+    if(!enabled)_hovered=NO;
+    self.needsDisplay=YES;
+}
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if(_hoverTracking)[self removeTrackingArea:_hoverTracking];
@@ -629,6 +812,8 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 }
 @property(nonatomic,copy) void (^onSelect)(NSInteger type);
 @property(nonatomic,copy) void (^onUserCategoryChange)(void);
+@property(nonatomic,copy) void (^onTabContextHelp)(NSInteger categoryIndex, NSView* anchor);
+@property(nonatomic,copy) void (^onToolContextHelp)(NSInteger toolType, NSView* anchor);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
 @property(nonatomic,copy) NSImage* (^buildingArtProvider)(NSInteger type);
 @property(nonatomic,copy) NSImage* (^buildingHoverArtProvider)(NSInteger type);
@@ -704,6 +889,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _tabs=[[NSView alloc] initWithFrame:NSMakeRect(0,0,tabWidth,std::max(1.0,frame.size.height-kPaletteHeaderBand))];
     [self addSubview:_tabs];
     const auto& categories=game_lab::originalBuildPaletteCategories();
+    __weak OriginalBuildPaletteView* weakSelf=self;
     for(size_t i=0;i<categories.size();++i){
         const auto& category=categories[i];
         OriginalPaletteTabButton* tab=[[OriginalPaletteTabButton alloc] initWithFrame:NSMakeRect(0,0,tabWidth,26)];
@@ -717,6 +903,13 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         NSString* categoryName=[NSString stringWithUTF8String:category.name];
         tab.toolTip=hotkey?[NSString stringWithFormat:@"%@（快捷键 %@）",categoryName,hotkey]
                           :categoryName;
+        const NSInteger categoryIdx=NSInteger(i);
+        __weak OriginalPaletteTabButton* weakTab=tab;
+        tab.onContextHelp=^{
+            OriginalBuildPaletteView* strongSelf=weakSelf;
+            if(strongSelf&&strongSelf.onTabContextHelp&&weakTab)
+                strongSelf.onTabContextHelp(categoryIdx,weakTab);
+        };
         // Infrastructure has no original ministry tab. Keep its existing
         // tools reachable via Options without adding a fake label to the rail.
         tab.hidden=category.uiCategory==game_lab::OriginalBuildingUICategory::Infrastructure;
@@ -920,6 +1113,8 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     [self updateTabStates];
     [self refreshHeading];
     [self refresh];
+    if(_rows&&_scroll&&_rows.frame.size.height>_scroll.contentView.bounds.size.height+1.0)
+        [_scroll flashScrollers];
 }
 - (void)updateTabStates {
     for(size_t i=0;i<_tabButtons.size();++i){
@@ -980,7 +1175,10 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         _irrigationOpen=button.tag==game_lab::kIrrigationGroup;
         if(_onUserCategoryChange)_onUserCategoryChange();
         else self.activeType=0;
-        [self refresh];return;
+        [self refresh];
+        if(_rows&&_scroll&&_rows.frame.size.height>_scroll.contentView.bounds.size.height+1.0)
+            [_scroll flashScrollers];
+        return;
     }
     self.activeType=button.tag;
     if(_onSelect)_onSelect(button.tag);
@@ -1022,6 +1220,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     const CGFloat contentHeight=rowCount==0?0.0:double(rowCount-1)*rowHeight+slotH;
     const CGFloat height=std::max(viewportHeight,contentHeight);
     _rows.frame=NSMakeRect(0,0,width,height);
+    __weak OriginalBuildPaletteView* weakSelf=self;
     for(size_t i=0;i<entries.size();++i){
         const auto& entry=entries[i];
         if(!entry.name)continue;
@@ -1053,6 +1252,13 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
             :cost>=0
             ?[NSString stringWithFormat:@"%@ · 费用 %ld 金 · R 旋转 / 右键取消",entryName,(long)cost]
             :[NSString stringWithFormat:@"%@ · R 旋转 / 右键取消",entryName];
+        const NSInteger toolType=entry.type;
+        __weak OriginalPaletteButton* weakButton=button;
+        button.onContextHelp=^{
+            OriginalBuildPaletteView* strongSelf=weakSelf;
+            if(strongSelf&&strongSelf.onToolContextHelp&&weakButton)
+                strongSelf.onToolContextHelp(toolType,weakButton);
+        };
         [_rows addSubview:button];_buttons.push_back(button);
     }
     [self setActiveType:_activeType];
@@ -1085,7 +1291,8 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     // The readout stays in the dark well, above the engraved shelf.
     const CGFloat gridX=_tabWidth;
     const CGFloat top=MAX(0.0,NSHeight(self.bounds)-kPaletteHeaderBand);
-    _constructionReadout.frame=NSMakeRect(gridX+9.0,MAX(NSMaxY(_scroll.frame)+3.0,top-52.0),
+    _constructionReadout.frame=NSMakeRect(gridX+9.0,
+        MAX(NSMaxY(_scroll.frame)+3.0,MIN(top-52.0,NSMaxY(_scroll.frame)+222.0)),
         MAX(1.0,NSWidth(self.bounds)-gridX-18.0),48.0);
 }
 - (void)layout {
@@ -1147,9 +1354,23 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         const CGFloat inset=3.0,left=52.0-inset,w=NSWidth(bounds)-left;
         const NSRect strip=NSMakeRect(0,0,left,railH);
         if(self.selectorBacking){
-            const CGFloat h=MIN(railH,750.0);
-            [self.selectorBacking drawInRect:strip fromRect:NSMakeRect(inset,750-h,left,h)
-                operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
+            if(railH<=750.0){
+                const CGFloat h=MIN(railH,750.0);
+                [self.selectorBacking drawInRect:strip fromRect:NSMakeRect(inset,750-h,left,h)
+                    operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
+            }else{
+                [self.selectorBacking drawInRect:NSMakeRect(0,railH-750.0,left,750.0)
+                    fromRect:NSMakeRect(inset,0,left,750.0)
+                    operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
+                CGFloat remaining=railH-750.0;
+                while(remaining>0){
+                    const CGFloat slice=MIN(remaining,600.0);
+                    remaining-=slice;
+                    [self.selectorBacking drawInRect:NSMakeRect(0,remaining,left,slice)
+                        fromRect:NSMakeRect(inset,40.0,left,slice)
+                        operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
+                }
+            }
         }
         constexpr CGFloat sill=6.0;
         const CGFloat shelfH=MIN(bodyH,NSHeight(_scroll.frame)+sill);
@@ -1182,7 +1403,8 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     if(_ministrySummaryText.length)[self drawMinistrySummary];
     // Clean carved rule under the active-ministry heading.
     const CGFloat headerY=MAX(0.0,NSHeight(self.bounds)-kPaletteHeaderBand);
+    const CGFloat ruleW=(_populationPanel&&!_populationPanel.hidden)?railW:NSWidth(self.bounds);
     [[NSColor colorWithCalibratedRed:.82 green:.64 blue:.31 alpha:.34] setFill];
-    NSRectFill(NSMakeRect(0,headerY,NSWidth(self.bounds),1));
+    NSRectFill(NSMakeRect(0,headerY,ruleW,1));
 }
 @end

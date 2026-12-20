@@ -37,10 +37,19 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
     if(!self.art||self.faceArt){[super drawRect:dirty];return;}
     drawInspectionTiles(self.bounds,self.art,492,7);
     const BOOL chosen=self.state==NSControlStateValueOn;
+    if(chosen){
+        NSBezierPath* highlight=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,1.5,1.5)
+            xRadius:2.0 yRadius:2.0];
+        [[OriginalAdvisorBrightGoldColor() colorWithAlphaComponent:0.85] setStroke];
+        highlight.lineWidth=1.2;[highlight stroke];
+    }else if(self.enabled&&(_hovered||_pressed||self.highlighted)){
+        [[OriginalAdvisorBrightGoldColor() colorWithAlphaComponent:0.10] setFill];
+        NSRectFillUsingOperation(NSInsetRect(self.bounds,2.0,2.0),NSCompositingOperationSourceOver);
+    }
     NSString* text=chosen?[@"✓ " stringByAppendingString:self.title]:self.title;
-    NSColor* color=!self.enabled?[NSColor colorWithCalibratedRed:1 green:.57 blue:.49 alpha:1]:
+    NSColor* color=!self.enabled?[NSColor colorWithCalibratedRed:1 green:.57 blue:.49 alpha:0.65]:
         (chosen||_hovered||_pressed||self.highlighted)?OriginalAdvisorBrightGoldColor():OriginalAdvisorIvoryColor();
-    NSDictionary* attrs=@{NSForegroundColorAttributeName:color,NSFontAttributeName:OriginalAdvisorFont(14,chosen)};
+    NSDictionary* attrs=@{NSForegroundColorAttributeName:color,NSFontAttributeName:OriginalAdvisorFont(13.5,chosen)};
     const NSSize s=[text sizeWithAttributes:attrs];
     [text drawAtPoint:NSMakePoint(floor((NSWidth(self.bounds)-s.width)*.5),
         floor((NSHeight(self.bounds)-s.height)*.5)-(_pressed||self.highlighted)) withAttributes:attrs];
@@ -49,6 +58,7 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
 
 @interface InspectionGrades : NSView
 @property(nonatomic,readonly) NSInteger selectedSegment;
+@property(nonatomic,copy) void (^onSelect)(NSInteger selectedSegment);
 - (instancetype)initWithLabel:(NSString*)label value:(NSInteger)value art:(InspectionArt*)art;
 @end
 @implementation InspectionGrades
@@ -68,6 +78,7 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
 - (void)selectGrade:(InspectionAction*)sender {
     _selectedSegment=sender.tag;
     for(InspectionAction* b in self.subviews){b.state=b==sender?NSControlStateValueOn:NSControlStateValueOff;b.needsDisplay=YES;}
+    if(self.onSelect)self.onSelect(_selectedSegment);
 }
 @end
 
@@ -89,6 +100,7 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
         backing:NSBackingStoreBuffered defer:NO]))return nil;
     _art=art;_buttons=[NSMutableArray array];self.releasedWhenClosed=NO;
     self.hidesOnDeactivate=NO;self.hasShadow=YES;self.accessibilityIdentifier=@"city-inspection";
+    self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     return self;
 }
 - (InspectionAction*)addButtonWithTitle:(NSString*)title {
@@ -104,6 +116,24 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
 - (void)cancelOperation:(id)sender {(void)sender;[self choose:_buttons.firstObject];}
 - (void)keyDown:(NSEvent*)event {
     if(event.keyCode==53){[self cancelOperation:nil];return;}[super keyDown:event];
+}
+- (void)rightMouseDown:(NSEvent*)event {
+    NSPoint pt=self.contentView.superview
+        ?[self.contentView.superview convertPoint:event.locationInWindow fromView:nil]
+        :event.locationInWindow;
+    NSView* hit=[self.contentView hitTest:pt];
+    for(NSView* v=hit;v;v=v.superview){
+        if([v isKindOfClass:[InspectionGrades class]]){
+            [super rightMouseDown:event];
+            return;
+        }
+        if([v isKindOfClass:[NSControl class]]&&((NSControl*)v).enabled&&
+           (![v isKindOfClass:[NSTextField class]]||((NSTextField*)v).isEditable||((NSTextField*)v).isSelectable)){
+            [super rightMouseDown:event];
+            return;
+        }
+    }
+    if(self==NSApp.modalWindow)[NSApp stopModalWithCode:NSAlertFirstButtonReturn];
 }
 - (void)preparePresentation {
     self.title=self.messageText;
@@ -152,7 +182,10 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
     [body addSubview:divider];
     auto* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,footer,w-48,visible)];
     scroll.drawsBackground=NO;scroll.hasVerticalScroller=total>visible;
+    scroll.autohidesScrollers=YES;
     scroll.scrollerStyle=NSScrollerStyleOverlay;
+    scroll.scrollerKnobStyle=NSScrollerKnobStyleLight;
+    scroll.borderType=NSNoBorder;
     doc.frame=NSMakeRect(0,0,scroll.contentSize.width,total);scroll.documentView=doc;
     [body addSubview:scroll];[doc scrollPoint:NSMakePoint(0,MAX(0,total-visible))];
     if(_accessoryView){_accessoryView.frameOrigin=NSMakePoint(24,56);[body addSubview:_accessoryView];}
