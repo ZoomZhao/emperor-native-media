@@ -529,7 +529,7 @@ enum class OriginalPlayerTreeClearRefusal:uint8_t {
     None,MissingContext,OutsideMap,NotTree,RedrawExpands,WaterOrWall,Elevation,Normalisation,Ground,Funds
 };
 enum class OriginalPlayerRoadRefusal:uint8_t {
-    None,MissingContext,OutsideMap,NotPlain,WaterOrWall,Elevation,NotConnected,Ground,Funds
+    None,MissingContext,OutsideMap,NotPlain,WaterOrWall,Elevation,Ground,Funds
 };
 // 53EC90 outcome for one cell of the road redraw rectangle. `image` is a new
 // 0x00FE9880 word; `keep` is the proven determinate no-write gate (0x8C008
@@ -546,8 +546,8 @@ struct OriginalPlayerRoadArt {
 // A neighbour whose own 53ECB2 gate declines keeps its art; that is not a
 // placement refusal (observed at Qin (46,71) and (46,68), 0x100000C8).
 // HYPOTHESIS(road-placement-checks): the dry 0x80 cell, zero owner, passable
-// 0x10 movement, flat 3x3 height, no water/wall ring and a cardinal connection
-// to the scenario-entry road network are the bounded player checks. The exact
+// 0x10 movement and flat 3x3 height with no water/wall ring are the bounded
+// player checks. A new road may begin as an isolated segment. The exact
 // original refusals beyond the saved terrain delta remain untraced.
 template<class SelectImage>
 inline OriginalPlayerRoadRefusal originalPlayerPlaceRoad(OriginalBuildingUpdateContext& city,
@@ -555,7 +555,7 @@ inline OriginalPlayerRoadRefusal originalPlayerPlaceRoad(OriginalBuildingUpdateC
     using Refusal=OriginalPlayerRoadRefusal;
     if(!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||!city.resourceGrowth||
        !city.irrigation||!city.movement||!city.buildingModels||!city.buildingModels->count(22)||
-       !city.treasury||!city.accounting||!city.accounting->buckets||!city.roadEndpoints)return Refusal::MissingContext;
+       !city.treasury||!city.accounting||!city.accounting->buckets)return Refusal::MissingContext;
     auto& growth=*city.resourceGrowth;auto& surface=growth.surface;auto& terrain=*city.terrain;
     if(surface.terrain.size()!=51984||surface.image.size()!=51984||surface.subTile.size()!=51984||
        surface.draw.size()!=51984||surface.gBEBF3A.size()!=51984||
@@ -575,17 +575,6 @@ inline OriginalPlayerRoadRefusal originalPlayerPlaceRoad(OriginalBuildingUpdateC
         if(surface.gBEBF3A[n]!=uint8_t(height)||(terrain[n]&0x94800u))return
             (terrain[n]&0x94800u)?Refusal::WaterOrWall:Refusal::Elevation;
     }
-    const int64_t entry=int64_t(*city.cropBase)+city.roadEndpoints->at(0)+228LL*city.roadEndpoints->at(1);
-    if(entry<0||entry>=51984)return Refusal::MissingContext;
-    const auto distance=originalBuildingRoadDistances(city.movement->cells,uint32_t(entry));
-    if(!distance)return Refusal::MissingContext;
-    bool connected=false;
-    for(int delta:{-228,1,228,-1}){
-        const int64_t n=int64_t(cell)+delta;
-        if(n<0||n>=51984)return Refusal::OutsideMap;
-        if((terrain[size_t(n)]&0x40)&&distance->at(size_t(n)))connected=true;
-    }
-    if(!connected)return Refusal::NotConnected;
     const uint32_t after=(before&0x93872790u)|0x40u;
     auto planned=surface;planned.terrain[cell]=after;planned.subTile[cell]&=0xe0;
     std::vector<std::pair<size_t,OriginalPlayerRoadArt>> images;

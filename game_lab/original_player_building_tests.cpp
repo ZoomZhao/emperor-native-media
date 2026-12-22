@@ -321,7 +321,7 @@ int main(){
     {
         auto c=roadCity();const auto ownersBefore=*c.terrainOwners;
         const auto& growthBefore=*c.resourceGrowth;
-        need(originalPlayerPlaceRoad(c,6,6,roadArt)==RoadRefusal::None,"connected plain road accepted");++roadChecks;
+        need(originalPlayerPlaceRoad(c,6,6,roadArt)==RoadRefusal::None,"plain road accepted");++roadChecks;
         const auto& s=c.resourceGrowth->surface;
         need(c.terrain->at(roadTarget)==0xC0&&s.terrain[roadTarget]==0xC0&&s.image[roadTarget]==0xC100&&
              c.irrigation->image[roadTarget]==0xC100&&s.subTile[roadTarget]==0x20&&s.draw[roadTarget]==0x40&&
@@ -349,7 +349,10 @@ int main(){
     {auto c=roadCity();c.resourceGrowth->surface.gBEBF3A[roadTarget+228]=2;
      roadRefuses(c,6,6,RoadRefusal::Elevation,"non-flat neighbour");}
     {auto c=roadCity();c.terrain->at(roadNeighbour)=c.resourceGrowth->surface.terrain[roadNeighbour]=0x80;
-     c.movement->cells[roadNeighbour]=0x10;roadRefuses(c,6,6,RoadRefusal::NotConnected,"no cardinal road");}
+     c.movement->cells[roadNeighbour]=0x10;c.roadEndpoints.reset();
+     need(originalPlayerPlaceRoad(c,6,6,roadArt)==RoadRefusal::None&&
+          c.terrain->at(roadTarget)==0xc0&&c.movement->cells[roadTarget]==4&&*c.treasury==98,
+          "isolated road is accepted without an existing road or endpoint");++roadChecks;}
     {auto c=roadCity();const auto before=c;
      need(originalPlayerPlaceRoad(c,6,6,[](const OriginalTerrainState&,size_t)->OriginalPlayerRoadArt{return {};})==
           RoadRefusal::Ground&&roadSame(c,before),"unresolved road art refuses atomically");++roadChecks;}

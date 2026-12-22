@@ -3440,18 +3440,7 @@ bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
                x==0||y==0||unsigned(x)+1>=*c.activeSide||unsigned(y)+1>=*c.activeSide||
                c.terrainOwners->at(cell)||c.resourceGrowth->owners[cell]||c.irrigation->owners[cell]||
                c.movement->cells[cell]!=0x10||!c.buildingModels||!c.buildingModels->count(22)||
-               !c.treasury||!c.accounting||!c.accounting->buckets||!c.roadEndpoints)return false;
-            const int64_t entry=int64_t(*c.cropBase)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
-            if(entry<0||entry>=51984)return false;
-            const auto distance=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
-            if(!distance)return false;
-            bool connected=false;
-            for(int delta:{-228,1,228,-1}){
-                const int64_t n=int64_t(cell)+delta;
-                if(n<0||n>=51984)return false;
-                if((c.terrain->at(size_t(n))&0x40)&&distance->at(size_t(n)))connected=true;
-            }
-            if(!connected)return false;
+               !c.treasury||!c.accounting||!c.accounting->buckets)return false;
             if(isFlatNearRamp){
                 bool sawRamp=false;
                 const int height=int8_t(ground.gBEBF3A[cell]);
