@@ -589,6 +589,17 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:panel.windowNumber
             context:nil eventNumber:1 clickCount:1 pressure:type==NSEventTypeLeftMouseDown?1:0]];
 }
+- (void)cancelStorage:(OriginalStoragePanel*)panel {
+    if(panel.warehouseLayout&&[panel changes].empty()){
+        requireUI(panel.cancel.hidden,"untouched warehouse should close with Esc");
+        [panel sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:panel.windowNumber context:nil
+            characters:@"\x1b" charactersIgnoringModifiers:@"\x1b" isARepeat:NO keyCode:53]];
+    }else{
+        requireUI(!panel.cancel.hidden,"a pending draft needs a visible Cancel button");
+        [self clickStorageButton:panel.cancel];
+    }
+}
 - (void)exerciseStorageAdmissionPanel:(OriginalStoragePanel*)panel {
     OriginalStorageRow* ramie=nil,*porcelain=nil,*other=nil;
     for(OriginalStorageRow* row in panel.rows){
@@ -621,7 +632,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             "restore is available without a pending change");
         if(_storageRequest==-13){
             requireUI(porcelain.mode==1&&porcelain.limit==2800,"confirmed peer row was lost");
-            [self clickStorageButton:panel.cancel];return;
+            [self cancelStorage:panel];return;
         }
         requireUI(porcelain.mode==0&&porcelain.limit==3200,"cancel leaked another row");
         [porcelain scrollRectToVisible:porcelain.bounds];
@@ -645,7 +656,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     if(_storageRequest==-10){
         check(0,100,@"0");[self captureWindowPNG:@"over-limit-reopened.png" content:panel.contentView];
-        [self clickStorageButton:panel.cancel];return;
+        [self cancelStorage:panel];return;
     }
     if(_storageRequest==-8||_storageRequest==-9){
         check(0,300,@"100");
@@ -655,7 +666,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     if(_storageRequest==-7){
         check(0,300,@"100");[self captureWindowPNG:@"limit-reopened.png" content:panel.contentView];
-        [self clickStorageButton:panel.cancel];return;
+        [self cancelStorage:panel];return;
     }
     check(0,3200,@"200");
     [self captureWindowPNG:@"compatible-only.png" content:panel.contentView];
@@ -673,7 +684,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self clickStorageButton:ramie.up];check(0,200,@"0");[self clickStorageButton:ramie.up];
     [self clickStorageButton:ramie.order];check(2,300,@"100");
     [self clickStorageButton:ramie.order];check(3,300,@"0");
-    [self clickStorageButton:panel.cancel];
+    [self cancelStorage:panel];
 }
 - (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
     if([panel.title isEqualToString:@"仓库"]&&panel.rows.count){
@@ -709,7 +720,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self clickStorageButton:peer.up];const auto changes=[panel changes];
             requireUI(changes.size()==1&&changes[0].resource==19&&changes[0].limit==200,"legacy value staged");
         }
-        [self clickStorageButton:(_storageRequest==-15?panel.confirm:panel.cancel)];return;
+        if(_storageRequest==-15)[self clickStorageButton:panel.confirm];else [self cancelStorage:panel];return;
     }
     if(_storageRequest<=-5){[self exerciseStorageAdmissionPanel:panel];return;}
     OriginalStorageRow* row=panel.rows.firstObject;
@@ -719,7 +730,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             !NSIntersectsRect(panel.summary.frame,panel.carts.frame)&&panel.carts.stringValue.length,
             "storage cart line missing or obscured");
         [self captureWindowPNG:_cartScreenshot content:panel.contentView];
-        [self clickStorageButton:panel.cancel];return;
+        [self cancelStorage:panel];return;
     }
     if(_storageRequest>=10){
         row=nil;
@@ -776,7 +787,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self clickStorageButton:row.restore];
             requireUI(row.mode==2&&row.limit==400&&!row.changed&&row.restore.hidden&&
                 [row.order.title isEqualToString:@"获取"],"restore did not return to opening Get");
-            [self clickStorageButton:panel.cancel];return;
+            [self cancelStorage:panel];return;
         }
         if(row.mode==2)[self clickStorageButton:row.order];
         if(!row.limit)[self clickStorageButton:row.up];
@@ -790,13 +801,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     _storageResource=row.resource;
     if(_storageRequest==-1){
         [self captureWindowPNG:[panel.title stringByAppendingString:@".png"] content:panel.contentView];
-        [self clickStorageButton:panel.cancel];return;
+        [self cancelStorage:panel];return;
     }
     if(_storageRequest==2||_storageRequest==-2){
         [self clickStorageButton:panel.rejectAll];
         for(OriginalStorageRow* item in panel.rows)
             requireUI(item.mode==1&&[item.order.title isEqualToString:@"不接受"],"all refuse missed a storage row");
-        [self clickStorageButton:_storageRequest==2?panel.confirm:panel.cancel];return;
+        if(_storageRequest==2)[self clickStorageButton:panel.confirm];else [self cancelStorage:panel];return;
     }
     for(int n=0;n<3&&row.mode!=_storageRequest;++n)[self clickStorageButton:row.order];
     requireUI(row.mode==_storageRequest,"order did not toggle to requested mode");
@@ -1052,6 +1063,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             if(heights[n]!=uint8_t(baseHeight)||(terrain[n]&0x94800u)){ok=false;break;}
         }
         if(!ok)continue;
+        if(width==7&&height==4){
+            if(roadAt(x+3,y-1)||roadAt(x+3,y+height))return UISite{x,y};
+            continue;
+        }
         bool connected=false;
         for(int dx=edgeOnly?0:-1;dx<=int(width)-(edgeOnly?1:0)&&!connected;++dx)
             connected=roadAt(x+uint32_t(dx),y-1)||roadAt(x+uint32_t(dx),y+height);
@@ -2978,6 +2993,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             requireUI([_cityPlayerGoals.report containsString:@"住宅人口 · 板屋及以上  0 / 150"]&&
                 [_cityPlayerGoals.report containsString:@"住房与生计"]&&
                 findViewWithIdentifier(_cityPlayerGoals,@"original-goal-briefing"),"Xia I goals need housing counts and briefing");
+        auto* goalsFrame=findViewWithIdentifier(_cityPlayerGoals,@"original-goals-frame");
+        requireUI(goalsFrame&&NSEqualSizes(goalsFrame.frame.size,NSMakeSize(592,528))&&
+            (size.width!=1024||NSEqualRects(goalsFrame.frame,NSMakeRect(116,96,592,528)))&&
+            NSContainsRect(goalsFrame.bounds,_cityPlayerGoals.backButton.frame),"mission frame or return target moved");
         std::cout<<"Mission report: "<<_cityPlayerGoals.report.UTF8String<<"\n";
         [self captureWindowPNG:[NSString stringWithFormat:@"mission_goals_%dx%d.png",int(size.width),int(size.height)]];
         auto key=[&](unsigned short code,NSString* text){
@@ -3257,7 +3276,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPausedBadge&&!_cityPausedBadge.hidden&&
         [_cityPausedBadge.stringValue containsString:@"已暂停"]&&
         NSHeight(_cityPausedBadge.frame)==48&&NSWidth(_cityPausedBadge.frame)==448&&
-        std::abs(NSMidX(_cityPausedBadge.frame)-NSMidX(_originalMapImage.frame))<=.5&&
+        std::abs(NSMidX(_cityPausedBadge.frame)-(NSMidX(_originalMapImage.frame)+1))<=.5&&
         NSMaxY(_cityPausedBadge.frame)==NSMaxY(_originalMapImage.frame)&&
         [_cityPausedBadge hitTest:NSMakePoint(4,4)]==nil,
         "paused badge must be visible and mouse-passthrough while paused");
@@ -4501,6 +4520,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             auto* large=button(@"homage-size-800");
             requireUI(large&&!large.enabled&&good.superview.enclosingScrollView.hidden&&panel.confirm.hidden,
                 "offering stages exposed before hero choice");
+            requireUI([(HomageChoice*)deity mood].length&&NSEqualSizes(panel.contentView.bounds.size,NSMakeSize(560,560)),
+                "missing hero mood or incorrect offering panel size");
             requireUI([deity.title isEqualToString:@"女娲"]&&!button(@"homage-hero-1")&&
                 [good.title containsString:@"瓷器"]&&!good.enabled&&!small.enabled,"incorrect hero or stock selector");
             [self clickStorageButton:deity];[self clickStorageButton:good];
@@ -5870,7 +5891,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(!game_lab::storageAdmissionSpace(home,19),"malformed storage reported available space");
     auto& buyer=c->figures[77];buyer.slot=77;buyer.type=24;buyer.alive=1;buyer.owner=90;buyer.delivery=23;
     auto lines=[&]{return game_lab::storageCartLines(*c,23,&home,[self cityGoalNames]);};
-    requireUI([lines() isEqualToArray:@[@"运货员待命"]],"market buyer visiting warehouse must not count");
+    requireUI([lines() isEqualToArray:@[@"运货员正在等待你的命令."]],"market buyer visiting warehouse must not count");
     home.primaryFigure=77;
     requireUI([lines() isEqualToArray:@[@"运货员状态不明"]],"stale market slot mislabelled");
     buyer.type=21;buyer.resource=19;buyer.action=11;
@@ -7364,6 +7385,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto cashBeforeIndustry=city->buildingContext->treasury;
     const auto tickBeforeIndustry=_cityPlayback->status().updates;
     const int wageBefore=city->buildingContext->accounting->wages;
+    requireUI(NSHeight(_cityIndustry.frame)==240&&
+        !NSIntersectsRect(_cityIndustry.up.frame,_cityIndustry.reportButton.frame)&&
+        !NSIntersectsRect(_cityIndustry.down.frame,_cityIndustry.up.frame)&&
+        [_cityIndustry.reportButton.attributedTitle.string containsString:_cityIndustry.lines[3]],"industry pay panel layout");
+    [self clickButton:_cityIndustry.reportButton];
+    requireUI(_cityIndustry.reportPanel.visible,"wage forecast did not open industry report");
+    [_cityIndustry.reportPanel close];[_window makeKeyWindow];
     requireUI(_cityIndustry.up.enabled&&_cityIndustry.down.enabled&&
         [game_lab::cityWageBand(30) isEqualToString:@"普通"]&&[game_lab::cityWageBand(34) isEqualToString:@"高"]&&
         ((ImperialChromeButton*)_cityIndustry.down).faceArt&&((ImperialChromeButton*)_cityIndustry.up).faceArt,
@@ -7777,6 +7805,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     requireUI(placed&&_housePage==3&&[_objectTitle isEqual:@"没有居民"],"vacant plot inspection missing");
     auto* help=[[OriginalCityHelpPanel alloc] initWithArt:[self cityPanelArt] lines:_campaignStories];
+    requireUI(NSEqualSizes(help.contentView.bounds.size,NSMakeSize(480,448)),"help window size");
+    auto* up=(NSButton*)findViewWithIdentifier(help.contentView,@"original-help-up");
+    auto* down=(NSButton*)findViewWithIdentifier(help.contentView,@"original-help-down");
+    [down performClick:nil];
+    requireUI(up&&down&&NSMinY(help.page.visibleRect)==16,"help down did not advance one line");
+    [up performClick:nil];
+    requireUI(NSMinY(help.page.visibleRect)==0,"help up did not restore its previous line");
     NSString* topics=[help.page.string copy];
     const auto pos=[topics rangeOfString:@"了解游戏窗口"].location;
     requireUI(help&&pos!=NSNotFound&&topics.length>500,"Chinese help catalog missing");
@@ -8107,7 +8142,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         NSButton* entry=[self paletteButtonForType:type];
         requireUI(entry!=nil&&entry.enabled,"Xia 1 lost an available food-chain tool");
     }
-    for(NSInteger type:{31,60,67}){
+    for(NSInteger type:{31,60,64,65,67,68,69,70}){
         using Reason=game_lab::AppMissionConstructionRefusal;
         const auto expected=type==31?Reason::LocalResource:type==60?Reason::Mission:Reason::Supply;
         requireUI(_originalMapSurface->missionConstructionRefusal(unsigned(type))==expected&&
@@ -8305,8 +8340,22 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self onCityMapHover:[self viewPointForCellX:marketSite->x y:marketSite->y]];
     requireUI(mapView.hoverFootprint.width==7&&mapView.hoverFootprint.height==4,
         "rotated market hover footprint is not 7x4 at the placement site");
-    const auto revisionBeforeMarket=_originalMapSurface->worldRevision();
+    const auto beforeRoad=_originalMapSurface->worldRevision();
+    requireUI(_cityPreviewReason.find("直路")!=std::string::npos,"dry market preview must request a straight road");
     [self clickMapAtX:marketSite->x y:marketSite->y];
+    requireUI(_originalMapSurface->worldRevision()==beforeRoad,"a roadside site without an aisle must not build");
+    [self hideCityToast];
+    for(unsigned dy=0;dy<4;++dy)
+        requireUI(_cityPlayback->placeRoad(marketSite->x+3,marketSite->y+dy),"connect the four market aisle cells");
+    [self renderCityPlaybackFrame];
+    requireUI([self setCityConstructionRotation:0],"reset rotation to test automatic road alignment");
+    const auto mx=marketSite->x+3,my=marketSite->y+1;
+    [self onCityMapHover:[self viewPointForCellX:mx y:my]];
+    requireUI(mapView.hoverFootprint.width==7&&mapView.hoverFootprint.height==4&&
+        (_cityPreviewReason.empty()||_cityPreviewReason.find("风水")!=std::string::npos),
+        "a vertical street must orient the market before placement: "+_cityPreviewReason);
+    const auto revisionBeforeMarket=_originalMapSurface->worldRevision();
+    [self clickMapAtX:mx y:my];
     requireUI(_originalMapSurface->worldRevision()==revisionBeforeMarket+1,
         "rotated Common Market palette click did not publish exactly one transaction: "+_cityPlaybackMessage);
     const auto* marketFootprint=[self footprintForType:59 atX:marketSite->x y:marketSite->y];
@@ -8319,6 +8368,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "rotated Common Market marketOrientation is not 1");
     std::cout<<"placed rotated Common Market 7x4 at ("<<marketSite->x<<","<<marketSite->y<<")\n";
 
+    requireUI(_cityConstructionRotation==0,"snapping to a road must preserve the manual rotation setting");
+    [self clickConstructionMenuItem:@"旋转待建建筑 (R)"];
     const auto adminSite=[self connectedFlatSiteWidth:8 height:4];
     requireUI(adminSite.has_value(),
         "no road-connected flat 8x4 dry site for the rotated Administrative City");

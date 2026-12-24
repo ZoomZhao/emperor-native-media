@@ -170,7 +170,7 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
 @end
 
 @interface OriginalIndustryView : NSView {
-    OriginalAdvisorChromeButton* _reportButton;
+    NSButton* _reportButton;
     NSPanel* _reportPanel;
     NSTextField* _reportSummary;
     NSTextField* _reportWorkshop;
@@ -202,15 +202,16 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
     self.accessibilityElement=YES;self.accessibilityRole=NSAccessibilityGroupRole;
     self.toolTip=@"全年工资包含已发工资和余下月份的预计支出。就业人数在分配工人时更新。";
     self.accessibilityHelp=self.toolTip;
-    _down=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(56,145,24,24)];
-    _up=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(80,145,24,24)];
+    _down=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(60,179,24,24)];
+    _up=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(84,179,24,24)];
     _down.title=@"−";_up.title=@"+";
     _down.accessibilityLabel=@"降低工资";_up.accessibilityLabel=@"提高工资";
     _down.accessibilityIdentifier=@"original-industry-wage-down";_up.accessibilityIdentifier=@"original-industry-wage-up";
     _down.target=self;_up.target=self;_down.action=@selector(wageDown:);_up.action=@selector(wageUp:);
-    _reportButton=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(110,145,44,22)];
-    _reportButton.title=@"报告";
-    _reportButton.font=OriginalAdvisorFont(11.0,YES);
+    // The wage forecast doubles as the report shortcut. The ministry
+    // heading and keyboard shortcut keep opening the same report.
+    _reportButton=[[NSButton alloc] initWithFrame:NSMakeRect(2,150,156,24)];
+    _reportButton.bordered=NO;_reportButton.focusRingType=NSFocusRingTypeNone;
     _reportButton.accessibilityLabel=@"打开工业与劳工优先级报告";
     _reportButton.accessibilityIdentifier=@"original-industry-report";
     _reportButton.toolTip=@"查看六大部门劳工优先级与作坊生产概况";
@@ -235,7 +236,12 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
 - (void)updateFrom:(const game_lab::OriginalCombinedState*)city preview:(const game_lab::CityRatePreview&)preview {
     _snapshot=game_lab::cityIndustryReportSnapshot(city);
     NSArray* lines=game_lab::cityIndustryLines(_snapshot.reading);
-    if(![_lines isEqualToArray:lines]){_lines=lines;self.accessibilityLabel=[lines componentsJoinedByString:@" "];self.needsDisplay=YES;}
+    if(![_lines isEqualToArray:lines]){
+        _lines=lines;self.accessibilityLabel=[lines componentsJoinedByString:@" "];self.needsDisplay=YES;
+        NSString* forecast=[NSString stringWithFormat:@"今年工资预计  %@  现金",_lines[3]];
+        _reportButton.attributedTitle=[[NSAttributedString alloc] initWithString:forecast attributes:@{
+            NSFontAttributeName:panelFont(12),NSForegroundColorAttributeName:NSColor.whiteColor}];
+    }
     _down.enabled=preview.current&&*preview.current>=0&&preview.lower.has_value();
     _up.enabled=preview.current&&*preview.current>=0&&preview.higher.has_value();
     _down.toolTip=preview.title(-1);_up.toolTip=preview.title(1);
@@ -492,14 +498,19 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
     [_reportPanel makeKeyAndOrderFront:nil];
 }
 - (void)drawRect:(NSRect)dirty {
-    (void)dirty;game_lab::drawCityMinistryWell(self.tiles);
-    const CGFloat centres[]={14,35,90,106,125,141,160,176,195,211};
-    for(NSUInteger i=0;i<_lines.count&&i<10;++i){
-        const bool number=i%2;
-        NSDictionary* attrs=@{NSFontAttributeName:number&&i!=1?OriginalAdvisorDigitFont(12):OriginalAdvisorFont(12,NO),
-            NSForegroundColorAttributeName:number?OriginalAdvisorBrightGoldColor():NSColor.whiteColor};
-        NSString* text=i==1?game_lab::cityWageBand(_snapshot.reading.wages):_lines[i];const NSSize size=[text sizeWithAttributes:attrs];
-        [text drawAtPoint:NSMakePoint(floor((160-size.width)/2),floor(224-centres[i]-size.height/2)) withAttributes:attrs];
-    }
+    (void)dirty;game_lab::drawCityMinistryWell(self.tiles,15);
+    const CGFloat h=NSHeight(self.bounds);
+    [[NSColor colorWithSRGBRed:.63 green:.43 blue:.24 alpha:1] setFill];
+    NSRectFill(NSMakeRect(0,h-128,160,2));
+    auto line=[&](NSString* text,CGFloat x,CGFloat y){
+        NSDictionary* attrs=@{NSFontAttributeName:panelFont(12),NSForegroundColorAttributeName:NSColor.whiteColor};
+        const NSSize size=[text sizeWithAttributes:attrs];
+        [text drawAtPoint:NSMakePoint(floor(x-size.width/2),floor(h-y-size.height/2)) withAttributes:attrs];
+    };
+    line(@"工资",81,11);
+    line(game_lab::cityWageBand(_snapshot.reading.wages),81,28);
+    line([NSString stringWithFormat:@"目前共有工人： %@",_lines[5]],85,138);
+    line([NSString stringWithFormat:@"%@  需要的工人",_lines[7]],76,188);
+    if(_lines.count>=10)line([NSString stringWithFormat:@"%@  失业工人",_lines[9]],76,216);
 }
 @end

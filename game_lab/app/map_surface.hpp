@@ -257,7 +257,7 @@ public:
     bool configureTradeImport(uint16_t x,uint16_t y,unsigned resource) { return configureStationTrade(x,y,resource,AppTradeDirection::Import); }
     bool placeMill(uint16_t x,uint16_t y);
     bool placeMarket(uint16_t x,uint16_t y,unsigned orientation=0);
-    bool placeGrandMarket(uint16_t x,uint16_t y);
+    bool placeGrandMarket(uint16_t x,uint16_t y,unsigned orientation=0);
     bool placeBuildingByType(uint16_t type,uint16_t x,uint16_t y,unsigned orientation=0);
     std::optional<int32_t> adjustCityTaxRate(int direction);
     std::optional<int32_t> adjustCityWages(int direction);

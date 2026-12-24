@@ -305,7 +305,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {272,"设置仓库商品",3,nullptr,false},
     {53,"粮仓",5,&game_lab::AppCityPlayback::placeMill,false},
     {59,"集市",4,nullptr,false,false,4,7},
-    {60,"大集市",6,&game_lab::AppCityPlayback::placeGrandMarket,false},
+    {60,"大集市",6,nullptr,false,false,6,7},
     // Dynasty economy, entertainment and aesthetics (catalog rows 64/70, 26/27,
     // 237/238, 37/39/41, 42/45/46/48/49, 213/75, 116/117/118/120/121, 111/113).
     // Every entry routes through placeBuildingByType: stalls convert an empty
@@ -362,6 +362,7 @@ static bool placeCityConstruction(game_lab::AppCityPlayback& playback,const City
     uint16_t x,uint16_t y,unsigned rotation) {
     if(item.byType)return playback.placeBuildingByType(uint16_t(item.type),x,y,rotation);
     if(item.type==59)return playback.placeMarket(x,y,rotation);
+    if(item.type==60)return playback.placeGrandMarket(x,y,rotation);
     if(item.type==209)return playback.placeAdministrativeCity(x,y,rotation);
     return item.place?(playback.*(item.place))(x,y):false;
 }
@@ -1450,9 +1451,11 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
         NSAffineTransform* t=[NSAffineTransform transform];
         [t translateXBy:0 yBy:NSHeight(b)];[t scaleXBy:1 yBy:-1];[t concat];
     }
-    drawCityPanelTiles(b,self.pauseTiles,false);
+    // The transform above already restores bottom-up coordinates. Flipping
+    // each tile again puts the top and bottom borders inside the banner.
+    drawCityPanelTiles(b,self.pauseTiles,false,NO);
     [NSGraphicsContext restoreGraphicsState];
-    NSDictionary* attr=@{NSFontAttributeName:self.font,NSForegroundColorAttributeName:self.textColor};
+    NSDictionary* attr=@{NSFontAttributeName:panelFont(12),NSForegroundColorAttributeName:NSColor.whiteColor};
     NSSize size=[self.stringValue sizeWithAttributes:attr];
     [self.stringValue drawAtPoint:NSMakePoint(floor(NSMidX(b)-size.width/2),floor(NSMidY(b)-size.height/2)) withAttributes:attr];
 }
@@ -4500,7 +4503,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityAgriculture.hidden=YES;
     _cityPalette.agriculturePanel=_cityAgriculture;
     [_cityPalette addSubview:_cityAgriculture];
-    _cityIndustry=[[OriginalIndustryView alloc] initWithFrame:NSMakeRect(0,0,160,224)];
+    _cityIndustry=[[OriginalIndustryView alloc] initWithFrame:NSMakeRect(0,0,160,240)];
     _cityIndustry.hidden=YES;
     _cityIndustry.onWageAdjust=^(int direction){
         EmperorAppDelegate* owner=weakSelf;if(!owner||owner->_cityIndustry.hidden)return;
@@ -5326,7 +5329,12 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     if(topic)[panel openFromInspection:topic];
     const bool resume=_cityPlaybackTimer&&_cityPlayback&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
     if(resume)[self stopCityPlaybackTimer];
+    // Hide the inspection while reading, retaining its uncommitted controls.
+    NSWindow* owner=NSApp.modalWindow;
+    const BOOL replace=topic&&[owner isKindOfClass:OriginalStoragePanel.class]&&owner.visible;
+    if(replace)[owner orderOut:nil];
     [self presentCityCommandPanel:panel];
+    if(replace)[owner makeKeyAndOrderFront:nil];
     if(resume&&_cityPlayback&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing)
         [self startCityPlaybackTimer];
 }
@@ -6254,15 +6262,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     if(!goals)return nil;
     const auto& names=[self cityGoalNames];
     NSMutableArray* lines=[NSMutableArray array];
-    for(const auto& goal:*goals){
-        const size_t id=size_t(goal.selector);
-        if(goal.kind==game_lab::OriginalScenarioGoal::Kind::Housing&&id>=2&&id<=17&&id<names.buildings.size()
-           &&_panelStrings.size()>5485&&_panelStrings[5485].find("[house_level]")!=std::string::npos){
-            NSString* format=@(_panelStrings[5485].c_str());
-            NSString* count=[format stringByReplacingOccurrencesOfString:@"[amount]" withString:@(goal.target).stringValue];
-            [lines addObject:[count stringByReplacingOccurrencesOfString:@"[house_level]" withString:@(names.buildings[id].c_str())]];
-        }else [lines addObject:[NSString stringWithFormat:@"%@  %@",@(names.label(goal).c_str()),@(goal.target)]];
-    }
+    for(const auto& goal:*goals)[lines addObject:names.goalText(goal,false)];
     return lines;
 }
 - (std::optional<std::vector<game_lab::OriginalScenarioGoal>>)selectedMissionGoals {
@@ -6305,12 +6305,21 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     if(city)snapshot=cityGoalsForDisplay(*city);
     const auto& goals=snapshot;
     NSString* briefing=nil;
+    _cityPlayerGoals.campaignName=nil;_cityPlayerGoals.cityName=nil;
     if(city&&_media){
         const auto active=_originalMapSurface->campaignCityView();
         if(active&&active->package=="Campaigns/1 Xia Dynasty - Tutorials.pak"&&active->mission<6){
             if(_campaignStories.empty())_campaignStories=_media->text("EmperorMM.txt");
             // Each Xia mission has two pairs: briefing, then victory.
-            const auto row=game_lab::campaignStory(active->package).briefing+4*active->mission;
+            const auto story=game_lab::campaignStory(active->package);
+            const auto row=story.briefing+4*active->mission;
+            _cityPlayerGoals.campaignName=game_lab::campaignText(_campaignStories,story.intro,@"任务目标");
+            if(city->buildingContext&&city->buildingContext->statistics&&city->buildingContext->trade){
+                [self loadEmpireDirectory];
+                const int local=city->buildingContext->statistics->currentFaction;
+                if(local>=0)if(const auto* place=_empireDirectory.visible(*city->buildingContext->trade,unsigned(local)))
+                    _cityPlayerGoals.cityName=@(place->name.c_str());
+            }
             briefing=game_lab::campaignText(_campaignStories,row+1);
             if(briefing.length)title=game_lab::campaignText(_campaignStories,row,title);
         }
@@ -6939,15 +6948,21 @@ static std::string cityTradeRequestText(game_lab::AppTradeRequestAvailability ch
     }else{
         text=cost<0?tool:[NSString stringWithFormat:@"%@ · %ld 金",tool,(long)cost];
     }
-    if(![self cityDragStrokeActive]&&(item->type==59||item->type==209||item->type==82||
+    if(![self cityDragStrokeActive]&&(item->type==59||item->type==60||item->type==209||item->type==82||
         (item->byType&&item->width&&item->height&&item->width!=item->height))){
         auto [w,h]=cityConstructionFootprint(*item,unsigned(_cityConstructionRotation));
         if(item->type==82){w=16;h=8;}
+        if((item->type==59||item->type==60)&&_cityHoverTile){
+            const auto size=((OriginalCityMapView*)_originalMapImage).hoverFootprint;
+            w=unsigned(size.width);h=unsigned(size.height);
+        }
         text=[text stringByAppendingFormat:@"\n占地 %u×%u",unsigned(w),unsigned(h)];
     }
     if(_cityHoverTile&&!_cityPreviewReason.empty()){
         if(NSString* reason=[NSString stringWithUTF8String:_cityPreviewReason.c_str()])
             text=[text stringByAppendingFormat:@"\n%@",reason];
+    }else if(item->type==59||item->type==60){
+        text=[text stringByAppendingString:@"\n选择一段直路"];
     }else if(game_lab::originalMarketStallDescriptor(item->type)){
         text=[text stringByAppendingString:@"\n选择集市的空铺位"];
     }else if(item->type==270||item->type==271||item->type==272){
@@ -6981,7 +6996,8 @@ static std::string cityTradeRequestText(game_lab::AppTradeRequestAvailability ch
     if([text containsString:@"已暂停"]&&NSWidth(map)>=240){
         const CGFloat width=16*std::min<CGFloat>(28,floor((NSWidth(map)-16)/16));
         _cityPausedBadge.pauseTiles=[self cityPanelArt];
-        _cityPausedBadge.frame=NSMakeRect(round(NSMidX(map)-width/2),NSMaxY(map)-48,width,48);
+        // Include the 2px divider in the 800px visual map width.
+        _cityPausedBadge.frame=NSMakeRect(round(NSMidX(map)+1-width/2),NSMaxY(map)-48,width,48);
         return;
     }
     const CGFloat textW=std::ceil([text sizeWithAttributes:
@@ -7016,7 +7032,15 @@ static std::string cityTradeRequestText(game_lab::AppTradeRequestAvailability ch
     }
     if(overMap&&[panel isKindOfClass:OriginalStoragePanel.class]&&
        ((OriginalStoragePanel*)panel).warehouseLayout&&NSWidth(anchor)>=panelSize.width&&NSHeight(anchor)>=panelSize.height){
-        origin=NSMakePoint(NSMinX(anchor),NSMaxY(anchor)-panelSize.height);
+        origin=NSMakePoint(NSMinX(anchor),NSMaxY(anchor)-panelSize.height-2);
+    }
+    // HYPOTHESIS(xia-dialog-position): retain the measured offsets relative
+    // to the city viewport on larger screens, independently of the sidebar.
+    if(overMap&&[panel isKindOfClass:OriginalCityHelpPanel.class]){
+        origin.x=NSMinX(anchor)+10;origin.y+=8;
+    }
+    if(overMap&&[panel isKindOfClass:OriginalHomagePanel.class]){
+        origin.x-=7;origin.y-=4;
     }
     if(overMap&&[panel isKindOfClass:OriginalLessonPanel.class]){
         origin.x=NSMinX(anchor)+10;
@@ -7321,7 +7345,7 @@ static NSString* cityMarketShops(const game_lab::OriginalCombinedState& city,
             const auto& m=parent->second.state.inputs;
             const size_t entrance=*c->cropBase+size_t(m.roadY)*228+m.roadX;
             if(m.operational<=0&&entrance<c->terrain->size()&&!(c->terrain->at(entrance)&0x40))
-                staffing=[staffing stringByAppendingString:@"　集市入口未接道路"];
+                staffing=[staffing stringByAppendingString:@"　请用道路工具补铺市场中间的直路"];
         }
         if(!i.workers&&[status isEqualToString:@"采购员未出发"])status=@"采购员未出发（缺工）";
         return [line stringByAppendingFormat:@"\n工人 %d / %@　%@\n%@",i.workers,required,staffing,status];
@@ -7391,6 +7415,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const auto* city=_cityPlayback?_originalMapSurface->cityPlaybackState():nullptr;
     if(city&&city->buildingContext&&city->buildingContext->terrainOwners&&
        city->buildingContext->terrainOwners->size()==size_t(228)*228)options.owners=&*city->buildingContext->terrainOwners;
+    if(city&&city->buildingContext&&city->buildingContext->buildings)options.buildings=&*city->buildingContext->buildings;
     if(city&&city->buildingContext&&city->buildingContext->buildingModels)
         options.models=&*city->buildingContext->buildingModels;
     const uint16_t type=uint16_t(item->type);
@@ -7484,9 +7509,12 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         // The Great Palace takes a center click; its foundation predicate
         // checks [x-7,x+8] by [y-3,y+4], not a 16×16 top-left footprint.
         const bool greatPalace=type==82;
-        auto plot=shop?cityShopPreview(city,type,x,y):
+        const bool market=type==59||type==60;
+        auto plot=market?game_lab::marketPlacementAt(terrain,*state,type,x,y,rotation,options):
+            shop?cityShopPreview(city,type,x,y):
             game_lab::evaluateBuildingPlacement(terrain,*state,type,greatPalace?x-7:x,greatPalace?y-3:y,
                 greatPalace?16:w,greatPalace?8:h,fp?fp->rotation:rotation,options);
+        if(market)[view setHoverTileX:plot.originX y:plot.originY width:plot.width height:plot.height];
         if(greatPalace&&plot.allValid&&(x<8||y<4||x+9>=int(terrain.activeSide)||y+5>=int(terrain.activeSide))){
             plot.allValid=false;plot.reason="超出地图边界";
         }
@@ -7497,7 +7525,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             for(auto& t:plot.tiles)t.state=game_lab::TilePreviewState::Blocked;
         std::optional<game_lab::BuildingPreviewSprite> sprite;
         if(resolver&&fp&&type!=game_lab::buildingPreviewDemolishType)
-            sprite=path?resolver->resolvePathTile(type,x,y,terrain,*state,{}):resolver->resolve(type,shop?0:rotation,x,y);
+            sprite=path?resolver->resolvePathTile(type,x,y,terrain,*state,{}):resolver->resolve(type,shop?0:plot.rotation,plot.originX,plot.originY);
         mask=!plot.allValid&&plot.tiles.size()>1;
         paint(plot,sprite?&*sprite:nullptr);
         if(!plot.allValid)_cityPreviewReason=plot.reason;
@@ -7594,6 +7622,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     const auto* city=_originalMapSurface->cityPlaybackState();
     if(city&&city->buildingContext&&city->buildingContext->terrainOwners&&
        city->buildingContext->terrainOwners->size()==size_t(228)*228)options.owners=&*city->buildingContext->terrainOwners;
+    if(city&&city->buildingContext&&city->buildingContext->buildings)options.buildings=&*city->buildingContext->buildings;
     const unsigned rotation=unsigned(_cityConstructionRotation)&3u;
     // The plan is copied first: each placement republishes the surface state.
     const auto drag=game_lab::evaluateBuildingDrag(_originalMapResult.terrain,*state,uint16_t(item->type),
@@ -8404,7 +8433,19 @@ static NSString* cityHouseMood(const game_lab::OriginalBuildingUpdateInputs& i){
     }
     const auto tile=[self cityTileForClick:view];
     if(!tile)return;
-    const auto [tx,ty]=*tile;
+    auto [tx,ty]=*tile;
+    unsigned placementRotation=unsigned(_cityConstructionRotation);
+    if(item->type==59||item->type==60){
+        const auto* state=_originalMapSurface->previewTerrainState();
+        if(!state)return;
+        game_lab::BuildingPreviewOptions options;
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        if(city&&city->buildingContext&&city->buildingContext->terrainOwners)
+            options.owners=&*city->buildingContext->terrainOwners;
+        const auto plot=game_lab::marketPlacementAt(_originalMapResult.terrain,*state,item->type,tx,ty,placementRotation,options);
+        if(!plot.allValid){_cityPlaybackMessage=plot.reason;[self updateCityPlaybackStatusText];return;}
+        tx=plot.originX;ty=plot.originY;placementRotation=plot.rotation;
+    }
     if(item->clearing){[self commitCityDemolitionFrom:*tile to:*tile];return;}
     const std::string buildingName=item->name;
     const bool exportGoods=item->type==271;
@@ -8482,7 +8523,7 @@ static NSString* cityHouseMood(const game_lab::OriginalBuildingUpdateInputs& i){
     const bool placed=warehousePolicy?(tradeResource>0&&_cityPlayback->configureWarehousePolicy(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),warehouseMode,tradeLimit)):
         stationPolicy?(tradeResource>0&&_cityPlayback->configureStationTrade(uint16_t(tx),uint16_t(ty),unsigned(tradeResource),direction,tradeLimit,tradeEnabled)):
         item->type==58?(_cityTradePartner>=0&&_cityPlayback->placeTradingStation(uint16_t(tx),uint16_t(ty),unsigned(_cityTradePartner))):
-        placeCityConstruction(*_cityPlayback,*item,uint16_t(tx),uint16_t(ty),unsigned(_cityConstructionRotation));
+        placeCityConstruction(*_cityPlayback,*item,uint16_t(tx),uint16_t(ty),placementRotation);
     if(!warehousePolicy&&!stationPolicy)_originalMapSurface->endConstructionUndo(placed);
     const auto siteRefusal="此处无法建造"+buildingName+"。";
     if(!placed){

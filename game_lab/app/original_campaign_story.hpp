@@ -155,7 +155,7 @@ using LessonPicture=NSImage* (^)(unsigned);
 // Use a real clip view for wheel/trackpad momentum. The bronze track reads
 // its bounds so dragging the thumb and native scrolling stay in sync.
 @interface LessonScrollTrack : OriginalAdvisorBackdropView
-@property(nonatomic,weak) CampaignStoryView* story;
+@property(nonatomic,weak) NSScrollView* story;
 @end
 @implementation LessonScrollTrack
 - (CGFloat)limit {return MAX(0,NSHeight(_story.documentView.frame)-NSHeight(_story.contentView.bounds));}

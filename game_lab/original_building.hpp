@@ -341,9 +341,26 @@ inline std::optional<OriginalBuildingImageBinding> bindOriginalBuildingBaseImage
 }
 // 544200 -> 541F90 accepts only descriptor role 1. In 8574A8 this
 // is the four-tile center aisle, transposed for the rotated market.
-inline bool originalCommonMarketAisle(bool rotated,int x,int y){
+inline bool originalMarketAisle(unsigned type,bool rotated,int x,int y){
     if(rotated)std::swap(x,y);
-    return x>=0&&x<4&&y==3;
+    return y==3&&x>=0&&x<(type==60?6:4);
+}
+inline bool originalCommonMarketAisle(bool rotated,int x,int y){
+    return originalMarketAisle(59,rotated,x,y);
+}
+// EmperorText asks for a straight road. HYPOTHESIS(market-road-footprint):
+// require the entire aisle, with clear land for the stalls and side paving.
+inline bool originalMarketSiteCell(unsigned type,bool rotated,int dx,int dy,uint32_t terrain,uint16_t owner){
+    return !owner&&terrain==(originalMarketAisle(type,rotated,dx,dy)?0xc0u:0x80u);
+}
+inline bool originalOwnedMarketAisle(const std::map<size_t,OriginalBuildingFootprint>* buildings,
+        uint16_t owner,int x,int y){
+    if(!owner||!buildings)return false;
+    const auto found=buildings->find(owner);
+    if(found==buildings->end())return false;
+    const auto& f=found->second;
+    return (f.type==59||f.type==60)&&f.imageInputs&&f.imageInputs->marketOrientation&&
+        *f.imageInputs->marketOrientation<=1&&originalMarketAisle(f.type,*f.imageInputs->marketOrientation!=0,x-f.x,y-f.y);
 }
 struct OriginalBuildingComponent {OriginalBuildingImageBinding binding;uint8_t x=0,y=0,side=0;std::optional<uint8_t> preservedDraw=std::nullopt;};
 // Storage0x5D6A80/0x5E1580 first stamp T(424/425) over size^2, then
@@ -401,11 +418,13 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
         return result;
     }
     if(f.type==0x3c){
-        if(!profile||!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation!=0||
+        if(!profile||!f.imageInputs||!f.imageInputs->marketOrientation||*f.imageInputs->marketOrientation>1||
            f.imageInputs->marketRandom.size()!=42||f.imageInputs->marketDraw.size()!=42||!f.imageInputs->savedView||*f.imageInputs->savedView!=0||
-           f.size!=1||originalFootprintWidth(f)!=6||originalFootprintHeight(f)!=7)return std::nullopt;
+           f.size!=1)return std::nullopt;
+        const bool rotated=*f.imageInputs->marketOrientation==1;
+        if(originalFootprintWidth(f)!=(rotated?7:6)||originalFootprintHeight(f)!=(rotated?6:7))return std::nullopt;
         std::vector<OriginalBuildingComponent> out;
-        for(unsigned n=0;n<6;++n){const uint8_t x=uint8_t((n%3)*2),y=uint8_t((n/3)*5);const auto slot=f.imageInputs->marketStalls[n];
+        for(unsigned n=0;n<6;++n){const uint8_t x=uint8_t(rotated?(n/3)*5:(n%3)*2),y=uint8_t(rotated?(n%3)*2:(n/3)*5);const auto slot=f.imageInputs->marketStalls[n];
             auto child=std::find_if(profile->footprints.begin(),profile->footprints.end(),[&](const auto& c){return c.slot==slot;});
             if(child==profile->footprints.end()||child->slot<=f.slot||child->x!=f.x+x||child->y!=f.y+y||child->size!=2||
                !originalMarketStallType(child->type))return std::nullopt;
@@ -419,7 +438,9 @@ inline std::optional<std::vector<OriginalBuildingComponent>> bindOriginalBuildin
             if(id>archive.sprites.size())return std::nullopt;const auto& s=archive.sprites[id-1];
             if(s.mirrorOffset||s.type!=30||s.width!=78||s.height<40||s.uncompressedLength!=3200||(s.tileSize&&s.tileSize!=1)||s.bitmapId>=archive.bitmaps.size())return std::nullopt;
             OriginalBuildingImageBinding b;b.imageCode=0x48a;b.variant=variant;b.physicalId=uint32_t(id);b.archiveIndex=id-1;
-            out.push_back({b,uint8_t(x),uint8_t(y),1,uint8_t(f.imageInputs->marketDraw[y*6+x]|0x40)});}
+            // HYPOTHESIS(grand-market-transpose): use the same paving bank
+            // in descriptor order on a north-south street.
+            out.push_back({b,uint8_t(rotated?y:x),uint8_t(rotated?x:y),1,uint8_t(f.imageInputs->marketDraw[y*6+x]|0x40)});}
         return out;
     }
     if(f.type==0x3b){

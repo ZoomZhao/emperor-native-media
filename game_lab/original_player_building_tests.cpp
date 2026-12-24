@@ -194,13 +194,17 @@ int main(){
              market.resourceGrowth->surface.image==before.resourceGrowth->surface.image,"occupied market site is atomic");
         market.terrainOwners->at(3+3*228)=0;
         const size_t entrance=orientation?(5+2*228):(2+5*228);
-        market.terrain->at(entrance)=market.resourceGrowth->surface.terrain[entrance]=0xc0;
-        need(originalPlayerMarketStamp(market,2,2,10,stalls,orientation,art),"dry market rectangle is stamped");
+        for(unsigned i=0;i<4;++i){
+            need(!originalPlayerMarketStamp(market,2,2,10,stalls,orientation,art),"dry or incomplete aisle must refuse");
+            const size_t at=entrance+i*(orientation?228:1);
+            market.terrain->at(at)=market.resourceGrowth->surface.terrain[at]=0xc0;
+        }
+        need(originalPlayerMarketStamp(market,2,2,10,stalls,orientation,art),"market straddles a straight street");
         unsigned pavement=0;std::array<unsigned,4> cells{};
         for(unsigned y=0;y<layout->height;++y)for(unsigned x=0;x<layout->width;++x){
             const size_t at=(2+x)+228*(2+y);const auto owner=market.terrainOwners->at(at);
             if(owner==10)++pavement;else for(unsigned n=0;n<4;++n)cells[n]+=owner==stalls[n];
-            need(market.terrain->at(at)==(at==entrance?0xc8u:0x88u)&&market.resourceGrowth->surface.image[at]==321,"market cells preserve road, ownership and art");}
+            need(market.terrain->at(at)==((orientation?x:y)==3?0xc8u:0x88u)&&market.resourceGrowth->surface.image[at]==321,"market cells preserve road, ownership and art");}
         need(pavement==12&&cells==std::array<unsigned,4>{4,4,4,4},"four stalls and twelve pavement cells have correct ownership");
     }
     need(!originalPlayerMarketLayout(2),"unsupported market orientation refuses");
@@ -212,7 +216,12 @@ int main(){
         need(!originalPlayerGrandMarketStamp(grand,2,2,10,stalls,orientation,art)&&grand.terrain==before.terrain&&
              grand.resourceGrowth->surface.image==before.resourceGrowth->surface.image,"occupied grand market remains atomic");
         grand.terrainOwners->at(3+3*228)=0;
-        need(originalPlayerGrandMarketStamp(grand,2,2,10,stalls,orientation,art),"grand market stamps a dry site");
+        for(unsigned i=0;i<6;++i){
+            need(!originalPlayerGrandMarketStamp(grand,2,2,10,stalls,orientation,art),"grand market needs six road cells");
+            const size_t at=orientation?5+(2+i)*228:2+i+5*228;
+            grand.terrain->at(at)=grand.resourceGrowth->surface.terrain[at]=0xc0;
+        }
+        need(originalPlayerGrandMarketStamp(grand,2,2,10,stalls,orientation,art),"grand market spans a full street");
         unsigned pavement=0;std::array<unsigned,6> cells{};
         for(unsigned y=0;y<layout->height;++y)for(unsigned x=0;x<layout->width;++x){const auto owner=grand.terrainOwners->at((2+x)+228*(2+y));
             if(owner==10)++pavement;else for(unsigned n=0;n<6;++n)cells[n]+=owner==stalls[n];}
@@ -389,6 +398,21 @@ int main(){
         need(*c.treasury==98&&c.accounting->buckets->expense10534==2,"road charges model 22 price");++roadChecks;
         need(c.terrain->at(roadTarget+1)==0x80&&s.image[roadTarget+1]==49880,"unrelated neighbours untouched");++roadChecks;
         roadRefuses(c,6,6,RoadRefusal::NotPlain,"built road cannot be built again");
+    }
+    {
+        auto c=roadCity();
+        auto& f=c.buildings.emplace()[3];f.type=59;f.x=5;f.y=4;f.slot=3;
+        f.imageInputs.emplace().marketOrientation=0;
+        c.terrain->at(roadTarget)=c.resourceGrowth->surface.terrain[roadTarget]=0x88;
+        c.terrainOwners->at(roadTarget)=c.resourceGrowth->owners[roadTarget]=c.irrigation->owners[roadTarget]=3;
+        const auto art=c.resourceGrowth->surface.image[roadTarget];
+        roadRefuses(c,6,6,RoadRefusal::NotPlain,"cannot pave beside the market aisle");
+        f.y=3;
+        need(originalPlayerPlaceRoad(c,6,6,roadArt)==RoadRefusal::None&&*c.treasury==98&&
+             c.terrain->at(roadTarget)==0xc8&&c.movement->cells[roadTarget]==4&&
+             c.terrainOwners->at(roadTarget)==3&&c.resourceGrowth->surface.image[roadTarget]==art,
+             "repair preserves market ownership and art at the road price");++roadChecks;
+        roadRefuses(c,6,6,RoadRefusal::NotPlain,"repaired aisle cannot be charged twice");
     }
     {auto c=roadCity();c.resourceGrowth->surface.image[roadTarget]=0;c.irrigation->image[roadTarget]=0;
      need(originalPlayerPlaceRoad(c,6,6,roadArt)==RoadRefusal::None&&

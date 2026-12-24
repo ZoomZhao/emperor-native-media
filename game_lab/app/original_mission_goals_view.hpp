@@ -26,13 +26,44 @@ inline std::string missionGoalValue(OriginalScenarioGoal::Kind kind,int32_t valu
 // editions fall back to descriptive labels, never raw selectors or table text.
 struct MissionGoalNames {
     std::vector<std::string> buildings,goods,heroes;
+    std::vector<std::string> templates,heroMoods;
     explicit MissionGoalNames(const std::vector<std::string>& lines) {
+        if(lines.size()>5500&&lines[5485].find("[house_level]")!=std::string::npos&&
+           lines[5496].find("[amount]")!=std::string::npos)
+            templates.assign(lines.begin()+5481,lines.begin()+5501);
         if(lines.size()>1091&&lines[1000]=="平民住宅"&&lines[1081]=="大运河"&&lines[1091]=="大宝塔")
             buildings.assign(lines.begin()+998,lines.begin()+1092);
         if(lines.size()>906&&lines[875]=="豆腐"&&lines[889]=="铁"&&lines[906]=="动物")
             goods.assign(lines.begin()+874,lines.begin()+907);
+        if(lines.size()>5209&&lines[5202]=="愤怒"&&lines[5206]=="欣喜"&&lines[5209]=="得意")
+            heroMoods.assign(lines.begin()+5202,lines.begin()+5210);
         if(lines.size()>5201&&lines[5190]=="女娲"&&lines[5191]=="神农"&&lines[5201]=="孟子")
             heroes.assign(lines.begin()+5190,lines.begin()+5202);
+    }
+    // Use the same localized objectives as the campaign briefing, while
+    // keeping the numeric current/target report for VoiceOver and diagnostics.
+    NSString* goalText(const OriginalScenarioGoal& goal,bool progress) const {
+        using Kind=OriginalScenarioGoal::Kind;
+        const auto i=size_t(goal.selector);
+        NSString* value=@(missionGoalValue(goal.kind,progress?goal.current:goal.target).c_str());
+        NSString* subject=nil;
+        size_t line=0;
+        if(goal.kind==Kind::Housing&&i>=2&&i<=17&&i<buildings.size()){
+            line=progress?5499:5485;subject=@(buildings[i].c_str());
+        }else if(goal.kind==Kind::TradingPartners)line=progress?5500:5486;
+        else if(goal.kind==Kind::YearlyProduction&&i&&i<goods.size()){
+            line=progress?5496:5481;subject=@(goods[i].c_str());
+        }
+        if(line&&!templates.empty()){
+            NSString* format=@(templates[line-5481].c_str());
+            if([format containsString:@"[amount]"]){
+                NSString* result=[format stringByReplacingOccurrencesOfString:@"[amount]" withString:value];
+                if(subject)result=[result stringByReplacingOccurrencesOfString:goal.kind==Kind::Housing?@"[house_level]":@"[item]"
+                                                            withString:subject];
+                if(![result containsString:@"["])return result;
+            }
+        }
+        return progress?value:[NSString stringWithFormat:@"%@  %@",@(label(goal).c_str()),value];
     }
     std::string commodity(unsigned resource) const {
         if(resource&&resource<goods.size()&&!goods[resource].empty())return goods[resource];
@@ -64,12 +95,27 @@ struct MissionGoalNames {
 };
 } // namespace game_lab
 
+@interface OriginalGoalsReturnButton : ImperialChromeButton
+@end
+@implementation OriginalGoalsReturnButton
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    NSDictionary* attrs=@{NSFontAttributeName:panelFont(12),NSForegroundColorAttributeName:
+        _hovered||_pressed?panelGold():NSColor.whiteColor};
+    const auto size=[self.title sizeWithAttributes:attrs];
+    [self.title drawAtPoint:NSMakePoint(floor((NSWidth(self.bounds)-size.width)/2),
+                                        floor((NSHeight(self.bounds)-size.height)/2)) withAttributes:attrs];
+}
+@end
+
 // Keep the popup in the game window, including full screen. The backdrop
 // intercepts map clicks while the rows display live monthly counters.
 @interface OriginalMissionGoalsView : NSView
 @property(nonatomic,strong) CityPanelArt* art;
 @property(nonatomic,readonly) ImperialChromeButton* backButton;
 @property(nonatomic,readonly) NSString* report;
+@property(nonatomic,copy) NSString* campaignName;
+@property(nonatomic,copy) NSString* cityName;
 - (void)showTitle:(NSString*)title goals:(const std::vector<game_lab::OriginalScenarioGoal>*)goals
     names:(const game_lab::MissionGoalNames&)names preview:(BOOL)preview briefing:(NSString*)briefing;
 @end
@@ -79,6 +125,7 @@ struct MissionGoalNames {
     NSScrollView* _scroll;
     CampaignStoryView* _briefing;
     NSArray<NSString*>* _rowNames;
+    NSString* _subtitle;
 }
 - (BOOL)acceptsFirstResponder {return YES;}
 - (void)cancelOperation:(id)sender { (void)sender;[_backButton performClick:nil]; }
@@ -97,17 +144,13 @@ struct MissionGoalNames {
     }
     // Absorb clicks inside _frameView so nothing leaks through to the map.
 }
-- (void)drawRect:(NSRect)dirty {
-    [[NSColor colorWithCalibratedRed:0.025 green:0.016 blue:0.008 alpha:0.56] setFill];
-    NSRectFillUsingOperation(dirty,NSCompositingOperationSourceOver);
-}
 - (instancetype)initWithFrame:(NSRect)frame {
     if((self=[super initWithFrame:frame])){
         self.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
         self.accessibilityIdentifier=@"original-mission-goals";
-        _backButton=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(420,16,116,32)];
-        _backButton.title=@"返回城市";_backButton.chromeFontSize=14;
-        _backButton.prominent=YES;
+        _backButton=[[OriginalGoalsReturnButton alloc] initWithFrame:NSMakeRect(228,10,126,24)];
+        _backButton.title=@"右击继续";_backButton.accessibilityLabel=@"返回城市";
+        _backButton.toolTip=@"点击、右击或按 Esc 返回城市";
         _backButton.keyEquivalent=@"\r";
         _backButton.accessibilityIdentifier=@"original-mission-goals-close";
     }
@@ -133,107 +176,68 @@ struct MissionGoalNames {
              missionGoalValue(g.kind,g.target).c_str()];
     }
     if(briefing.length&&count)[report appendFormat:@"\n%@",briefing];
-    if([_report isEqualToString:report])return;
+    NSString* subtitle=[NSString stringWithFormat:@"%@\n%@",_campaignName?:@"",_cityName?:@""];
+    if([_report isEqualToString:report]&&[_subtitle isEqualToString:subtitle])return;
+    _subtitle=subtitle;self.accessibilityLabel=report;
     const BOOL keepPosition=_scroll&&[_rowNames isEqualToArray:labels]&&self.window!=nil;
     const CGFloat priorY=keepPosition?NSMinY(_scroll.documentVisibleRect):0;
     const CGFloat storyY=keepPosition&&_briefing?NSMinY(_briefing.documentVisibleRect):0;
     _rowNames=[labels copy];_scroll=nil;_briefing=nil;
     _report=[report copy];
     [_frameView removeFromSuperview];
-    const CGFloat rowHeight=58,visibleRows=std::clamp<size_t>(count,1,briefing.length?3:6);
-    const CGFloat storyHeight=briefing.length&&count?226:0;
-    const CGFloat height=164+visibleRows*rowHeight+storyHeight;
-    const CGFloat w=560;
-    _frameView=[[OriginalAdvisorBackdropView alloc] initWithFrame:NSMakeRect(
-        floor(NSMidX(self.bounds)-w/2),floor(NSMidY(self.bounds)-height/2),w,height)];
-    _frameView.art=self.art;
+    // DATA1024 Xia IV: (116,144), 592 x 528. HYPOTHESIS(xia-dialog-position):
+    // keep the same offset from the map centre when the player resizes.
+    const CGFloat w=592,height=528,rowHeight=20;
+    const CGFloat x=MAX(0.,floor(NSMidX(self.bounds)-100-w/2));
+    const CGFloat y=MAX(0.,floor(NSMidY(self.bounds)-24-height/2));
+    _frameView=panelField(self,self.art,NSMakeRect(x,y,w,height),NO);
+    _frameView.accessibilityIdentifier=@"original-goals-frame";
     _frameView.autoresizingMask=NSViewMinXMargin|NSViewMaxXMargin|NSViewMinYMargin|NSViewMaxYMargin;
-    [self addSubview:_frameView];[_frameView addSubview:_backButton];
-    auto text=[](NSView* parent,NSString* value,NSRect rect,NSFont* font,NSColor* color,NSTextAlignment alignment){
-        NSTextField* label=[NSTextField labelWithString:value];
-        label.font=font;label.textColor=color;label.alignment=alignment;
-        label.lineBreakMode=NSLineBreakByTruncatingTail;label.frame=rect;
-        ImperialInstallCenteredCell(label,0.0);
-        [parent addSubview:label];
-    };
-    auto rule=[](NSView* parent,NSRect rect,NSColor* color){
-        NSBox* line=[[NSBox alloc] initWithFrame:rect];line.boxType=NSBoxCustom;line.borderWidth=0;
-        line.fillColor=color;[parent addSubview:line];
-    };
-    text(_frameView,@"任务目标",NSMakeRect(24,height-50,130,30),OriginalAdvisorFont(21,YES),OriginalAdvisorBrightGoldColor(),NSTextAlignmentLeft);
-    text(_frameView,title,NSMakeRect(160,height-47,w-184,24),OriginalAdvisorFont(14.5,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentRight);
-    rule(_frameView,NSMakeRect(24,height-58,w-48,1),[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.58]);
-    rule(_frameView,NSMakeRect(24,56,w-48,1),[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.32]);
+    [_frameView addSubview:_backButton];
+    auto rect=[&](CGFloat left,CGFloat top,CGFloat width,CGFloat h){return panelRect(_frameView,left,top,width,h);};
+    panelLabel(_frameView,title,rect(16,10,532,26),panelGold(),16);
+    panelLabel(_frameView,_campaignName?:@"任务目标",rect(14,37,340,20),NSColor.whiteColor,12,NSTextAlignmentLeft);
+    panelLabel(_frameView,_cityName?:@"",rect(366,37,206,20),NSColor.whiteColor,12,NSTextAlignmentRight);
+    auto* rule=[[NSBox alloc] initWithFrame:rect(16,54,560,2)];rule.boxType=NSBoxSeparator;[_frameView addSubview:rule];
     if(!count){
-        NSView* emptyCard=OriginalAdvisorMakeCardWell(NSMakeRect(24,72,w-48,height-146),0.72);
-        [_frameView addSubview:emptyCard];
-        text(_frameView,empty,NSMakeRect(36,std::round((72+height-74)*0.5)-14,w-72,28),OriginalAdvisorFont(15.5,NO),OriginalAdvisorIvoryColor(),NSTextAlignmentCenter);
+        panelLabel(_frameView,empty,rect(24,242,w-48,30),panelGold(),14);
         return;
     }
-    text(_frameView,note,NSMakeRect(24,18,384,28),OriginalAdvisorFont(12.5,NO),OriginalAdvisorDimGoldColor(),NSTextAlignmentLeft);
-    text(_frameView,@"胜利条件",NSMakeRect(36,height-88,240,20),OriginalAdvisorFont(12.0,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentLeft);
-    text(_frameView,@"当前进度",NSMakeRect(288,height-88,116,20),OriginalAdvisorFont(12.0,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentRight);
-    text(_frameView,@"目标要求",NSMakeRect(406,height-88,116,20),OriginalAdvisorFont(12.0,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentRight);
-    if(storyHeight){
-        NSView* well=OriginalAdvisorMakeCardWell(NSMakeRect(24,66,w-48,storyHeight-8),.72);
-        [_frameView addSubview:well];
-        _briefing=[[CampaignStoryView alloc] initWithFrame:NSInsetRect(well.bounds,10,8)];
+    panelLabel(_frameView,@"目标",rect(46,59,310,17),NSColor.whiteColor,12,NSTextAlignmentLeft);
+    panelLabel(_frameView,preview?note:@"目标状态",rect(366,59,178,17),NSColor.whiteColor,12,NSTextAlignmentRight);
+    const CGFloat listHeight=briefing.length?80:368;
+    auto* well=panelField(_frameView,self.art,rect(16,76,560,listHeight));
+    if(briefing.length){
+        auto* story=panelField(_frameView,self.art,rect(16,184,560,224));
+        _briefing=[[CampaignStoryView alloc] initWithFrame:panelRect(story,8,4,492,212)];
         _briefing.accessibilityIdentifier=@"original-goal-briefing";
-        [well addSubview:_briefing];
-        [_briefing display:briefing ink:OriginalAdvisorIvoryColor() picture:nil help:nil];
+        [story addSubview:_briefing];
+        [_briefing display:briefing ink:panelGold() picture:nil help:nil];
         [_briefing.documentView scrollPoint:NSMakePoint(0,storyY)];
     }
-    NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,66+storyHeight,w-48,rowHeight*visibleRows)];
-    _scroll=scroll;
-    scroll.drawsBackground=NO;
-    scroll.borderType=NSNoBorder;
-    scroll.hasVerticalScroller=count>visibleRows;
-    scroll.autohidesScrollers=YES;
-    scroll.scrollerStyle=NSScrollerStyleOverlay;
-    scroll.scrollerKnobStyle=NSScrollerKnobStyleLight;
-    const CGFloat docW=NSWidth(scroll.bounds);
-    NSView* rows=[[NSView alloc] initWithFrame:NSMakeRect(0,0,docW,rowHeight*count)];
-    scroll.documentView=rows;[_frameView addSubview:scroll];
+    _scroll=[[NSScrollView alloc] initWithFrame:panelRect(well,4,8,552,listHeight-16)];
+    _scroll.drawsBackground=NO;_scroll.borderType=NSNoBorder;
+    _scroll.hasVerticalScroller=count*rowHeight>NSHeight(_scroll.bounds);
+    _scroll.autohidesScrollers=YES;_scroll.scrollerStyle=NSScrollerStyleOverlay;
+    _scroll.verticalLineScroll=rowHeight;
+    auto* rows=[[CampaignDocument alloc] initWithFrame:NSMakeRect(0,0,552,MAX(rowHeight*count,NSHeight(_scroll.bounds)))];
+    _scroll.documentView=rows;[well addSubview:_scroll];
     for(size_t i=0;i<count;++i){
         const auto& g=goals->at(i);
-        const CGFloat y=(count-i-1)*rowHeight;
+        const CGFloat top=i*rowHeight;
         const BOOL met=!preview&&g.target>0&&g.current>=g.target;
-        NSView* card=[[NSView alloc] initWithFrame:NSMakeRect(0,y+4,docW,rowHeight-8)];
-        card.wantsLayer=YES;
-        card.layer.cornerRadius=4.0;
-        card.layer.backgroundColor=(met
-            ?[NSColor colorWithCalibratedRed:0.16 green:0.13 blue:0.055 alpha:0.88]
-            :[OriginalAdvisorLacquerWellColor() colorWithAlphaComponent:0.86]).CGColor;
-        card.layer.borderWidth=1.0;
-        card.layer.borderColor=(met
-            ?[OriginalAdvisorBrightGoldColor() colorWithAlphaComponent:0.62]
-            :[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.28]).CGColor;
-        [rows addSubview:card];
-
-        NSString* rowTitle=met?[@"✓ " stringByAppendingString:labels[i]]:labels[i];
-        text(rows,rowTitle,NSMakeRect(12,y+22,256,24),OriginalAdvisorFont(15.0,YES),
-             met?OriginalAdvisorBrightGoldColor():OriginalAdvisorIvoryColor(),NSTextAlignmentLeft);
-        text(rows,preview?@"—":@(missionGoalValue(g.kind,g.current).c_str()),NSMakeRect(268,y+22,112,24),
-             OriginalAdvisorDigitFont(16.5),
-             met?[NSColor colorWithCalibratedRed:0.58 green:0.92 blue:0.62 alpha:1.0]:OriginalAdvisorBrightGoldColor(),
-             NSTextAlignmentRight);
-        text(rows,@(missionGoalValue(g.kind,g.target).c_str()),NSMakeRect(386,y+22,112,24),
-             OriginalAdvisorDigitFont(16.5),OriginalAdvisorIvoryColor(),NSTextAlignmentRight);
-
-        const CGFloat barW=docW-24.0;
-        NSView* track=[[NSView alloc] initWithFrame:NSMakeRect(12,y+11,barW,4)];
-        track.wantsLayer=YES;track.layer.cornerRadius=2.0;
-        track.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.20].CGColor;
-        [rows addSubview:track];
-        if(!preview&&g.target>0&&g.current>0){
-            NSView* fill=[[NSView alloc] initWithFrame:NSMakeRect(12,y+11,MAX(4.0,barW*std::min(1.0,double(g.current)/g.target)),4)];
-            fill.wantsLayer=YES;fill.layer.cornerRadius=2.0;
-            fill.layer.backgroundColor=(met
-                ?[NSColor colorWithCalibratedRed:0.58 green:0.90 blue:0.60 alpha:0.95]
-                :OriginalAdvisorBrightGoldColor()).CGColor;
-            [rows addSubview:fill];
-        }
+        auto* check=panelField(rows,self.art,NSMakeRect(7,top+3,16,16));
+        check.wantsLayer=YES;check.layer.borderWidth=1;
+        check.layer.borderColor=[panelGold() colorWithAlphaComponent:.38].CGColor;
+        if(met)panelLabel(check,@"✓",NSMakeRect(-2,-1,20,20),panelGold(),14);
+        auto* label=panelLabel(rows,names.goalText(g,false),NSMakeRect(25,top+1,323,18),panelGold(),12,NSTextAlignmentLeft);
+        label.toolTip=label.stringValue;
+        auto* status=panelLabel(rows,preview?@"—":names.goalText(g,true),
+            NSMakeRect(348,top+1,190,18),panelGold(),12,NSTextAlignmentRight);
+        status.toolTip=[NSString stringWithFormat:@"%@  %@ / %s",labels[i],preview?@"—":@(missionGoalValue(g.kind,g.current).c_str()),
+             missionGoalValue(g.kind,g.target).c_str()];
+        status.accessibilityLabel=status.toolTip;
     }
-    [rows scrollPoint:NSMakePoint(0,keepPosition?priorY:NSHeight(rows.bounds)-NSHeight(scroll.bounds))];
+    [rows scrollPoint:NSMakePoint(0,priorY)];
 }
 @end

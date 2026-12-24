@@ -1521,7 +1521,8 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _headingButton.frame=heading;
     _populationPanel.frame=NSMakeRect(57,height-301,160,264);
     _agriculturePanel.frame=NSMakeRect(57,height-301,160,224);
-    _industryPanel.frame=NSMakeRect(57,height-301,160,224);
+    // Industry has just one overlay. Its wage panel begins one row earlier.
+    _industryPanel.frame=NSMakeRect(57,height-298,160,240);
     _commercePanel.frame=NSMakeRect(57,height-301,160,224);
     _governmentPanel.frame=NSMakeRect(57,height-301,160,224);
     // Keep the lower edge clear of the tool grid, even with four overlay buttons.

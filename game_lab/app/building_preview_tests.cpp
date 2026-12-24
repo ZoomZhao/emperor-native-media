@@ -144,6 +144,22 @@ void syntheticValidity(){
     need(!blocked.allValid&&blocked.validPlots==2&&blocked.totalCost==4&&blocked.reason=="不能建在水上","road drag reports the water cell");
     const auto clear=evaluateBuildingDrag(terrain,state,23,13,10,14,10,0,2);
     need(clear.plots.size()==2&&!clear.plots[0].allValid&&clear.plots[0].reason=="无可拆除"&&clear.plots[1].allValid,"demolish needs something to clear");
+    for(unsigned type:{59u,60u})for(unsigned o=0;o<2;++o){
+        auto street=terrain;
+        const int span=type==60?6:4;
+        for(int n=0;n<span;++n){
+            const auto incomplete=marketPlacementAt(street,stateFor(street),type,33,33,o);
+            need(!incomplete.allValid,"a market cannot use a partial aisle");
+            setFlag(street,30+(o?3:n),30+(o?n:3),0xc0);
+        }
+        for(int n=0;n<span;++n){
+            const auto snap=marketPlacementAt(street,stateFor(street),type,30+(o?3:n),30+(o?n:3),1-o);
+            need(snap.allValid&&snap.originX==30&&snap.originY==30&&snap.rotation==o,
+                 "clicking any aisle cell aligns the preview to the same market");
+        }
+        setFlag(street,32,32,0xc0);
+        need(!marketPlacementAt(street,stateFor(street),type,33,33,o).allValid,"side paving cannot swallow a crossing");
+    }
     const auto zone=evaluateBuildingDrag(terrain,state,2,30,30,33,31,0,0);
     need(zone.plots.size()==2&&zone.plots[0].originX==30&&zone.plots[1].originX==32&&zone.allValid,"housing drag zones two plots");
 }

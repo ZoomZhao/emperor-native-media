@@ -288,7 +288,7 @@ static inline NSView* OriginalAdvisorMakeCardWell(NSRect frame,CGFloat alpha=0.9
 // China_Paneling.BMP. Only the middle tiles repeat. Pin the end caps even
 // when the AppKit frame is not a multiple of 16 (e.g. a resized report).
 using CityPanelArt=NSDictionary<NSNumber*,NSImage*>;
-static inline void drawCityPanelTiles(NSRect bounds,CityPanelArt* art,bool inset=false){
+static inline void drawCityPanelTiles(NSRect bounds,CityPanelArt* art,bool inset=false,BOOL respectFlipped=YES){
     const int side=inset?7:12,first=inset?492:348;
     const int w=int(std::ceil(NSWidth(bounds)/16)),h=int(std::ceil(NSHeight(bounds)/16));
     auto index=[side](int i,int n){return !i?0:i==n-1?side-1:1+(i-1)%(side-2);};
@@ -298,7 +298,7 @@ static inline void drawCityPanelTiles(NSRect bounds,CityPanelArt* art,bool inset
         const CGFloat bottom=y==h-1?NSMinY(bounds):NSMaxY(bounds)-16*(y+1);
         NSImage* tile=art[@(first+index(x,w)+side*index(y,h))];
         [tile drawInRect:NSMakeRect(left,bottom,16,16) fromRect:NSZeroRect
-            operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
+            operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:respectFlipped hints:hints];
     }
 }
 

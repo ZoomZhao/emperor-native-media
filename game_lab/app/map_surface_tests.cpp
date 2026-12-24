@@ -1254,6 +1254,18 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     auto& partner=fixture.trade->partners[1];
     partner.alive=1;partner.enabled=1;partner.faction=1;partner.access.placeVisible=1;partner.buys[0]=18;
     need(classify(43)==R::Supply,"an import buyer is not a clay supplier");
+    for(unsigned type:{64u,65u,67u,68u,69u,70u}){
+        const auto product=originalMarketStallDescriptor(type)->resource;
+        partner.buys[0]=product;partner.sells[0]=0;
+        need(classify(type)==R::Supply,"retail shops cannot draw on a partner's purchases");
+        partner.sells[0]=product;
+        need(classify(type)==R::None,"a visible supplier can unlock its own product's shop");
+        partner.sells[0]=0;fixture.empireProduction->at(product)=true;
+        need(classify(type)==R::None,"a local product unlocks its shop");
+        fixture.empireProduction->at(product)=false;
+    }
+    AppMissionStructureFlags noMarkets{};
+    need(cityMissionConstructionRefusal(fixture,66,&noMarkets)==R::Mission,"no market means no stall tools");
     partner.sells[0]=18;
     need(classify(43)==R::None&&classify(35)==R::LocalResource,"visible clay seller enables kiln but cannot unlock local extraction");
     partner.blocked=4;
@@ -1350,6 +1362,38 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
         need(f.type==214&&exit.selected==(order!=2)&&c.poolRoadSelected->at(f.slot)==exit.selected&&
              (!exit.selected||(exit.x==57&&exit.y==71)),"direct roads enable priest dispatch in either build order, corners do not");
     }
+    {
+        // The player-built scene stores an origin, while a loaded SAV may
+        // already have a draw corner. Eight bay sprites must follow the base.
+        AppMapSurface trial(root,std::make_shared<SG3SpriteCache>());
+        AppCitySessionState trialSession;trialSession.crtRandom=1;
+        auto test=AppCityPlayback::fromAppWorld(trial,*speedSave,0,&trialSession,error);
+        need(test&&test->placeMill(59,53),"new mill for stock draw order");
+        OriginalMapCamera camera;camera.width=720;camera.height=520;camera.centerX=61;camera.centerY=55;
+        SceneDrawCapture draw;
+        const auto picture=trial.renderSavedBuildings(camera,-1,&draw);
+        need(draw.complete()&&!picture.overlayInvalid&&!picture.overlayDecodeFailures,"mill render capture");
+        const auto& items=draw.list.items;
+        auto base=std::find_if(items.begin(),items.end(),[](const auto& i){return i.width==398&&i.left==161;});
+        need(base!=items.end(),"mill base in draw list");
+        constexpr int dx[]={40,80,0,40,160,200,120,160},dy[]={-20,0,0,20,40,60,60,80};
+        for(unsigned n=0;n<8;++n){
+            ++base;
+            need(base!=items.end()&&base->width==78&&base->left==161+dx[n]&&base->top+int(base->height)==280+dy[n],
+                 "all mill stock sprites follow the base at their physical bay");
+        }
+    }
+    {
+        // Exercise the grand layout independently of the Xia I menu lock.
+        AppMapSurface trial(root);AppCitySessionState trialSession;trialSession.crtRandom=1;
+        auto test=AppCityPlayback::fromAppWorld(trial,*speedSave,0,&trialSession,error);
+        need(bool(test),error.c_str());
+        for(uint16_t y=63;y<=68;++y)need(test->placeRoad(49,y),"grand market street");
+        need(test->placeGrandMarket(46,63,1)&&test->placeFoodStall(51,67),"rotated grand market and sixth bay");
+        const auto snapshot=test->appWorld(error);need(bool(snapshot),error.c_str());
+        test=AppCityPlayback::fromAppWorld(trial,*snapshot,0,&trialSession,error);
+        need(test&&test->step(0),"rotated grand market reopens and advances");
+    }
     const auto denied=[&](unsigned t){return surface.missionConstructionRefusal(t);};
     for(unsigned t:{33u,53u,59u,66u})need(denied(t)==R::None,"Xia 1 hunting and food chain must stay selectable");
     for(unsigned t:{192u,193u,194u,196u})need(denied(t)==R::LocalResource,"Xia 1 farm tools require later local resources");
@@ -1362,6 +1406,10 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     need(denied(67)==R::Supply&&denied(60)==R::Mission&&denied(115)==R::Mission&&denied(54)==R::Mission&&
         denied(127)==R::Mission&&denied(56)==R::Mission&&denied(58)==R::Mission,
         "Xia 1 marks later gardens, warehouses, watchtowers, trade and grand market unavailable");
+    for(unsigned type:{64u,65u,67u,68u,69u,70u})need(denied(type)==R::Supply,"Xia I offers only food shops");
+    const auto dryRevision=surface.worldRevision();
+    need(!player->placeMarket(59,63)&&surface.worldRevision()==dryRevision,"market without a street refuses atomically");
+    for(uint16_t x=59;x<=62;++x)need(player->placeRoad(x,66),"pave Xia I's market aisle");
     need(player->placeMarket(59,63)&&player->placeFoodStall(59,63),"Xia 1 common market and food shop still build");
     uint16_t bayX=0,bayY=0;
     for(const auto& [unused,b]:surface.cityPlaybackState()->buildings){
@@ -1370,7 +1418,9 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     }
     const auto revision=surface.worldRevision(),digest=surface.installedSceneDigest();
     const auto funds=surface.cityPlaybackState()->buildingContext->treasury;
-    need(bayX&&bayY&&!surface.placeLinenStall(bayX,bayY)&&
+    need(bayX&&bayY&&!surface.placeLinenStall(bayX,bayY)&&!surface.placePotteryStall(bayX,bayY)&&
+        !surface.placeSilkStall(bayX,bayY)&&!surface.placeBronzewareStall(bayX,bayY)&&
+        !surface.placeLacquerwareStall(bayX,bayY)&&!surface.placeTeaStall(bayX,bayY)&&
         !surface.placeBuildingByType(67,bayX,bayY)&&!surface.placeFoodFarm(47,54)&&
         !surface.placeBuildingByType(196,48,58)&&!surface.placeGrandMarket(51,64)&&!surface.placeGarden(55,57),
         "direct named, generic and composite placement APIs reject disallowed tools");
@@ -1395,6 +1445,7 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     need(next&&next->mission==1&&next->package==xiaTutorials,"test-seeded Xia 1 victory reaches Xia 2");
     for(unsigned t:{33u,53u,54u,59u,66u,67u,115u,192u,193u,194u,196u})
         need(denied(t)==R::None,"Xia 2 local millet/hemp unlock farm tools alongside hunting");
+    for(unsigned type:{64u,65u,68u,69u,70u})need(denied(type)==R::Supply,"Xia II adds only hemp to food");
     need(denied(195)==R::LocalResource&&denied(127)==R::Mission&&denied(60)==R::Mission,
         "millet does not unlock wheat, watchtowers or the Grand Market in Xia 2");
     auto reopened=player->appWorld(error);need(bool(reopened),error.c_str());
@@ -2800,7 +2851,8 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
         for(unsigned dy=0;dy<4;++dy)for(unsigned dx=0;dx<7;++dx)
             if(c.terrain->at(*c.cropBase+(y+dy)*228+x+dx)!=0x80)empty=false;
         if(!empty)continue;
-        const auto cash=*c.treasury;
+        for(uint16_t n=0;n<4;++n)need(branch->placeRoad(x+3,y+n),"street for the replacement market");
+        const auto cash=*trial.cityPlaybackState()->buildingContext->treasury;
         need(branch->placeMarket(x,y,1)&&branch->placeFoodStall(x,y),"market after demolition");
         const auto& result=*trial.cityPlaybackState()->buildingContext;
         const auto& market=result.buildings->at(next->first);
@@ -4329,9 +4381,12 @@ int dynastyBuildingsTest(const char* executable,const game_lab::ResourceRoot& ro
             if(passed.count(spec.type))continue;
             const bool stall=originalMarketGoodsStall(spec.type);
             if(stall&&!market){
-                for(unsigned y=0;y+7<=side&&!market;++y)for(unsigned x=0;x+4<=side&&!market;++x)
-                    if(dynastyDrySite(*surface.cityPlaybackState()->buildingContext,x,y,4,7))
-                        market=player->placeMarket(uint16_t(x),uint16_t(y));
+                for(unsigned y=1;y+7<side&&!market;++y)for(unsigned x=1;x+4<side&&!market;++x)
+                    if(dynastyDrySite(*surface.cityPlaybackState()->buildingContext,x,y,4,7)){
+                        bool road=true;
+                        for(unsigned n=0;n<4&&road;++n)road=player->placeRoad(x+n,y+3);
+                        market=road&&player->placeMarket(uint16_t(x),uint16_t(y));
+                    }
                 need(market,"place a market in the real campaign opening");
             }
             const auto& city=*surface.cityPlaybackState();

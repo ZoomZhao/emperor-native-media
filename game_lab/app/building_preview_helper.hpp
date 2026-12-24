@@ -47,9 +47,7 @@ inline std::optional<BuildingPreviewFootprint> buildingPreviewFootprint(uint16_t
     f.side=f.width=f.height=row->side;
     switch(type){
     case 59:f.side=1;f.width=odd?7:4;f.height=odd?4:7;break;
-    // HYPOTHESIS(preview-grand-market-orientation): only orientation 0 has a
-    // bound component descriptor, so every rotation previews the 6x7 layout.
-    case 60:f.side=1;f.width=6;f.height=7;f.rotation=0;break;
+    case 60:f.side=1;f.width=odd?7:6;f.height=odd?6:7;break;
     case 110:f.width=odd?10:5;f.height=odd?5:10;break;
     case 130:f.width=odd?3:5;f.height=odd?5:3;break;
     case 209:f.width=odd?8:4;f.height=odd?4:8;break;
@@ -237,21 +235,22 @@ private:
             OriginalBuildingFootprint f;f.type=fp.type;f.x=x;f.y=y;f.size=fp.side;
             if(fp.width!=fp.side||fp.height!=fp.side){f.width=fp.width;f.height=fp.height;}
             auto& in=f.imageInputs.emplace();in.randomByte=0;in.cropWord4=0;in.savedView=0;in.wallMask=wallMask;
-            in.marketOrientation=uint8_t(fp.type==232?(fp.rotation&1u):fp.type==59?(fp.rotation&1u):fp.rotation);
+            in.marketOrientation=uint8_t((fp.type==232||fp.type==59||fp.type==60)?(fp.rotation&1u):fp.rotation);
             if(fp.type==214)in.religiousCode=0x481;else if(fp.type==215)in.religiousCode=0x49b;else if(fp.type==219)in.religiousCode=0x49f;
             if(fp.type==72||fp.type==124||fp.type==127)f.wellImageInputs.emplace();
             if(fp.type==54||originalBuildingTradingDepot(fp.type))
                 in.compartments=std::vector<OriginalStorageCompartment>(size_t(fp.side)*fp.side-1,OriginalStorageCompartment{0,0,400});
             OriginalBuildingProfile profile;
             if(fp.type==59||fp.type==60){
-                const bool grand=fp.type==60,rotated=!grand&&(fp.rotation&1u);
+                const bool grand=fp.type==60,rotated=fp.rotation&1u;
                 in.marketRandom.assign(grand?42:28,0);in.marketDraw.assign(grand?42:28,0);
                 f.slot=1;
                 for(unsigned n=0;n<(grand?6u:4u);++n){
                     OriginalBuildingFootprint stall;stall.type=62;stall.size=2;stall.slot=2+n;
                     stall.imageInputs.emplace();stall.imageInputs->randomByte=0;
-                    if(grand){stall.x=uint16_t((n%3)*2);stall.y=uint16_t((n/3)*5);}
-                    else{stall.x=uint16_t(rotated?(n/2)*5:(n%2)*2);stall.y=uint16_t(rotated?(n%2)*2:(n/2)*5);}
+                    const unsigned columns=grand?3:2;
+                    stall.x=uint16_t(rotated?(n/columns)*5:(n%columns)*2);
+                    stall.y=uint16_t(rotated?(n%columns)*2:(n/columns)*5);
                     in.marketStalls[n]=stall.slot;profile.footprints.push_back(stall);
                 }
             }
@@ -304,6 +303,7 @@ struct BuildingPreviewPlacement {
 };
 struct BuildingPreviewOptions {
     const std::vector<uint16_t>* owners=nullptr; // live 0xFC3750 owner grid, 228x228
+    const std::map<size_t,OriginalBuildingFootprint>* buildings=nullptr;
     const BuildingPreviewModels* models=nullptr; // supplied installed building model, not a baked catalog
 };
 
@@ -369,11 +369,16 @@ inline BuildingPreviewPlacement evaluateBuildingPlacement(const OriginalMapTerra
         if(!g.inside(t.x,t.y)){block("超出地图边界");out.tiles.push_back(t);continue;}
         const uint32_t f=g.at(t.x,t.y);const bool owned=g.owner(t.x,t.y)!=0;
         const bool dry=f==0x80u&&!owned;
-        if(type==buildingPreviewDemolishType){
+        if(type==59||type==60){
+            if(originalMarketSiteCell(type,o&1u,dx,dy,f,g.owner(t.x,t.y)))allow();
+            else if(dry)block("请在一条直路上建造市场");
+            else block(blockedReason(f,owned));
+        }else if(type==buildingPreviewDemolishType){
             // originalPlayerDemolishCell clears owners, roads, gardens, trees; walls and ditches are owned or flagged.
             if(owned||(f&(1u|8u|0x20u|0x40u|0x800u|0x4000u)))allow();else block("无可拆除");
         }else if(type==buildingPreviewRoadType){
             if(t.x==0||t.y==0||t.x+1>=int(terrain.activeSide)||t.y+1>=int(terrain.activeSide))block("超出地图边界");
+            else if((f==0x88||f==0xc8)&&originalOwnedMarketAisle(options.buildings,g.owner(t.x,t.y),t.x,t.y))allow(f==0xc8);
             else if(!owned&&(f==0xc0u||f==0x800640u))allow(true);
             else if(!owned&&f==0x800600u)allow();
             else if(dry){
@@ -473,6 +478,33 @@ inline BuildingPreviewPlacement evaluateBuildingPlacement(const OriginalMapTerra
         });
     }
     return out;
+}
+
+// HYPOTHESIS(market-road-snap): align the aisle to the street under the
+// pointer. Prefer a centered plot, then slide along that same street, never
+// onto a different road. Preview and commit use this identical selection.
+inline BuildingPreviewPlacement marketPlacementAt(const OriginalMapTerrain& terrain,const OriginalTerrainState& state,
+        uint16_t type,int x,int y,unsigned rotation,const BuildingPreviewOptions& options={}){
+    const int span=type==60?6:4;
+    const auto plot=[&](int left,int top,unsigned o){
+        return evaluateBuildingPlacement(terrain,state,type,left,top,o?7:span,o?span:7,o,options);
+    };
+    const unsigned preferred=rotation&1u;
+    if(!terrain.valid()||!state.valid())return plot(x,y,preferred);
+    const building_preview_detail::Grid grid{terrain,&state,options.owners,building_preview_detail::cropOrigin(terrain)};
+    if(!grid.inside(x,y)||grid.at(x,y)!=0xc0u)return plot(x,y,preferred);
+    BuildingPreviewPlacement best;
+    int mostRoad=-1;
+    for(unsigned o:{preferred,preferred^1u})for(int n=0;n<span;++n){
+        const int offset=span/2+(n%2?n/2:-1-n/2);
+        auto candidate=plot(x-(o?3:offset),y-(o?offset:3),o);
+        if(candidate.allValid)return candidate;
+        int roads=0;
+        for(const auto& t:candidate.tiles)
+            if(originalMarketAisle(type,o,t.x-candidate.originX,t.y-candidate.originY)&&t.state==TilePreviewState::Valid)++roads;
+        if(roads>mostRoad){mostRoad=roads;best=std::move(candidate);}
+    }
+    return best;
 }
 
 // ---------------------------------------------------------------------------

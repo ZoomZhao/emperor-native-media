@@ -3423,7 +3423,8 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
         candidate->chainInitial=city.figures;return publishBuiltScene(std::move(candidate),std::move(scene));
     }catch(const std::exception&){return false;}
 }
-bool AppMapSurface::placeGrandMarket(uint16_t x,uint16_t y){
+bool AppMapSurface::placeGrandMarket(uint16_t x,uint16_t y,unsigned orientation){
+    const unsigned orient=orientation&1u;
     if(missionConstructionRefusal(60)!=AppMissionConstructionRefusal::None)return false;
     try{
         if(!playback_||!savedBuildings_||playback_->recordReplay||!playback_->resourcesCurrent()||playback_->worldRevision==UINT64_MAX)return false;
@@ -3437,7 +3438,7 @@ bool AppMapSurface::placeGrandMarket(uint16_t x,uint16_t y){
            !c.cropBase||!c.activeSide||!c.roadEndpoints||!c.poolRoadAccess||!c.poolRoadReachable||!c.poolRoadSelected||!c.poolHookRoadAccess||
            !c.buildingModels||!c.buildingModels->count(60)||!c.employmentModel||!c.goodsRecords||!c.treasury||
            !originalPlayerConstructionFunds(*c.treasury)||!scene.surface.valid()||!candidate->seed.surface.valid())return false;
-        const auto layout=originalPlayerGrandMarketLayout(0);if(!layout||unsigned(x)+layout->width>*c.activeSide||unsigned(y)+layout->height>*c.activeSide)return false;
+        const auto layout=originalPlayerGrandMarketLayout(orient);if(!layout||unsigned(x)+layout->width>*c.activeSide||unsigned(y)+layout->height>*c.activeSide)return false;
         std::array<size_t,8> slots{};
         if(!allocateMarketSlots(*candidate,scene,slots))return false;
         const size_t parent=slots[0];
@@ -3445,12 +3446,10 @@ bool AppMapSurface::placeGrandMarket(uint16_t x,uint16_t y){
         const int64_t entry=int64_t(*c.cropBase)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
         if(entry<0||entry>=51984)return false;const auto distance=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
         if(!distance)return false;
-        OriginalBuildingFootprint market;market.slot=parent;market.type=60;market.x=x;market.y=y;market.size=1;market.width=6;market.height=7;
+        OriginalBuildingFootprint market;market.slot=parent;market.type=60;market.x=x;market.y=y;market.size=1;market.width=layout->width;market.height=layout->height;
         market.imageInputs.emplace();auto& mi=*market.imageInputs;mi.gridIndex=uint32_t(origin);mi.randomByte=c.terrainRandom->at(origin);
-        // HYPOTHESIS(player-grand-market-orientation): the initial UI tool selects
-        // descriptor orientation 0. Compare its placement with an original click.
-        mi.marketOrientation=0;mi.savedView=0;mi.marketRandom.resize(42);mi.marketDraw.resize(42);
-        for(unsigned dy=0;dy<7;++dy)for(unsigned dx=0;dx<6;++dx){const size_t at=origin+dy*228+dx;
+        mi.marketOrientation=uint8_t(orient);mi.savedView=0;mi.marketRandom.resize(42);mi.marketDraw.resize(42);
+        for(unsigned dy=0;dy<7;++dy)for(unsigned dx=0;dx<6;++dx){const size_t at=origin+(orient?dx:dy)*228+(orient?dy:dx);
             mi.marketRandom[dy*6+dx]=c.terrainRandom->at(at);mi.marketDraw[dy*6+dx]=c.resourceGrowth->surface.draw.at(at);}
         std::array<OriginalBuildingFootprint,6> children;std::array<uint16_t,6> ids{};
         auto profile=candidate->buildings;
@@ -3464,7 +3463,7 @@ bool AppMapSurface::placeGrandMarket(uint16_t x,uint16_t y){
         std::array<uint32_t,42> images{};
         for(const auto& part:*components){if(part.binding.physicalId<201||part.binding.physicalId-201>0x3fff)return false;
             const uint32_t image=(part.binding.tileset<<14)|(part.binding.physicalId-201);
-            for(unsigned dy=0;dy<part.side;++dy)for(unsigned dx=0;dx<part.side;++dx)images[(part.y+dy)*6+part.x+dx]=image;}
+            for(unsigned dy=0;dy<part.side;++dy)for(unsigned dx=0;dx<part.side;++dx)images[(part.y+dy)*layout->width+part.x+dx]=image;}
         OriginalBuildingRoadInputs roads;roads.cropBase=*c.cropBase;roads.terrain=*city.rebuiltMovementTerrain;roads.owners=*c.terrainOwners;
         roads.distance=*distance;roads.networks=c.roadNetworks;
         const auto road=originalBuildingMarketRoadAccess(market,roads);if(!road)return false;
@@ -3475,7 +3474,7 @@ bool AppMapSurface::placeGrandMarket(uint16_t x,uint16_t y){
         OriginalFigureStoragePolicy storage; // 506920 clears the record; 543780 sets the market mode.
         std::fill_n(storage.accept.begin(),29,uint8_t(4));
         c.goodsRecords->at(policy)={int16_t(parent),1,storage.accept};goods.policies[policy]=storage;c.goods=goods;
-        if(!originalPlayerGrandMarketStamp(c,x,y,uint16_t(parent),ids,0,images)||!originalPlayerBuildingCharge(c,c.buildingModels->at(60)[0]))return false;
+        if(!originalPlayerGrandMarketStamp(c,x,y,uint16_t(parent),ids,orient,images)||!originalPlayerBuildingCharge(c,c.buildingModels->at(60)[0]))return false;
         for(unsigned n=0;n<8;++n){const size_t slot=slots[n];const unsigned type=n==0?60:n<7?62:71;
             OriginalBuildingFootprint f;if(n==0)f=market;else if(n<7)f=children[n-1];else {f.slot=slot;f.type=71;f.size=2;
                 f.x=uint16_t(x+layout->entertainment.first);f.y=uint16_t(y+layout->entertainment.second);
@@ -3514,11 +3513,11 @@ bool AppMapSurface::placeGrandMarket(uint16_t x,uint16_t y){
         const auto overlays=bindOriginalEntertainmentOverlays(object,candidate->buildings,candidate->general);if(!overlays)return false;
         candidate->seed.overlays.insert(candidate->seed.overlays.end(),overlays->begin(),overlays->end());scene.overlays.insert(scene.overlays.end(),overlays->begin(),overlays->end());
         candidate->seed.liveRecords+=7;scene.liveRecords+=7;
-        for(unsigned dy=0;dy<7;++dy)for(unsigned dx=0;dx<6;++dx){const size_t at=origin+dy*228+dx;const auto owner=c.terrainOwners->at(at);
+        for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){const size_t at=origin+dy*228+dx;const auto owner=c.terrainOwners->at(at);
             c.irrigation->owners[at]=owner;c.irrigation->image[at]=c.resourceGrowth->surface.image[at];c.irrigation->subTile[at]=c.resourceGrowth->surface.subTile[at];
             // 5AD6F6 uses the market pass-through virtual for non-road
             // pavement. An existing road keeps mask 4 on any paved row.
-            c.movement->cells[at]=(c.terrain->at(at)&0x40)||(dy==3&&dx<6)?4:2;
+            c.movement->cells[at]=(c.terrain->at(at)&0x40)||originalMarketAisle(60,orient!=0,dx,dy)?4:2;
             city.rebuiltMovementTerrain->at(at)=city.figures.terrain[at]=c.terrain->at(at);city.figures.buildingOwners[at]=owner;
             for(auto* surface:{&candidate->seed.surface,&scene.surface}){surface->terrain[at]=c.terrain->at(at);surface->image[at]=c.resourceGrowth->surface.image[at];
                 surface->draw[at]=c.resourceGrowth->surface.draw[at];surface->subTile[at]=c.resourceGrowth->surface.subTile[at];}
@@ -4056,7 +4055,8 @@ AppCampaignChoice AppMapSurface::pendingCampaignChoice() const {
 const OriginalSaveResult* AppMapSurface::playbackSource()const{return playback_?&playback_->save:nullptr;}
 const OriginalBuildingProfile* AppMapSurface::playbackBuildings()const{return playback_?&playback_->buildings:nullptr;}
 AppMissionConstructionRefusal AppMapSurface::missionConstructionRefusal(unsigned type) const {
-    if(!enforceMissionConstruction_||!playback_||!playback_->campaign)return AppMissionConstructionRefusal::None;
+    if(!enforceMissionConstruction_||!playback_||
+       (!playback_->campaign&&!originalMarketStallDescriptor(type)))return AppMissionConstructionRefusal::None;
     const auto* city=cityPlaybackState();
     if(!city||!city->buildingContext)return AppMissionConstructionRefusal::None;
     const auto& flags=playback_->missionStructures;
@@ -4584,6 +4584,10 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
         };
         for(const auto& p:visible->placed){
             const auto& f=p.footprint;
+            // Player-built scenes can store the top-left origin as drawY.
+            // The base stamp is drawn at the lower corner. Anchor stock to
+            // that same corner so the building never paints over its goods.
+            const uint32_t sx=f.x,sy=uint32_t(f.y)+f.size-1;
             // 541030 -> 541870 -> 541950 checks the parent's indexed
             // bay. A closed procurement order still leaves goods for sale.
             if(city&&city->figures.buildings&&f.size==2){
@@ -4605,8 +4609,8 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
                     const auto& asset=general.sprites[id-1];
                     if((asset.type!=0&&asset.type!=256)||asset.bitmapId>=general.bitmaps.size()||
                        general.bitmaps[asset.bitmapId].filename!="China_StorNDist.bmp")continue;
-                    display().overlays.push_back({"DATA/China_General.sg3",id,2,uint16_t(p.drawX),uint16_t(p.drawY),
-                        shop->displayX,shop->displayY,{p.drawX+p.drawY,p.drawX,1,0},uint8_t(f.type),1,f.slot});
+                    display().overlays.push_back({"DATA/China_General.sg3",id,2,uint16_t(sx),uint16_t(sy),
+                        shop->displayX,shop->displayY,{sx+sy,sx,1,0},uint8_t(f.type),1,f.slot});
                     continue;
                 }
             }
@@ -4626,8 +4630,8 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
                 if(!id||id>general.sprites.size())continue;
                 const auto& s=general.sprites[id-1];
                 if(s.type!=30||s.width!=78||s.height<40)continue;
-                display().overlays.push_back({"DATA/China_General.sg3",uint32_t(id),2,uint16_t(p.drawX),uint16_t(p.drawY),
-                    xs[i],ys[i]+40-s.height,{p.drawX+p.drawY,p.drawX,1,i},53,1,f.slot});
+                display().overlays.push_back({"DATA/China_General.sg3",uint32_t(id),2,uint16_t(sx),uint16_t(sy),
+                    xs[i],ys[i]+40-s.height,{sx+sy,sx,1,i},53,1,f.slot});
             }
         }
         if(pausedMs&&city&&playback_){

@@ -214,15 +214,15 @@ inline void drawCityHouseWater(NSPoint center,CGFloat step,uint8_t water,BOOL fl
     }
     [NSGraphicsContext restoreGraphicsState];
 }
-inline void drawCityMinistryWell(NSArray<NSImage*>* tiles) {
+inline void drawCityMinistryWell(NSArray<NSImage*>* tiles,int rows=14) {
     // CH Qin I: the 160x224 well starts at (858,81). Border tiles are
     // fixed; repeat the interior of the original 7x7 family on each axis.
     const auto slot=[](int p,int count){return p==0?0:p==count-1?6:1+(p-1)%5;};
     if(tiles.count==49){
         NSDictionary* hints=@{NSImageHintInterpolation:@(NSImageInterpolationNone)};
-        for(int y=0;y<14;++y)for(int x=0;x<10;++x){
-            NSImage* tile=tiles[slot(y,14)*7+slot(x,10)];
-            [tile drawInRect:NSMakeRect(x*16,208-y*16,16,16) fromRect:NSZeroRect
+        for(int y=0;y<rows;++y)for(int x=0;x<10;++x){
+            NSImage* tile=tiles[slot(y,rows)*7+slot(x,10)];
+            [tile drawInRect:NSMakeRect(x*16,(rows-1-y)*16,16,16) fromRect:NSZeroRect
                 operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
         }
     }

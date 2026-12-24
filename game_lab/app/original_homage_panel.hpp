@@ -8,6 +8,7 @@ namespace game_lab {
 // The surface retains final authority and owns the unverified favor formula.
 struct HomageOptions {
     std::vector<unsigned> heroes,items;
+    std::array<int32_t,12> favor{};
     std::array<uint64_t,27> stock{};
     std::string reason;
 };
@@ -30,7 +31,9 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
         if(!w.enabled||!religion.scenarioEnabled[id]||names.heroes[id].empty())continue;
         enabled=true;
         if(!originalBuildingStaffedHeroSanctuary(c,id/3))continue;
-        for(const auto& e:w.entries)if(e.type==int(id)&&e.minimum<=e.maximum){out.heroes.push_back(id);break;}
+        for(const auto& e:w.entries)if(e.type==int(id)&&e.minimum<=e.maximum){
+            out.heroes.push_back(id);out.favor[id]=e.value;break;
+        }
     }
     if(out.heroes.empty()){
         out.reason=enabled?"需要相应的宗教建筑，且道路通达、有人工作。":"本关没有可祭祀的神明。";
@@ -60,21 +63,30 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
 @interface HomageChoice : ImperialChromeButton
 @property(nonatomic,strong) NSImage* picture;
 @property(nonatomic,copy) NSString* amount;
+@property(nonatomic,copy) NSString* mood;
+@property(nonatomic,strong) NSColor* indicator;
 @end
 @implementation HomageChoice
 - (void)drawRect:(NSRect)dirty {
     if(!_picture&&!_amount){[super drawRect:dirty];return;}
     BOOL active=self.enabled&&(_hovered||self.highlighted||self.state==NSControlStateValueOn);
-    NSColor* tint=active?[NSColor colorWithSRGBRed:1 green:.85 blue:.25 alpha:1]:OriginalAdvisorIvoryColor();
-    NSDictionary* attrs=@{NSFontAttributeName:OriginalAdvisorFont(13,YES),NSForegroundColorAttributeName:tint};
+    NSColor* tint=active?panelGold():NSColor.whiteColor;
+    NSDictionary* attrs=@{NSFontAttributeName:panelFont(12),NSForegroundColorAttributeName:tint};
     if(_amount){
         if(_picture)[_picture drawInRect:NSMakeRect(2,0,24,20) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
-        [_amount drawAtPoint:NSMakePoint(35,1) withAttributes:attrs];
-        [self.identifier drawAtPoint:NSMakePoint(82,1) withAttributes:attrs];
+        [_amount drawAtPoint:NSMakePoint(36,3) withAttributes:attrs];
+        [self.identifier drawAtPoint:NSMakePoint(81,3) withAttributes:attrs];
     }else{
         [_picture drawInRect:NSMakeRect(4,21,65,110) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
-        if(active){[tint setStroke];NSFrameRectWithWidth(NSMakeRect(3,20,67,112),2);}
-        [self.title drawAtPoint:NSMakePoint(floor((73-[self.title sizeWithAttributes:attrs].width)/2),134) withAttributes:attrs];
+        if(_mood){
+            [_mood drawAtPoint:NSMakePoint(floor((66-[_mood sizeWithAttributes:attrs].width)/2),6) withAttributes:attrs];
+            NSGradient* light=[[NSGradient alloc] initWithColors:@[NSColor.whiteColor,_indicator,
+                [_indicator blendedColorWithFraction:.65 ofColor:NSColor.blackColor]]];
+            [light drawInBezierPath:[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(8,111,16,16)]
+                relativeCenterPosition:NSMakePoint(-.3,-.3)];
+        }
+        if(_hovered||_pressed){[tint setStroke];NSFrameRectWithWidth(NSMakeRect(3,20,67,112),1);}
+        [self.title drawAtPoint:NSMakePoint(floor((66-[self.title sizeWithAttributes:attrs].width)/2),132) withAttributes:attrs];
     }
 }
 @end
@@ -94,7 +106,7 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
     NSString *_heroName,*_itemName;
     NSTextField *_heading,*_goodsHeading,*_sizeHeading;
     NSScrollView* _goodsWell;
-    NSView* _sizeWell;
+    OriginalAdvisorBackdropView *_goodsFrame,*_sizeWell;
     ImperialChromeButton* _help;
     BOOL _monthly;
 }
@@ -106,10 +118,10 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
     const NSRect frame=NSMakeRect(0,0,560,560);
     if(!(self=[super initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO]))return nil;
     _options=options;_hero=12;_monthly=monthly;
-    self.title=@"举行祭祀";self.releasedWhenClosed=NO;self.hasShadow=YES;
+    self.title=@"举行祭祀";self.releasedWhenClosed=NO;self.hasShadow=NO;
     self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     auto* body=[[OriginalAdvisorBackdropView alloc] initWithFrame:frame];self.contentView=body;
-    _heading=storageLabel(body,@"",NSMakeRect(15,520,530,24),NSTextAlignmentCenter,14,YES);
+    _heading=panelLabel(body,@"",panelRect(body,10,19,516,20));
     _cancel=storageButton(body,@"关闭",NSMakeRect(474,20,68,28),self,@selector(cancelOperation:),@"返回城市");
     _cancel.keyEquivalent=@"\e";
     _help=storageButton(body,@"?",NSMakeRect(30,22,24,24),self,@selector(openHelp:),@"祭祀帮助");
@@ -118,23 +130,35 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
     for(unsigned id_ : options.heroes){
         const auto i=_heroes.count;
         NSString* name=@(names.heroes[id_].c_str());
-        HomageChoice* b=[[HomageChoice alloc] initWithFrame:NSMakeRect(14+89*(i%6),355-155*(i/6),73,154)];
+        HomageChoice* b=[[HomageChoice alloc] initWithFrame:NSMakeRect(16+89*(i%6),371-154*(i/6),73,154)];
         b.title=name;b.tag=id_;b.target=self;b.action=@selector(pickHero:);b.enabled=!_monthly;
-        b.accessibilityLabel=name;b.accessibilityIdentifier=[NSString stringWithFormat:@"homage-hero-%u",id_];
+        // HYPOTHESIS(xia-hero-mood): June Xia III shows anger at -50.
+        // The eight labels are ordered, intermediate cutoffs need more saves.
+        const int value=options.favor[id_];
+        constexpr std::array<int,7> thresholds={-40,-25,-1,19,39,59,79};
+        const auto rank=std::lower_bound(thresholds.begin(),thresholds.end(),value)-thresholds.begin();
+        if(names.heroMoods.size()==8){
+            b.mood=@(names.heroMoods[rank].c_str());
+            b.indicator=rank<3?NSColor.redColor:rank<5?NSColor.orangeColor:NSColor.greenColor;
+            b.toolTip=[NSString stringWithFormat:@"%@　%@",name,b.mood];
+        }
+        b.accessibilityLabel=b.toolTip?:name;b.accessibilityIdentifier=[NSString stringWithFormat:@"homage-hero-%u",id_];
         [body addSubview:b];[_heroes addObject:b];
     }
     if(_monthly||options.heroes.empty()||(!options.reason.empty()&&!options.items.empty())){
         _heading.stringValue=@(options.reason.c_str());_preview.stringValue=_heading.stringValue;_preview.hidden=YES;
         return self;
     }
-    _goodsHeading=storageLabel(body,@"选择祭品",NSMakeRect(25,197,240,19),NSTextAlignmentCenter,13,YES);
-    _sizeHeading=storageLabel(body,@"祭祀规模",NSMakeRect(282,197,240,19),NSTextAlignmentCenter,13,YES);
-    _goodsWell=[[NSScrollView alloc] initWithFrame:NSMakeRect(25,52,240,144)];
+    const CGFloat headingTop=options.heroes.size()>6?343:337;
+    _goodsHeading=panelLabel(body,@"祭祀类型",panelRect(body,20,headingTop,240,18),panelGold());
+    _sizeHeading=panelLabel(body,@"祭祀规模",panelRect(body,277,headingTop,240,18),panelGold());
+    _goodsFrame=panelField(body,nil,panelRect(body,25,362,240,144));
+    _goodsWell=[[NSScrollView alloc] initWithFrame:_goodsFrame.bounds];
     _goodsWell.hasVerticalScroller=YES;_goodsWell.autohidesScrollers=YES;_goodsWell.scrollerStyle=NSScrollerStyleOverlay;
-    _goodsWell.backgroundColor=OriginalAdvisorLacquerWellColor();_goodsWell.drawsBackground=YES;
+    _goodsWell.drawsBackground=NO;
     CGFloat h=MAX(144,20*options.items.size()+8);
     auto* list=[[NSView alloc] initWithFrame:NSMakeRect(0,0,240,h)];
-    _goodsWell.documentView=list;[body addSubview:_goodsWell];
+    _goodsWell.documentView=list;[_goodsFrame addSubview:_goodsWell];
     for(unsigned r:options.items){
         NSString* name=@(names.goods[r].c_str());
         HomageChoice* b=[[HomageChoice alloc] initWithFrame:NSMakeRect(4,h-24-20*_goods.count,218,20)];
@@ -144,7 +168,7 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
         b.target=self;b.action=@selector(pickGood:);[list addSubview:b];[_goods addObject:b];
     }
     [list scrollPoint:NSMakePoint(0,h-144)];
-    _sizeWell=OriginalAdvisorMakeCardWell(NSMakeRect(282,52,240,144),.78);[body addSubview:_sizeWell];
+    _sizeWell=panelField(body,nil,panelRect(body,282,362,240,144));
     // HYPOTHESIS(xia-offering-sizes): large, medium and small at
     // populations 348 and 452. Verify higher population brackets separately.
     for(unsigned n:{800u,400u,200u}){
@@ -159,16 +183,17 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
 }
 - (void)applyArt:(CityPanelArt*)art portraits:(NSDictionary*)portraits goods:(NSDictionary*)goods {
     ((OriginalAdvisorBackdropView*)self.contentView).art=art;
+    _goodsFrame.art=_sizeWell.art=art;
     for(HomageChoice* b in _heroes)b.picture=portraits[@(b.tag)];
     for(HomageChoice* b in _goods)b.picture=goods[@(b.tag)];
-    if(art&&bindCityPanelButton(_cancel,art,545))_cancel.frame=NSMakeRect(498,22,24,24);
+    if(art&&bindCityPanelButton(_cancel,art,545))_cancel.frame=NSMakeRect(499,22,24,24);
     if(art)bindCityPanelButton(_help,art,541);
 }
 - (void)openHelp:(id)sender {(void)sender;if(_onTopicHelp)_onTopicHelp();}
 - (void)refresh {
     for(NSButton* b in _heroes)b.state=b.tag==_hero;
     for(NSButton* b in _goods){b.enabled=_hero<12;b.state=b.tag==_resource;}
-    _goodsWell.hidden=_goodsHeading.hidden=_hero==12||_options.items.empty();
+    _goodsFrame.hidden=_goodsWell.hidden=_goodsHeading.hidden=_hero==12||_options.items.empty();
     _sizeWell.hidden=_sizeHeading.hidden=!_resource;
     for(NSButton* b in _sizes){
         b.enabled=_resource&&_options.stock[_resource]>=uint64_t(b.tag);b.state=b.tag==_quantity;
@@ -186,7 +211,7 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
     else _preview.stringValue=[NSString stringWithFormat:@"向%@献上%@ %u 件　·　存量 %@ → %@ 件",
         _heroName,_itemName,_quantity,@(_options.stock[_resource]),@(_options.stock[_resource]-_quantity)];
     _heading.stringValue=_hero==12?@"选择你要祭祀的神明":_confirm.enabled?_preview.stringValue:
-        [NSString stringWithFormat:@"正在向 %@ 献祭　%@",_heroName,_preview.stringValue];
+        [NSString stringWithFormat:@"%@  %@",_resource?@"选择祭品数量奉献给":@"选择祭品奉献给",_heroName];
     _preview.hidden=!_options.items.empty()||_hero==12;
 }
 - (void)pickHero:(NSButton*)b {_hero=unsigned(b.tag);_heroName=b.title;_resource=_quantity=0;[self refresh];}

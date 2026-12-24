@@ -168,7 +168,10 @@ inline NSArray<NSString*>* storageCartLines(const OriginalFigureUpdateContext& c
     if(home->secondaryFigures[1]&&home->secondaryFigures[1]!=home->primaryFigure)
         [lines addObject:describe(home->secondaryFigures[1],21)];
     if(home->type==54&&home->secondaryFigures[0])[lines addObject:describe(home->secondaryFigures[0],22)];
-    if(!lines.count)[lines addObject:showIdle&&home->workers>0?@"运货员待命":@"本处尚未出车"];
+    if(!lines.count){
+        NSString* ready=home->type==54?@"运货员正在等待你的命令.":@"运货员待命";
+        [lines addObject:showIdle&&home->workers>0?ready:@"本处尚未出车"];
+    }
     return lines;
 }
 }
@@ -206,7 +209,7 @@ static inline NSTextField* storageLabel(NSView* parent,NSString* text,NSRect fra
         [[tint colorWithAlphaComponent:self.enabled&&_hovered?1:.58] setStroke];[path stroke];
         return;
     }
-    NSDictionary* attrs=@{NSFontAttributeName:OriginalAdvisorFont(13,NO),NSForegroundColorAttributeName:tint};
+    NSDictionary* attrs=@{NSFontAttributeName:panelFont(12),NSForegroundColorAttributeName:tint};
     const NSSize size=[self.title sizeWithAttributes:attrs];
     [self.title drawAtPoint:NSMakePoint(floor(x-size.width/2),floor(y-size.height/2)) withAttributes:attrs];
 }
@@ -232,6 +235,7 @@ static inline StorageCommand* storageButton(NSView* parent,NSString* title,NSRec
 @property(nonatomic,readonly) StorageCommand* down;
 @property(nonatomic,readonly) StorageCommand* up;
 @property(nonatomic,readonly) StorageCommand* restore;
+@property(nonatomic,copy) void (^onDraftChange)(void);
 - (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item;
 - (void)useWarehouseLayoutWithIcon:(NSImage*)icon;
 - (void)refuse;
@@ -293,20 +297,21 @@ static inline StorageCommand* storageButton(NSView* parent,NSString* title,NSRec
         image.imageScaling=NSImageScaleProportionallyUpOrDown;
         image.accessibilityLabel=_name;[self addSubview:image];
     }
-    _stock.frame=NSMakeRect(23,0,41,20);
-    _commodity.frame=NSMakeRect(75,0,96,20);
+    _stock.frame=NSMakeRect(32,0,48,20);_stock.alignment=NSTextAlignmentLeft;
+    _commodity.frame=NSMakeRect(82,0,96,20);
     _admission.frame=NSMakeRect(142,0,52,20);
     _admission.hidden=YES;
-    _order.frame=NSMakeRect(196,0,90,20);
-    _loads.frame=NSMakeRect(310,0,54,20);
-    _down.frame=NSMakeRect(364,0,21,20);
-    _up.frame=NSMakeRect(385,0,21,20);
+    _order.frame=NSMakeRect(201,0,90,20);
+    _loads.frame=NSMakeRect(300,0,53,20);_loads.alignment=NSTextAlignmentRight;
+    _down.frame=NSMakeRect(360,0,19,20);
+    _up.frame=NSMakeRect(379,0,19,20);
     _restore.frame=NSMakeRect(408,0,46,20);
     _restore.title=@"恢复";
     _down.triangle=-1;_up.triangle=1;
     _order.warehouseText=_down.warehouseText=_up.warehouseText=_restore.warehouseText=YES;
-    for(NSTextField* cell in @[_stock,_loads])cell.font=OriginalAdvisorDigitFont(13);
-    _commodity.font=OriginalAdvisorFont(13,NO);
+    for(NSTextField* cell in @[_stock,_loads,_commodity]){
+        cell.font=panelFont(12);shadowCityPanelLabel(cell);
+    }
     [self refresh];
 }
 - (void)refresh {
@@ -347,6 +352,7 @@ static inline StorageCommand* storageButton(NSView* parent,NSString* title,NSRec
     _up.enabled=adjustable&&_limit<3200;
     _restore.enabled=_order.enabled&&[self changed];
     _restore.hidden=!_restore.enabled;
+    if(_onDraftChange)_onDraftChange();
 }
 - (void)restoreRow:(id)sender {
     (void)sender;if(!_restore.enabled)return;
@@ -532,47 +538,58 @@ static inline StorageCommand* storageButton(NSView* parent,NSString* title,NSRec
     auto* body=[[OriginalAdvisorBackdropView alloc] initWithFrame:NSMakeRect(0,0,480,512)];
     self.contentView=body;body.art=art;
     body.accessibilityHelp=_summary.stringValue;
-    storageLabel(body,self.title,NSMakeRect(10,478,460,24),NSTextAlignmentCenter,17,YES);
+    panelLabel(body,self.title,panelRect(body,10,9,440,24),panelGold(),16);
     NSString* state=stopped?@"仓库已停工。":workers<=0?@"这座仓库没有工人。":
         needed<0?@"仓库":workers>=needed?@"这座仓库有足够的工人。":
-        workers*2>=needed?@"这建筑还需要少量工人。":@"这座仓库需要更多工人。";
-    storageLabel(body,state,NSMakeRect(30,461,420,18),NSTextAlignmentLeft,13);
+        workers*2>=needed?@"此建筑还需要少量工人.":@"这座仓库需要更多工人。";
+    panelLabel(body,state,panelRect(body,30,31,420,18),NSColor.whiteColor,12,NSTextAlignmentLeft);
     NSString* stored=[NSString stringWithFormat:@"存货  %g  担",total/100.0];
     NSString* free=[NSString stringWithFormat:@"剩余空间  %g  担",(capacity>total?capacity-total:0)/100.0];
-    storageLabel(body,stored,NSMakeRect(30,438,208,19),NSTextAlignmentLeft,13).toolTip=_summary.stringValue;
-    storageLabel(body,free,NSMakeRect(278,438,182,19),NSTextAlignmentLeft,13).toolTip=_summary.stringValue;
-    for(int y:{460,440,420}){
+    panelLabel(body,stored,panelRect(body,30,54,208,18),NSColor.whiteColor,12,NSTextAlignmentLeft).toolTip=_summary.stringValue;
+    panelLabel(body,free,panelRect(body,278,54,182,18),NSColor.whiteColor,12,NSTextAlignmentLeft).toolTip=_summary.stringValue;
+    for(int y:{458,441,424}){
         auto* rule=[[NSView alloc] initWithFrame:NSMakeRect(14,y,452,1)];
         rule.wantsLayer=YES;rule.layer.backgroundColor=OriginalAdvisorLacquerWellColor().CGColor;[body addSubview:rule];
     }
-    storageLabel(body,@"存量",NSMakeRect(14,420,54,20),NSTextAlignmentCenter,13);
-    storageLabel(body,@"定购方式",NSMakeRect(204,420,100,20),NSTextAlignmentCenter,13);
-    storageLabel(body,@"存储限制",NSMakeRect(318,420,75,20),NSTextAlignmentCenter,13);
-    auto* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(12,110,456,310)];
+    panelLabel(body,@"存量",panelRect(body,10,71,54,18));
+    panelLabel(body,@"定货方式",panelRect(body,224,71,100,18));
+    panelLabel(body,@"存储限制",panelRect(body,310,71,75,18));
+    auto* scroll=[[NSScrollView alloc] initWithFrame:panelRect(body,12,89,456,310)];
     scroll.hasVerticalScroller=YES;scroll.autohidesScrollers=YES;scroll.scrollerStyle=NSScrollerStyleOverlay;
     scroll.drawsBackground=NO;scroll.borderType=NSNoBorder;
     auto* list=[[StorageList alloc] initWithFrame:NSMakeRect(0,0,456,310)];
     list.minimumHeight=310;
     for(OriginalStorageRow* row in _rows){[list addSubview:row];[row useWarehouseLayoutWithIcon:icons[@(row.resource)]];}
     scroll.documentView=list;[body addSubview:scroll];[list layoutSubtreeIfNeeded];[list scrollPoint:NSZeroPoint];
-    auto* well=OriginalAdvisorMakeCardWell(NSMakeRect(44,28,400,80),.65);[body addSubview:well];
+    panelField(body,art,panelRect(body,45,406,400,80));
+    panelImage(body,panelRect(body,50,415,19,33),art[@550]);
     NSString* staff=needed>=0?[NSString stringWithFormat:@"%d 工人（%d 需要）",workers,needed]:
         [NSString stringWithFormat:@"%d 工人",workers];
-    storageLabel(body,staff,NSMakeRect(72,87,352,19),NSTextAlignmentLeft,13).toolTip=_summary.stringValue;
+    panelLabel(body,staff,panelRect(body,73,412,352,19),NSColor.whiteColor,12,NSTextAlignmentLeft).toolTip=_summary.stringValue;
     // HYPOTHESIS(xia-warehouse-layout): Xia III shows the hiring hint
     // with four of six jobs filled. Check other staffing levels separately.
     if(!_dispatchStatus.stringValue.length&&workers<needed&&!stopped)_dispatchStatus.stringValue=@"你应该寻找工人。";
     _dispatchStatus.hidden=!_dispatchStatus.stringValue.length;
-    _dispatchStatus.frame=NSMakeRect(60,69,378,18);_dispatchStatus.alignment=NSTextAlignmentLeft;
+    _dispatchStatus.frame=panelRect(body,68,431,374,18);_dispatchStatus.alignment=NSTextAlignmentLeft;
+    _dispatchStatus.font=panelFont(12);_dispatchStatus.textColor=NSColor.whiteColor;
     [body addSubview:_dispatchStatus];
-    _carts.frame=NSMakeRect(60,29,378,_dispatchStatus.hidden?57:40);
-    _carts.font=OriginalAdvisorFont(_carts.maximumNumberOfLines>2?11:12,NO);
+    const CGFloat cartHeight=MIN(_dispatchStatus.hidden?52:36,MAX(20,17*_carts.maximumNumberOfLines));
+    _carts.frame=panelRect(body,48,_dispatchStatus.hidden?432:451,390,cartHeight);
+    _carts.font=panelFont(_carts.maximumNumberOfLines>2?11:12);_carts.textColor=NSColor.whiteColor;
     _carts.alignment=NSTextAlignmentLeft;_carts.toolTip=_carts.stringValue;[body addSubview:_carts];
-    _rejectAll.title=@"×";_rejectAll.frame=NSMakeRect(445,62,22,22);[body addSubview:_rejectAll];
-    _cancel.frame=NSMakeRect(362,4,76,22);[body addSubview:_cancel];
-    _help=storageButton(body,@"?",NSMakeRect(14,11,24,24),self,@selector(openHelp:),@"仓库帮助");
+    _rejectAll.title=@"×";_rejectAll.frame=panelRect(body,448,432,21,21);[body addSubview:_rejectAll];
+    // Cancel has work to do only after an edit. Esc still dismisses an
+    // untouched inspection. A restored row must also update this control.
+    _cancel.frame=NSMakeRect(362,5,76,22);[body addSubview:_cancel];
+    __weak OriginalStoragePanel* owner=self;
+    for(OriginalStorageRow* row in _rows)row.onDraftChange=^{
+        OriginalStoragePanel* panel=owner;
+        if(panel)panel.cancel.hidden=[panel changes].empty();
+    };
+    _cancel.hidden=YES;
+    _help=storageButton(body,@"?",NSMakeRect(14,14,24,24),self,@selector(openHelp:),@"仓库帮助");
     if(art)bindCityPanelButton(_help,art,541);
-    _confirm.frame=NSMakeRect(444,11,24,24);[body addSubview:_confirm];
+    _confirm.frame=NSMakeRect(443,11,24,24);[body addSubview:_confirm];
     if(!_confirm.faceArt)_confirm.title=@"好";
 }
 - (void)rejectAllRows:(id)sender {

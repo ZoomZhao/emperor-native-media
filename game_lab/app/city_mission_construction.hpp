@@ -58,6 +58,7 @@ inline AppMissionConstructionRefusal cityMissionConstructionRefusal(
     const OriginalBuildingUpdateContext& c,unsigned type,const AppMissionStructureFlags* flags=nullptr) {
     using Refusal=AppMissionConstructionRefusal;
     if(const auto row=cityMissionStructureRow(type);row&&flags&&!flags->at(row))return Refusal::Mission;
+    if(originalMarketStallDescriptor(type)&&flags&&!flags->at(13)&&!flags->at(14))return Refusal::Mission;
     if(!c.empireProduction)return Refusal::None;
     const auto local=[&](unsigned resource){return c.empireProduction->at(resource);};
     const auto localOnly=[&](unsigned resource){return local(resource)?Refusal::None:Refusal::LocalResource;};
@@ -78,6 +79,9 @@ inline AppMissionConstructionRefusal cityMissionConstructionRefusal(
         return false;
     };
     const auto supply=[&](unsigned r){return hasSupply(r)?Refusal::None:Refusal::Supply;};
+    // HYPOTHESIS(mission-shop-supply): the six retail shops require the
+    // product they sell. Food is prepared by the buyer, never imported as 28.
+    if(originalMarketGoodsStall(type))return supply(originalMarketStallDescriptor(type)->resource);
     switch(type){
     case 31:return localOnly(2); // fish
     case 33:return localOnly(4); // game meat (Xia 1 stock Scenario6)
@@ -105,7 +109,6 @@ inline AppMissionConstructionRefusal cityMissionConstructionRefusal(
     case 46:return supply(17);
     case 47:return supply(12);
     case 49:return supply(27);
-    case 67:return supply(19); // HYPOTHESIS(xia-hemp-shop): newly offered with hemp in Xia 2.
     case 226:return hasSupply(11)||hasSupply(15)||hasSupply(16)?Refusal::None:Refusal::Supply;
     default:return Refusal::None; // tool is not one of the resource-gated producers
     }

@@ -335,9 +335,8 @@ inline bool originalPlayerGrandMarketStamp(OriginalBuildingUpdateContext& city,u
     for(size_t n=0;n<stalls.size();++n){if(!stalls[n]||stalls[n]==parent)return false;
         for(size_t j=0;j<n;++j)if(stalls[n]==stalls[j])return false;}
     for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){
-        const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);bool pavement=true;
-        for(const auto& [sx,sy]:layout->stalls)if(dx>=sx&&dx<sx+2&&dy>=sy&&dy<sy+2){pavement=false;break;}
-        if(at>=51984||(terrain[at]!=0x80&&(!pavement||terrain[at]!=0xc0))||owners[at]||!images[dy*layout->width+dx])return false;}
+        const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);
+        if(at>=51984||!originalMarketSiteCell(60,orientation!=0,dx,dy,terrain[at],owners[at])||!images[dy*layout->width+dx])return false;}
     for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){
         const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);unsigned child=6,localX=0,localY=0;
         for(unsigned n=0;n<6;++n){const auto [sx,sy]=layout->stalls[n];
@@ -369,10 +368,7 @@ inline bool originalPlayerMarketStamp(OriginalBuildingUpdateContext& city,uint16
         for(size_t j=0;j<n;++j)if(stalls[n]==stalls[j])return false;}
     for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){
         const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);
-        bool pavement=true;for(const auto& [sx,sy]:layout->stalls)
-            if(dx>=sx&&dx<sx+2&&dy>=sy&&dy<sy+2){pavement=false;break;}
-        // 542BCB keeps existing terrain bits on the market pavement.
-        if(at>=51984||(terrain[at]!=0x80&&(!pavement||terrain[at]!=0xc0))||owners[at]||!images[dy*layout->width+dx])return false;}
+        if(at>=51984||!originalMarketSiteCell(59,orientation!=0,dx,dy,terrain[at],owners[at])||!images[dy*layout->width+dx])return false;}
     for(unsigned dy=0;dy<layout->height;++dy)for(unsigned dx=0;dx<layout->width;++dx){
         const size_t at=size_t(*city.cropBase)+x+dx+228u*(y+dy);unsigned child=4,localX=0,localY=0;
         for(unsigned n=0;n<4;++n){const auto [sx,sy]=layout->stalls[n];
@@ -666,6 +662,19 @@ inline OriginalPlayerRoadRefusal originalPlayerPlaceRoad(OriginalBuildingUpdateC
     if(side>228||x==0||y==0||unsigned(x)+1>=side||unsigned(y)+1>=side)return Refusal::OutsideMap;
     const size_t cell=size_t(*city.cropBase)+x+228u*y;
     const uint32_t before=terrain[cell];
+    // Older native cities allowed a dry market. Let the player extend the
+    // road through its aisle at normal cost, preserving all pavement art,
+    // owners, stalls and orders. Loading the city never performs this edit.
+    const auto owner=city.terrainOwners->at(cell);
+    if(before==0x88&&surface.terrain[cell]==before&&growth.owners[cell]==owner&&
+       city.irrigation->owners[cell]==owner&&originalOwnedMarketAisle(city.buildings?&*city.buildings:nullptr,owner,x,y)){
+        const int32_t price=city.buildingModels->at(22)[0];
+        if(price<0||!originalPlayerConstructionFunds(*city.treasury))return Refusal::Funds;
+        if(!originalPlayerBuildingCharge(city,price))return Refusal::MissingContext;
+        terrain[cell]=surface.terrain[cell]=before|0x40;
+        city.movement->cells[cell]=4;
+        return Refusal::None;
+    }
     if(before!=0x80||surface.terrain[cell]!=before||city.terrainOwners->at(cell)||growth.owners[cell]||
        city.irrigation->owners[cell]||city.movement->cells[cell]!=0x10)return Refusal::NotPlain;
     const int height=int8_t(surface.gBEBF3A[cell]);
