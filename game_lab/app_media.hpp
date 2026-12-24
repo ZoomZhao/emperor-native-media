@@ -48,6 +48,12 @@ public:
     }
 };
 enum class PlaybackState { Muted, Paused, Playing, ResourceFailure, DecodeFailure, StartFailure, Stopped };
+enum class AudioChannel : size_t { Music, Voice, Effects, Ambient };
+struct ChannelVolume {
+    bool enabled=true;
+    int percent=100;
+};
+using AudioMix=std::array<ChannelVolume,4>;
 struct PlaybackStatus {
     PlaybackState state = PlaybackState::Muted;
     std::string message = "默认静音；取消静音后点击播放";
@@ -80,9 +86,13 @@ public:
     void selectMusic(const std::string& relative);
     void toggleMusic();
     void playSfx(const std::string& relative);
+    void previewSfx(const std::string& relative,ChannelVolume preview);
     void setMuted(bool muted);
     void setSfxEnabled(bool enabled);
-    bool sfxEnabled() const { return sfxEnabled_; }
+    bool sfxEnabled() const { return mix_[size_t(AudioChannel::Effects)].enabled; }
+    const AudioMix& audioMix() const { return mix_; }
+    void setAudioMix(AudioMix mix);
+    double channelGain(AudioChannel channel) const;
     void setVolume(double volume);
     void stopAll();
     bool hasResource(const std::string& relative) const;
@@ -108,6 +118,7 @@ private:
     bool readAudio(const std::string& relative, bool wav, std::vector<uint8_t>& bytes);
     const std::vector<uint8_t>* loadCachedSfx(const std::string& relative);
     void startMusic();
+    void playSfxAt(const std::string& relative,const ChannelVolume* preview);
     void applyPolicy();
     void setStatus(PlaybackState state, const char* message);
     void retirePlayer(std::unique_ptr<AudioPlayback>& player);
@@ -119,10 +130,11 @@ private:
     ResourceRoot root_;
     AudioFactory& factory_;
     AudioPolicy policy_;
-    bool sfxEnabled_ = true;
+    AudioMix mix_{};
     std::string selectedMusic_ = "Audio/Music/MENU1-San_Xuan.mp3";
     std::unique_ptr<AudioPlayback> music_;
     std::array<std::unique_ptr<AudioPlayback>, kSfxPoolSize> sfxPool_{};
+    std::array<AudioChannel,kSfxPoolSize> sfxChannels_{};
     uint64_t nextTicket_ = 0;
     uint64_t musicTicket_ = 0;
     std::array<uint64_t, kSfxPoolSize> sfxTickets_{};

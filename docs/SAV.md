@@ -1849,7 +1849,7 @@ The MAP scenario supplies region, food override and road endpoints. `52C9C0` res
 - `reused-house-registry-removal`: 42D70E removes replaced house; trace destructor and N=871 capacity.
 - `destroyed-building-slot-unreserved`: 5EF4F0 leaves destroyed slot 5 reusable at N=790; trace reservation.
 - `trader-station-no-eligible-goods`: 5DB80F/5DB837 return zero at zoom2 N=706; verify other trade policies.
-- `house6-road-virtual`: type 6 shares type 7 road virtual; house (32,38) downgraded in place. Trace 4BA580/4BA370.
+- `house6RoadVirtualHypothesis` remains in the checkpoint for compatibility. DATA1024 maps housing tiers 2 through 17 through 5188B0 and 42D480 to 7ABA38+D0. The 426D80 callback preserves the road cell offset for every tier.
 - `trader-export-limit-no-candidate`: capped resource has no candidate; trace 5DE6A0 at N=9553 refusal.
 - `flame-speed3-clock-eligible`: speed-3 flames advance each update; flag set N=638–643. Trace longer timing.
 - `farmer-host-clock-elapsed`: per-allocation host clock; verify rate/epoch against original reads.
@@ -1864,6 +1864,24 @@ The MAP scenario supplies region, food override and road endpoints. `52C9C0` res
 - `stall-food-pickup-empty`: unbound selections find no food; trace those selections.
 - `stall-companion-credit`: 100 units return to same-quality bay; trace 4D2AF9/Market+260 with mixed grades.
 - Other assumptions: [SAV.md](docs/SAV.md#save-pair-fidelity-and-historical-hypotheses).
+
+## City19 display records
+
+### Market menus
+
+For common building version 5, the type-specific tail starts 182 bytes after the version word's address. In markets 59 and 60 the version at tail +216 is 6. Signed 32-bit words at +254 and +258 supply the dish and seasoning. DATA1024 loads them at `544FF2` and `545002` into runtime offsets `+0x178` and `+0x17C`. The reader at `5460DC` indexes text group 188. A seasoning of −1 is absent. The preceding word at `+0x174` is independent of the dish.
+
+The read-only display checks the market slot, coordinates, quality and a nonempty resource-28 bay against the source. A new delivery invalidates the saved selection. The current contents of another building do not identify the delivered meal.
+
+### Historical messages
+
+`HYPOTHESIS(sav-message-history)` locates the first signed 16-bit year at decoded payload length minus 927564 in six Xia saves. Each of the 1000 possible records advances by 64 bytes. Relative to the year, the message ID and sequence are unsigned 16-bit values at +2 and +4, followed by a binary flag at +6 and a zero-based month at +7. The 32-bit count is at the first year plus 64000 minus 8, followed by a 32-bit sequence counter. Observed counts include 1, 2 and 4. The display reverses newest-first records into arrival order. An inconsistent count, flag, month or message range suppresses the import. This journal is separate from the 150 scheduled events and cannot grant rewards.
+
+### Scenario worship and city ground
+
+The last 18 bytes of the 1479-byte Scenario6 payload contain version 1, four worship bytes and twelve deity bytes (`52D1B5` to `52C480`). PAK and SAV readers validate both versions and the binary flags. Legacy checkpoint recovery uses the verified source only for the recognized invalid flag pattern.
+
+Live type 161 occupies one ground tile. DATA1024 `540360` selects terrain code `0x612 + (randomByte & 7)`. The tile retains a selectable owner until demolition.
 
 ## Markerless Scenario6 terrain profile
 

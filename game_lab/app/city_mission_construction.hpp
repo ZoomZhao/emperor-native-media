@@ -40,6 +40,9 @@ inline unsigned cityMissionStructureRow(unsigned type) {
         126,11,203,48,49,44,47,42,43,45,46,53,59,60,54,58,211,212,213,
         214,215,217,216,218,219,72,207,208,124,127,113,111,115,116,117,118,
         119,120,121,122,231,209,110,125,123,210,131,129,130,226,220,221,224,225,223,75};
+    // HYPOTHESIS(irrigation-menu-permission): the pump and channel
+    // share one group and Scenario6 has no separate channel permission.
+    if(type==202)return 3;
     if(type==56)return 16;  // Trade Buildings: both trade station and quay.
     if(type==232)return 41; // Residential Walls: gates form where they cross roads.
     if(!type)return 0;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "map_surface.hpp"
+#include "../original_building_catalog.hpp"
 #include "../original_static_base_slice.hpp"
 #include "city_mission_construction.hpp"
 #include "../original_pak.hpp"
@@ -32,6 +33,46 @@ OriginalMapCamera integerSceneCamera(OriginalMapCamera camera){
 // that capacity to the parent policy. The food descriptor has +18 == 0.
 int stallCapacity(unsigned resource){return resource==28?800:400;}
 
+// 591560 reads runtime House+12h. The wire omits one alignment
+// byte, so use the same goods word as the monthly consumption service.
+// Recount once on loading older campaign saves. Do not run the storage
+// service, spend a turn or change the food in a house to refresh the HUD.
+void bindCampaignFoodStatistics(OriginalCombinedState& city){
+    if(!city.buildingContext)return;
+    auto& c=*city.buildingContext;
+    if(c.normalizedHouseGoods)return;
+    c.normalizedHouseGoods=true;
+    if(!c.cityDerived||!c.foodCalls)return;
+    auto& d=*c.cityDerived;
+    int32_t total=0;
+    for(const auto& [slot,record]:city.buildings){
+        const auto& i=record.state.inputs;
+        if(!i.house||!i.residents||(i.alive!=1&&i.alive!=3))continue;
+        const auto food=originalHouseGoodsWord(i.house->data(),i.house->size(),0);
+        if(!food)return;
+        total=originalBuildingAdd32(total,*food);
+    }
+    for(size_t r=1;r<d.millFood.size();++r)total=originalBuildingAdd32(total,d.millFood[r]);
+    d.food=total;
+    d.foodMonths=d.foodConsumption>0?total/d.foodConsumption:int32_t(total>0);
+}
+
+// Both Xia tutorial SAVs list only local goods, despite visible offers
+// elsewhere. Xia II keeps its old mill orders and gives each new mill
+// two 16-load allowances. A stocked bay is always listed independently.
+bool xiaLocalStorage(const OriginalCampaignIdentity& campaign){
+    return campaign.currentMission<=1&&campaign.relativePath=="Campaigns/1 Xia Dynasty - Tutorials.pak";
+}
+void bindXiaOpeningGoods(OriginalCombinedState& city,const OriginalCampaignIdentity& campaign){
+    if(!xiaLocalStorage(campaign)||!city.buildingContext)return;
+    auto& c=*city.buildingContext;
+    if(!c.empireProduction||!c.warehouseFoodFlags||!c.warehouseResourceFlags)return;
+    for(size_t r=1;r<=27;++r){
+        const auto local=c.empireProduction->at(r);
+        c.warehouseResourceFlags->at(r)=local;
+        if(r<c.warehouseFoodFlags->size())c.warehouseFoodFlags->at(r)=local;
+    }
+}
 void restorePlayerMarketLimits(OriginalCombinedState& city,const OriginalBuildingProfile& original){
     if(!city.figures.buildings||!city.figures.goods||!city.buildingContext)return;
     for(auto& [slot,market]:*city.figures.buildings){
@@ -51,6 +92,42 @@ void restorePlayerMarketLimits(OriginalCombinedState& city,const OriginalBuildin
     city.buildingContext->goods=city.figures.goods;
     city.buildingContext->buildingLinks=city.figures.buildings;
 }
+// Shrines and academies dispatch from a direct edge, independently of the
+// wider search used to hire workers. A corner road cannot host a priest.
+bool playerWorshipService(unsigned type){return type==214||type==215||type==219;}
+
+void restorePlayerWorshipExits(OriginalCombinedState& city){
+    if(!city.buildingContext||!city.rebuiltMovementTerrain)return;
+    auto& c=*city.buildingContext;
+    if(!c.buildings||!c.buildingInputs||!c.poolRoadSelected||!c.poolHookRoadAccess||!c.poolRoadAccess||
+       !c.poolRoadReachable||!c.cropBase||!c.roadEndpoints||!c.terrainOwners||!c.irrigation||!c.movement)return;
+    std::optional<OriginalBuildingRoadInputs> inputs;
+    for(const auto& [slot,f]:*c.buildings){
+        if(!playerWorshipService(f.type)||!c.poolRoadSelected->count(slot)||c.poolRoadSelected->at(slot)||
+           !c.poolRoadAccess->count(slot)||!c.poolHookRoadAccess->count(slot)||!c.buildingInputs->count(slot))continue;
+        const auto alive=c.buildingInputs->at(slot).alive;
+        if(alive!=1&&alive!=3)continue;
+        // Older .emworld files may have been saved after a road was added
+        // but before a dispatch exit was ever selected. Do not replace a
+        // valid saved selection or run a simulation step during restoration.
+        if(!inputs){
+            const int64_t entry=int64_t(*c.cropBase)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
+            if(entry<0||entry>=51984)return;
+            auto d=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
+            if(!d)return;
+            auto& roads=inputs.emplace();roads.cropBase=*c.cropBase;roads.terrain=*city.rebuiltMovementTerrain;
+            roads.owners=*c.terrainOwners;roads.distance=std::move(*d);roads.networks=c.roadNetworks;
+            roads.rankedNetworks=c.rankedNetworks;roads.ownerTypes=c.irrigation->ownerTypes;
+            roads.savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
+        }
+        const auto hook=originalBuildingHouseRoadAccess(f,*inputs,false);
+        if(!hook||!hook->selected)continue;
+        const auto road=originalBuildingRoadAccess(f,*inputs);if(!road)continue;
+        c.poolRoadAccess->at(slot)=*road;c.poolHookRoadAccess->at(slot)=*hook;
+        c.poolRoadSelected->at(slot)=true;(*c.poolRoadReachable)[slot]=road->distance!=0;
+    }
+}
+
 // Earlier player placements kept dry ground mask 0x10 on paved cells.
 // Replace that exact old mask only at cells still owned by the built market.
 void restorePlayerMarketMovement(OriginalCombinedState& city,OriginalFigureUpdateContext& initial,
@@ -513,6 +590,9 @@ struct AppMapSurface::Playback {
     bool victoryProceeded=false;
     mutable std::optional<bool> campaignTerminal;
     AppCityNotifications notifications;
+    std::vector<AppCityHistoryEntry> history;
+    struct SavedMenu {int dish,seasoning,quality;uint32_t amount;uint16_t x,y;};
+    std::map<size_t,SavedMenu> savedMenus;
     std::map<uint32_t,SG3Archive> archives;
     std::map<uint32_t,const SG3Archive*> refs;
     OriginalBuildingEmployment employment;
@@ -992,6 +1072,50 @@ static bool validXiaCarry(const std::vector<uint8_t>& package,const OriginalCamp
         [](const auto& a,const auto& b){return a.kind==b.kind&&a.selector==b.selector&&a.target==b.target;}))return false;
     error.clear();return true;
 }
+// A demolition changes the building inputs first. The combined simulation
+// copies its own slots back over those inputs at the start of every update.
+// Keep the inactive slot until the normal allocator reuses its identity.
+static void retirePlayerSlot(OriginalCombinedState& city,size_t slot){
+    auto& c=*city.buildingContext;
+    auto& b=city.buildings.at(slot).state;
+    auto& link=city.figures.buildings->at(slot);
+    // A paused game can be saved before the next figure pass. Retire
+    // both copies of each shared field now, including occupied houses.
+    // Preserve fields updated by figures since the last building pass.
+    b.inputs.alive=link.alive=0;
+    b.inputs.houseInUse=link.accepting=0;
+    b.inputs.enabled=link.destinationEnabled=0;
+    if(originalBuildingIsHouse(b.building.type))
+        b.inputs.residents=link.residents=c.buildingInputs->at(slot).residents;
+    c.buildingInputs->at(slot)=b.inputs;
+    if(c.buildingLinks)(*c.buildingLinks)[slot]=link;
+    city.postFigureRegistry.at(slot).live0x04=0;
+    if(originalBuildingIsHouse(b.building.type)&&city.figures.services&&city.figures.services->population&&c.populationTotal){
+        city.figures.services->population->total=*c.populationTotal;
+        if(c.populationPeak)city.figures.services->population->peak=*c.populationPeak;
+    }
+}
+
+// Older App saves could still contain a live one-cell ruin after a player
+// cleared it. Require the demolition record and a different terrain owner.
+// An actual ruin still on the map, or a slot reused for a new building,
+// must retain its current identity.
+static void retireClearedRuins(OriginalCombinedState& city){
+    if(!city.buildingContext||!city.figures.buildings)return;
+    auto& c=*city.buildingContext;
+    if(!c.disasters||!c.terrainOwners||!c.buildingInputs||!c.cropBase)return;
+    for(auto slot:c.disasters->destroyedBuildings){
+        auto found=city.buildings.find(slot);
+        if(found==city.buildings.end())continue;
+        const auto& b=found->second.state;
+        if(b.building.type!=161||b.building.size!=1||!b.inputs.alive)continue;
+        const size_t cell=*c.cropBase+228u*b.building.y+b.building.x;
+        if(cell>=c.terrainOwners->size()||c.terrainOwners->at(cell)==slot)continue;
+        c.buildingInputs->at(slot).alive=0;
+        retirePlayerSlot(city,slot);
+    }
+}
+
 bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalCombinedProcessInputs& played,std::string& error){
     try{
         error=originalAppWorldIssue(a);if(!error.empty())return false;const auto& s=a.world;
@@ -1077,6 +1201,15 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
                 error=candidate.error_;return false;
             }
             v1Eligible=source->checkpointEligible;
+            // A pre-fix SAV import may contain the old Scenario6 prefix
+            // instead of its nested flags. As for PAK, only repair a
+            // non-boolean signature that matches the bound file exactly.
+            if(source->save.sizeOffset>=28&&source->save.sizeOffset<=source->payload.size()&&
+               source->payload.size()-(source->save.sizeOffset-28)>=1479){
+                const auto begin=source->payload.begin()+source->save.sizeOffset-28;
+                legacyReligionSource.emplace(begin,begin+1479);
+                campaignReligion=originalCampaignReligionFlags(*legacyReligionSource);
+            }
             const auto& sourceCampaign=candidate.playback_->campaign;
             if(a.campaign&&sourceCampaign&&a.campaign->relativePath==sourceCampaign->relativePath&&
                a.campaign->currentMission!=sourceCampaign->currentMission){
@@ -1089,6 +1222,8 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
                 if(carried&&!selected){error="world_restore_campaign_mission";return false;}
                 if(carried&&!validXiaCarry(package,*a.campaign,sourceCampaign->currentMission,*selected,s.city,error))return false;
                 if(selected&&(carried||selected->savedCitySource==sourceCampaign->currentMission)){
+                    legacyReligionSource.reset();
+                    candidate.playback_->history.clear();candidate.playback_->savedMenus.clear();
                     savedCitySource=selected->savedCitySource;
                     bindDiplomacyRoutes(*selected);
                     candidate.playback_->campaign=a.campaign;
@@ -1131,6 +1266,9 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             error="world_restore_resource_image_bases";return false;}
         if(!bindPalaceFoundationDurations(root_,p->combined)||
            (p->combined.palaceWork&&!candidate.loadPalaceArchive())){error="palace_foundation_asset_inputs";return false;}
+        if(a.construction)retireClearedRuins(p->combined);
+        if(a.opening&&p->campaign)bindXiaOpeningGoods(p->combined,*p->campaign);
+        if(p->campaign)bindCampaignFoodStatistics(p->combined);
         if(a.construction){
             if(p->combined.buildingContext){for(const auto& b:a.construction->footprints){
                 if(b.type==53)originalBuildingRepairDuplicateMillGoods(*p->combined.buildingContext,b.slot);
@@ -1138,6 +1276,7 @@ bool AppMapSurface::restoreAppWorld(const OriginalAppWorld& a,const OriginalComb
             }}
             if(a.opening)restorePlayerMarketLimits(p->combined,p->buildings);
             restorePlayerMarketMovement(p->combined,p->initial,p->buildings,a.construction->footprints);
+            restorePlayerWorshipExits(p->combined);
             const auto& built=*a.construction;p->playerConstruction=true;p->seed=built.seed;
             p->buildings.footprints=built.footprints;p->buildings.slotTypes=built.slotTypes;
             p->buildings.liveTypeCounts=built.liveTypeCounts;p->buildings.liveSizedRecords=built.liveSizedRecords;
@@ -1172,6 +1311,38 @@ bool AppMapSurface::publishRestoredWorld(AppMapSurface& candidate,std::unique_pt
     // Check pixels before installing the playback: this render must not touch
     // the camera, the revision or the saved-camera effect viewport.
     candidate.terrain_=s.terrain.map;candidate.state_=s.terrain.state;candidate.savedBuildings_=s.scene.shown;
+    // Older player checkpoints can lack the placement for an occupied
+    // house after an unrelated demolition. Recover only that lost drawing
+    // from the still-owned seed plot, without advancing the paused city.
+    if(p->playerConstruction&&p->combined.buildingContext&&p->combined.buildingContext->disasters&&
+       !p->combined.buildingContext->disasters->destroyedBuildings.empty()&&p->combined.figures.cropBase){
+        auto& shown=*candidate.savedBuildings_;
+        for(const auto& plot:p->seed.placed){
+            const auto& old=plot.footprint;
+            if(!originalBuildingIsHouse(old.type)||p->chainSelections.count(old.slot))continue;
+            const auto found=p->combined.buildings.find(old.slot);
+            if(found==p->combined.buildings.end())continue;
+            const auto& b=found->second.state;
+            const auto& f=b.building;
+            if((b.inputs.alive!=1&&b.inputs.alive!=3)||!b.inputs.residents||!originalBuildingIsHouse(f.type)||
+               f.x!=old.x||f.y!=old.y||old.size!=f.size||(old.type<11)!=(f.type<11)||
+               std::any_of(shown.placed.begin(),shown.placed.end(),[&](const auto& item){
+                   return item.footprint.slot==old.slot;
+               }))continue;
+            const auto parts=bindOriginalBuildingComponents(f,"DATA/China_General.sg3",p->general);
+            if(!parts||parts->size()!=1||parts->front().binding.physicalId<201)continue;
+            auto repaired=plot;repaired.footprint=f;repaired.components=*parts;repaired.binding=parts->front().binding;
+            const auto& owners=p->combined.figures.buildingOwners;
+            std::vector<size_t> cells;
+            for(unsigned y=0;y<originalFootprintHeight(f);++y)for(unsigned x=0;x<originalFootprintWidth(f);++x){
+                const size_t cell=*p->combined.figures.cropBase+(f.y+y)*228+f.x+x;
+                if(cell<owners.size()&&owners[cell]==f.slot)cells.push_back(cell);
+            }
+            if(cells.size()!=size_t(originalFootprintWidth(f))*originalFootprintHeight(f))continue;
+            for(auto cell:cells)shown.surface.image.at(cell)=(repaired.binding.tileset<<14)|(repaired.binding.physicalId-201);
+            p->chainSelections.emplace(f.slot,repaired);shown.placed.push_back(std::move(repaired));
+        }
+    }
     auto camera=s.camera.value_or(OriginalMapCamera{});if(!s.camera){camera.width=256;camera.height=192;camera.centerX=camera.centerY=double(side)/2;}
     const auto view=candidate.renderSavedBuildings(camera);if(!view.image.valid()||view.bases.decodeFailures||view.overlayDecodeFailures||view.overlayInvalid||view.groundUnresolved){error="world_restore_pixels";return false;}
     if(p->openingBinding){if(!verifyOriginalCampaignOpening(root_,*p->openingBinding,error))return false;}
@@ -1255,6 +1426,24 @@ bool AppMapSurface::prepareCityPlaybackCandidate(const OriginalSaveResult& save,
     const auto notifications=AppCityNotifications::fromSaved(*combined->scenarioMessages);
     if(!notifications){error_="app_saved_notifications_invalid";return false;}
     playback->notifications=*notifications;
+    playback->history=appCitySavedHistory(payload);
+    // Market6: 544FF2 and 545002 load +178 and +17C. 5460DC
+    // reads group 188 at the saved indices, skipping the -1 seasoning.
+    for(const auto& f:save.buildings.footprints)if((f.type==59||f.type==60)&&f.imageInputs){
+        size_t at=f.recordOffset;
+        if(at>payload.size()||payload.size()-at<6)continue;
+        const auto tag=detail::u16(payload.data()+at);at+=2;
+        if(tag==0xffff)at+=4+detail::u16(payload.data()+at+2);
+        else if(tag<0x8000)continue;
+        if(at>payload.size()||payload.size()-at<182+266||detail::u16(payload.data()+at)!=5)continue;
+        const auto* tail=payload.data()+at+182;
+        if(detail::u16(tail+216)!=6)continue;
+        const int dish=originalBuildingI32(detail::u32(tail+254)),seasoning=originalBuildingI32(detail::u32(tail+258));
+        if(dish<0||dish>=135||seasoning< -1||seasoning>=135)continue;
+        for(unsigned i=0;i<6;++i)if(detail::u32(tail+134+14*i)==28)
+            playback->savedMenus[f.slot]={dish,seasoning,originalBuildingI32(detail::u32(tail+242)),
+                detail::u32(tail+138+14*i),f.x,f.y};
+    }
     playback->resourceRoot=root_.resolve("");playback->buildingModelText=buildingText;
     std::vector<uint8_t> figureModel;if(!detail::readFile(root_.resolve("Model/EmperorFigureModels.txt"),100000,figureModel))return false;
     playback->figureModelText=std::string(figureModel.begin(),figureModel.end());
@@ -1319,6 +1508,8 @@ bool AppMapSurface::prepareCampaignOpening(const OriginalMapSource& source,unsig
         if(!candidate.bindCampaignFigureArchives(*p)){error_=candidate.error_;return false;}
         p->loadHypotheses=true;
         p->campaign=OriginalCampaignIdentity{source.relativePath,0};
+        bindXiaOpeningGoods(*city,*p->campaign);
+        bindCampaignFoodStatistics(*city);
         p->missionStructures=cityMissionStructureFlags(mission->scenario);
         p->save.snapshotRevision=binding->assets.legacyRevision;
         p->openingBinding=std::move(binding);p->worldPolicy=policy;
@@ -2838,8 +3029,9 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
             // 5566CB -> 4AFE60 -> 555190 initializes eight 400-unit bays.
             // The food-list count chooses the per-resource limit. The existing
             // saved classification supplies that list for this city.
-            // HYPOTHESIS(player-mill-food-list): existing food flags equal the
-            // refreshed 5DC860 food list; compare a fresh original placement.
+            // The two opening Xia missions match fresh original placements.
+            // HYPOTHESIS(player-mill-food-list): in later missions, the saved
+            // flags continue to match the refreshed 5DC860 list.
             OriginalFigureStoragePolicy policy;
             unsigned foods=0;for(unsigned r=1;r<=9;++r)foods+=c.warehouseFoodFlags->at(r)!=0;
             const int limit=foods==0?0:foods==1?3200:foods==2?1600:foods==3?1200:800;
@@ -2862,6 +3054,7 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
             // production and partner access fields stand in for the empire
             // queries. 5DCA16/5DCA39 set available flags without clearing
             // an earlier city's or an earlier year's retained values.
+            const bool localOnly=candidate->campaign&&xiaLocalStorage(*candidate->campaign);
             const auto traded=[&](unsigned resource){
                 return std::any_of(c.trade->partners.begin(),c.trade->partners.end(),[&](const auto& partner){
                     return partner.access.buy[resource]||partner.access.sell[resource];
@@ -2870,10 +3063,10 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
             for(unsigned r=0;r<=28;++r){
                 const bool known=c.warehouseResourceFlags->at(r)||c.empireProduction->at(r)||
                     c.unavailableResources->at(r)!=0;
-                bool accessible=known||traded(r)||eventResources[r];
+                bool accessible=localOnly?bool(c.empireProduction->at(r)):(known||traded(r)||eventResources[r]);
                 if((r==15&&traded(16))||(r==23&&traded(22)))accessible=false;
                 if(r>=1&&r<=27&&accessible)c.warehouseResourceFlags->at(r)=1;
-                if(r>=1&&r<=9&&known)c.warehouseFoodFlags->at(r)=1;
+                if(r>=1&&r<=9&&known&&accessible)c.warehouseFoodFlags->at(r)=1;
                 policy.accept[r]=uint8_t(r<=9||r==28||!accessible);
                 policy.trade[r]=9;policy.limit[r]=int16_t(8*400);
             }
@@ -3018,6 +3211,22 @@ bool AppMapSurface::stagePlayerBuilding(Playback* candidate,OriginalBuildingScen
         if(placedSlot)*placedSlot=slot;
         return true;
     }catch(const std::exception&){return false;}
+template<size_t N>
+bool AppMapSurface::allocateMarketSlots(Playback& candidate,OriginalBuildingScene& scene,std::array<size_t,N>& slots){
+    auto& city=candidate.chainCombined;auto& c=*city.buildingContext;
+    // 4B24C9 allocates the parent through 42D540 with zero count and slot;
+    // 5428B0 then allocates each stall in 857828 order (542AF4) and the
+    // entertainment record (542CAD) the same way. Each record takes the
+    // first inactive slot at its turn, reclaimed or not, without adjacency.
+    if(*c.disasters->buildingSerial>UINT32_MAX-N)return false;
+    auto& free=*c.disasters->freeBuildingSlots;
+    for(auto& slot:slots){const auto next=originalBuildingNextSlot(c);if(!next)return false;slot=next->first;
+        if(slot>=4000||slot>=city.postFigureRegistry.size()||slot>=candidate.buildings.slotTypes.size()||slot>=c.irrigation->ownerTypes.size())return false;
+        if(next->second){if(!releaseReusedBuildingSlot(candidate,scene,slot))return false;continue;}
+        if(free.empty()||free.front()!=slot||city.buildings.count(slot)||c.buildings->count(slot)||c.buildingInputs->count(slot)||city.figures.buildings->count(slot))return false;
+        free.erase(free.begin());}
+    return true;
+}
 bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
     if(missionConstructionRefusal(59)!=AppMissionConstructionRefusal::None)return false;
     try{
@@ -3034,10 +3243,9 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
            !c.buildingModels||!c.buildingModels->count(59)||!c.employmentModel||!c.goodsRecords||!c.treasury||
            !originalPlayerConstructionFunds(*c.treasury)||!scene.surface.valid()||!candidate->seed.surface.valid())return false;
         const auto layout=originalPlayerMarketLayout(orient);if(!layout||unsigned(x)+layout->width>*c.activeSide||unsigned(y)+layout->height>*c.activeSide)return false;
-        auto& free=*c.disasters->freeBuildingSlots;const auto first=originalBuildingNextSlot(c);
-        if(!first||first->second||free.size()<6||*c.disasters->buildingSerial>UINT32_MAX-6)return false;
-        const size_t parent=first->first;for(unsigned n=0;n<6;++n)
-            if(free[n]!=parent+n||free[n]>=4000||city.buildings.count(free[n])||c.buildings->count(free[n])||city.figures.buildings->count(free[n]))return false;
+        std::array<size_t,6> slots{};
+        if(!allocateMarketSlots(*candidate,scene,slots))return false;
+        const size_t parent=slots[0];
         const size_t origin=*c.cropBase+size_t(y)*228+x;if(origin>=51984||c.terrainRandom->size()!=51984||c.roadNetworks.size()!=51984)return false;
         const int64_t entry=int64_t(*c.cropBase)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
         if(entry<0||entry>=51984)return false;const auto distance=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
@@ -3049,7 +3257,7 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
             mi.marketRandom[dy*layout->width+dx]=c.terrainRandom->at(at);mi.marketDraw[dy*layout->width+dx]=c.resourceGrowth->surface.draw.at(at);}
         std::array<OriginalBuildingFootprint,4> children;std::array<uint16_t,4> ids{};
         auto profile=candidate->buildings;
-        for(unsigned n=0;n<4;++n){auto& f=children[n];ids[n]=uint16_t(parent+n+1);mi.marketStalls[n]=ids[n];
+        for(unsigned n=0;n<4;++n){auto& f=children[n];ids[n]=uint16_t(slots[n+1]);mi.marketStalls[n]=ids[n];
             f.slot=ids[n];f.type=62;f.x=uint16_t(x+layout->stalls[n].first);f.y=uint16_t(y+layout->stalls[n].second);f.size=2;
             f.imageInputs.emplace();f.imageInputs->gridIndex=*c.cropBase+f.x+228u*f.y;f.imageInputs->randomByte=c.terrainRandom->at(f.imageInputs->gridIndex);
             profile.slotTypes[f.slot]=62;profile.footprints.push_back(f);}
@@ -3071,7 +3279,7 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
         std::fill_n(storage.accept.begin(),29,uint8_t(4));
         c.goodsRecords->at(policy)={int16_t(parent),1,storage.accept};goods.policies[policy]=storage;c.goods=goods;
         if(!originalPlayerMarketStamp(c,x,y,uint16_t(parent),ids,orient,images)||!originalPlayerBuildingCharge(c,c.buildingModels->at(59)[0]))return false;
-        for(unsigned n=0;n<6;++n){const size_t slot=parent+n;const unsigned type=n==0?59:n<5?62:71;
+        for(unsigned n=0;n<6;++n){const size_t slot=slots[n];const unsigned type=n==0?59:n<5?62:71;
             OriginalBuildingFootprint f;if(n==0)f=market;else if(n<5)f=children[n-1];else {f.slot=slot;f.type=71;f.size=2;
                 f.x=uint16_t(x+layout->entertainment.first);f.y=uint16_t(y+layout->entertainment.second);
                 f.imageInputs.emplace();f.imageInputs->gridIndex=*c.cropBase+f.x+228u*f.y;}
@@ -3103,7 +3311,7 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
         for(unsigned n=0;n<4;++n){const auto binding=bindOriginalBuildingBaseImage(children[n],"DATA/China_General.sg3",candidate->general);if(!binding)return false;
             OriginalBuildingPlacement child{children[n],*binding,children[n].x,uint32_t(children[n].y+1),{{*binding,0,0,2}}};
             candidate->seed.placed.push_back(child);scene.placed.push_back(child);candidate->chainSelections[ids[n]]=child;}
-        OriginalBuildingObjectSource object{71,uint16_t(x+layout->entertainment.first),uint16_t(y+layout->entertainment.second),2,parent+5,0,
+        OriginalBuildingObjectSource object{71,uint16_t(x+layout->entertainment.first),uint16_t(y+layout->entertainment.second),2,slots[5],0,
             uint32_t(*c.cropBase+x+layout->entertainment.first+228u*(y+layout->entertainment.second)),uint32_t(parent),uint8_t(0)};
         const auto overlays=bindOriginalEntertainmentOverlays(object,candidate->buildings,candidate->general);if(!overlays)return false;
         candidate->seed.overlays.insert(candidate->seed.overlays.end(),overlays->begin(),overlays->end());scene.overlays.insert(scene.overlays.end(),overlays->begin(),overlays->end());
@@ -3117,7 +3325,7 @@ bool AppMapSurface::placeMarket(uint16_t x,uint16_t y,unsigned orientation){
             for(auto* surface:{&candidate->seed.surface,&scene.surface}){surface->terrain[at]=c.terrain->at(at);surface->image[at]=c.resourceGrowth->surface.image[at];
                 surface->draw[at]=c.resourceGrowth->surface.draw[at];surface->subTile[at]=c.resourceGrowth->surface.subTile[at];}
             candidate->seed.buildingOccupancy[at]=scene.buildingOccupancy[at]=1;}
-        free.erase(free.begin(),free.begin()+6);*c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(parent+5));
+        *c.highestBuildingSlot=std::max(*c.highestBuildingSlot,uint32_t(*std::max_element(slots.begin(),slots.end())));
         c.buildingLinks=city.figures.buildings;city.figures.passability=c.movement;city.figures.movementMasks=c.movement->cells;
         candidate->chainInitial=city.figures;return publishBuiltScene(std::move(candidate),std::move(scene));
     }catch(const std::exception&){return false;}
@@ -3137,17 +3345,8 @@ bool AppMapSurface::placeGrandMarket(uint16_t x,uint16_t y){
            !c.buildingModels||!c.buildingModels->count(60)||!c.employmentModel||!c.goodsRecords||!c.treasury||
            !originalPlayerConstructionFunds(*c.treasury)||!scene.surface.valid()||!candidate->seed.surface.valid())return false;
         const auto layout=originalPlayerGrandMarketLayout(0);if(!layout||unsigned(x)+layout->width>*c.activeSide||unsigned(y)+layout->height>*c.activeSide)return false;
-        // 4B24C9 allocates the parent through 42D540 with zero count and slot;
-        // 5428B0 then allocates each stall in 857828 order (542AF4) and the
-        // entertainment record (542CAD) the same way. Each record takes the
-        // first inactive slot at its turn, reclaimed or not, without adjacency.
-        if(*c.disasters->buildingSerial>UINT32_MAX-8)return false;
-        auto& free=*c.disasters->freeBuildingSlots;std::array<size_t,8> slots{};
-        for(auto& slot:slots){const auto next=originalBuildingNextSlot(c);if(!next)return false;slot=next->first;
-            if(slot>=4000||slot>=city.postFigureRegistry.size()||slot>=candidate->buildings.slotTypes.size()||slot>=c.irrigation->ownerTypes.size())return false;
-            if(next->second){if(!releaseReusedBuildingSlot(*candidate,scene,slot))return false;continue;}
-            if(free.empty()||free.front()!=slot||city.buildings.count(slot)||c.buildings->count(slot)||c.buildingInputs->count(slot)||city.figures.buildings->count(slot))return false;
-            free.erase(free.begin());}
+        std::array<size_t,8> slots{};
+        if(!allocateMarketSlots(*candidate,scene,slots))return false;
         const size_t parent=slots[0];
         const size_t origin=*c.cropBase+size_t(y)*228+x;if(origin>=51984||c.terrainRandom->size()!=51984||c.roadNetworks.size()!=51984)return false;
         const int64_t entry=int64_t(*c.cropBase)+c.roadEndpoints->at(0)+228LL*c.roadEndpoints->at(1);
@@ -3493,16 +3692,14 @@ bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
             if(entry<0||entry>=51984)return false;
             const auto distances=originalBuildingRoadDistances(c.movement->cells,uint32_t(entry));
             if(!distances)return false;
-            // HYPOTHESIS(player-farm-first-road): a farm placed before its
-            // first adjacent road needs both selectors used by placement.
-            // Refreshing distance alone can hire workers but leaves the
-            // farmer/cart dispatch gate closed. Don't move existing exits.
+            // A road placed beside a building must refresh both cached exits.
+            // The old rescan covered crop holds and silk sheds only, which
+            // left mills and service towers staffed but permanently unable to
+            // dispatch after the player added their first road.
             if(c.buildings&&c.poolRoadSelected&&c.poolHookRoadAccess)for(const auto& [slot,f]:*c.buildings){
-                // HYPOTHESIS(player-silk-first-road): the 4ACFC0 rescan
-                // runs 426DF0 for existing sheds. Refresh the cached inputs
-                // now, leaving publication of the live fields to phase 21.
-                // poolRoadAccess.selected can also mean a non-road fallback.
-                if((!originalCropHold(f.type)&&f.type!=47)||!c.poolRoadSelected->count(slot)||c.poolRoadSelected->at(slot))continue;
+                const bool refreshDispatch = originalCropHold(f.type)||playerWorshipService(f.type)||f.type==47||
+                    f.type==53||f.type==54||f.type==58||f.type==72||f.type==124||f.type==127;
+                if(!refreshDispatch||!c.poolRoadSelected->count(slot)||c.poolRoadSelected->at(slot))continue;
                 const int dx=int(x)-f.x,dy=int(y)-f.y;
                 if(!(((dx==-1||dx==f.size)&&dy>=0&&dy<f.size)||
                      ((dy==-1||dy==f.size)&&dx>=0&&dx<f.size)))continue;
@@ -3514,6 +3711,22 @@ bool AppMapSurface::placeRoad(uint16_t x,uint16_t y){
                 if(!road||!adjacent)return false;
                 c.poolRoadAccess->at(slot)=*road;c.poolHookRoadAccess->at(slot)=*adjacent;
                 c.poolRoadSelected->at(slot)=adjacent->selected;
+                if(c.storageRoadStatus&&(f.type==53||f.type==54||f.type==58)){
+                    uint8_t status=adjacent->selected?1:0;
+                    if(!status&&f.type==53){
+                        auto wider=f;wider.size=5;
+                        const auto fallback=originalBuildingHouseRoadAccess(wider,roads,false);
+                        if(!fallback)return false;
+                        if(fallback->selected)status=2;
+                    }
+                    if(!status&&f.type==54&&f.size!=3){
+                        auto model=f;model.size=3;
+                        const auto fallback=originalBuildingHouseRoadAccess(model,roads,false);
+                        if(!fallback)return false;
+                        if(fallback->selected)status=2;
+                    }
+                    (*c.storageRoadStatus)[slot]=status;
+                }
             }
             // Phase 21 reads these cached exits. Joining roads can change
             // the network of an existing entrance at the same coordinates.
@@ -3597,6 +3810,11 @@ bool AppMapSurface::clearTrees(uint16_t x,uint16_t y){
             };
             const auto dem=originalPlayerDemolishCell(c,x,y,selectGround,selectRoad);
             if(dem.refusal!=OriginalPlayerDemolishRefusal::None)return false;
+            for(auto slot:dem.retiredSlots){
+                retirePlayerSlot(city,slot);
+                candidate->chainPhases.erase(slot);
+                candidate->chainSelections.erase(slot);
+            }
             demolished=true;
         }
         const auto& ground=c.resourceGrowth->surface;
@@ -3609,6 +3827,12 @@ bool AppMapSurface::clearTrees(uint16_t x,uint16_t y){
                 shown->subTile=ground.subTile;shown->draw=ground.draw;
             }
             if(c.buildingInputs){
+                for(auto* layer:{&candidate->seed,&scene}){
+                    auto& pending=layer->withheldFootprints;
+                    pending.erase(std::remove_if(pending.begin(),pending.end(),[&](const auto& f){
+                        return f.type==161&&c.buildingInputs->count(f.slot)&&!c.buildingInputs->at(f.slot).alive;
+                    }),pending.end());
+                }
                 scene.placed.erase(std::remove_if(scene.placed.begin(),scene.placed.end(),[&](const OriginalBuildingPlacement& p){
                     return c.buildingInputs->count(p.footprint.slot)&&c.buildingInputs->at(p.footprint.slot).alive==0;
                 }),scene.placed.end());
@@ -3654,6 +3878,23 @@ uint64_t AppMapSurface::installedSceneDigest()const{
     for(const auto& o:savedBuildings_->overlays){mix(o.physicalId);mix(o.anchorX);mix(o.anchorY);mix(uint32_t(o.offsetX));mix(uint32_t(o.offsetY));
         mix(o.role);mix(o.mode);mix(o.sourceSlot);}
     return h;
+}
+std::optional<std::pair<int,int>> AppMapSurface::citySavedMenu(size_t slot)const{
+    const auto* city=cityPlaybackState();
+    if(!city||!city->figures.buildings||!playback_->savedMenus.count(slot))return std::nullopt;
+    const auto& saved=playback_->savedMenus.at(slot);
+    const auto found=city->figures.buildings->find(slot);
+    if(found==city->figures.buildings->end())return std::nullopt;
+    const auto& link=found->second;
+    if((link.type!=59&&link.type!=60)||!link.marketStorage||link.marketServedFoods||
+       link.x!=saved.x||link.y!=saved.y||link.marketQuality!=saved.quality)return std::nullopt;
+    for(const auto& bay:*link.marketStorage)
+        if(bay.resource==28&&bay.amount&&bay.amount<=saved.amount)return std::make_pair(saved.dish,saved.seasoning);
+    return std::nullopt;
+}
+const std::vector<AppCityHistoryEntry>& AppMapSurface::citySavedHistory()const{
+    static const std::vector<AppCityHistoryEntry> empty;
+    return playback_?playback_->history:empty;
 }
 const AppCityNotifications* AppMapSurface::cityNotifications()const{return playback_?&playback_->notifications:nullptr;}
 std::optional<AppCityTributeFinances> AppMapSurface::cityTributeFinances()const{
@@ -3821,9 +4062,11 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
             p->chainInitial=carried.figures;
             const auto notices=AppCityNotifications::fromSaved(*carried.scenarioMessages);
             if(!notices)return fail("campaign_notifications");
-            p->notifications=*notices;p->missionStructures=cityMissionStructureFlags(mission.scenario);
+            p->history.clear();p->savedMenus.clear();p->notifications=*notices;p->missionStructures=cityMissionStructureFlags(mission.scenario);
             if(!p->missionStructures)return fail("campaign_xia_structure_flags");
             p->campaign->currentMission=next;p->campaignTerminal.reset();p->victoryProceeded=false;
+            bindXiaOpeningGoods(carried,*p->campaign);
+            bindCampaignFoodStatistics(carried);
             p->v1Eligible=false;++p->worldRevision;
             if(publicationProbe_)publicationProbe_("campaign_before_publish");
             discardConstructionUndo();playback_.swap(p);error_.clear();return true;
@@ -3869,6 +4112,7 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
             auto definitions=loadMonumentDefinitions(root_,canalParts);
             bindSavedMonuments(root_,*combined,fresh->buildings,std::move(definitions),canalParts);
         }else bindGenericMonumentStages(root_,*combined,fresh->buildings);
+        bindCampaignFoodStatistics(*combined);
         if(old.loadHypotheses)combined->process.diplomacyShortRoutes=originalCampaignShortDiplomacyRoutes(*mission);
         combined->figures.factionModels=profile->factionModels;combined->figures.empireTraders=profile->empireTraders;
         const auto notices=AppCityNotifications::fromSaved(*combined->scenarioMessages);if(!notices)return fail("campaign_notifications");
@@ -3882,7 +4126,7 @@ bool AppMapSurface::startNextCampaignCity(uint32_t missionClock,bool allowHypoth
         const unsigned side=fresh->terrain.activeSide,origin=(228-side)/2;
         for(unsigned diagonal=0;diagonal<2*side-1;++diagonal)for(unsigned x=0;x<side;++x)
             if(diagonal>=x&&diagonal-x<side)p->figureDrawCells.push_back((origin+diagonal-x)*228+origin+x);
-        p->notifications=*notices;p->identities=*identities;p->marketBases.clear();p->worldSource.reset();
+        p->history.clear();p->savedMenus.clear();p->notifications=*notices;p->identities=*identities;p->marketBases.clear();p->worldSource.reset();
         p->openingBinding=std::move(binding);
         if(p->openingBinding)p->save.snapshotRevision=p->openingBinding->assets.legacyRevision;
         p->missionStructures=cityMissionStructureFlags(mission->scenario);
@@ -4169,7 +4413,7 @@ AppWalkerPlane AppMapSurface::renderCityWalkerPlane(const OriginalMapCamera& cam
     result.commands=std::move(plane.overlays);
     return result;
 }
-OriginalSceneHit AppMapSurface::pickSavedCityObject(const OriginalMapCamera& camera,double imageX,double imageY,bool walkersOnly)const{
+OriginalSceneHit AppMapSurface::pickSavedCityObject(const OriginalMapCamera& camera,double imageX,double imageY,CityBuildingFilter filter)const{
     if(!std::isfinite(imageX)||!std::isfinite(imageY)||imageX<0||imageY<0||imageX>=camera.width||imageY>=camera.height)return {};
     const auto plan=planOriginalMapZoom(camera);
     if(!plan)return {};
@@ -4180,15 +4424,15 @@ OriginalSceneHit AppMapSurface::pickSavedCityObject(const OriginalMapCamera& cam
     };
     OriginalScenePointPick pick{axis(imageX,camera.width,plan->logical.width),axis(imageY,camera.height,plan->logical.height)};
     const auto* city=cityPlaybackState();
-    if(!walkersOnly&&city&&city->buildingContext&&city->buildingContext->terrainOwners)pick.owners=&*city->buildingContext->terrainOwners;
-    try{renderSavedBuildings(plan->logical,-1,nullptr,false,walkersOnly,&pick);}
+    if(filter==CityBuildingFilter::All&&city&&city->buildingContext&&city->buildingContext->terrainOwners)pick.owners=&*city->buildingContext->terrainOwners;
+    try{renderSavedBuildings(plan->logical,-1,nullptr,false,filter,&pick);}
     catch(const std::bad_alloc&){return {};}
     return pick.hit;
 }
-OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapCamera& camera,int bit,SceneDrawCapture* capture,bool deferRaster,bool walkersOnly,
-    OriginalScenePointPick* pick)const{
+OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapCamera& camera,int bit,SceneDrawCapture* capture,bool deferRaster,CityBuildingFilter filter,
+    OriginalScenePointPick* pick,uint64_t pausedMs)const{
     bool movedCamera=false;
-    if(playback_&&!pick){
+    if(playback_&&!pick&&!pausedMs){
         const auto& old=lastPlaybackCamera_;
         const bool changed=!old||old->centerX!=camera.centerX||old->centerY!=camera.centerY||old->width!=camera.width||old->height!=camera.height||old->scale!=camera.scale||old->zoom!=camera.zoom||old->outlines!=camera.outlines;
         if(changed){if(playback_->worldRevision==UINT64_MAX)return {};
@@ -4211,7 +4455,94 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
     // and moving figures. Never edit the installed scene or the save.
     const OriginalBuildingScene* visible=&*savedBuildings_;
     std::optional<OriginalBuildingScene> filtered;
-    if(walkersOnly){
+    if(filter==CityBuildingFilter::All&&archives_.count(3)){
+        // 540360: 0x612 + (random & 7) is terrain, not General art.
+        // SAV imports withhold this footprint; existing campaign saves
+        // have an unadjusted archive index. Resolve both at display time
+        // without changing stored image words or simulation inputs.
+        const auto& ground=archives_.at(3).index;
+        const auto showRuin=[&](const OriginalBuildingFootprint& f){
+            if(f.type!=161||f.size!=1||f.x>=terrain_.activeSide||f.y>=terrain_.activeSide)return false;
+            const size_t cell=(228u-terrain_.activeSide)/2*229u+228u*f.y+f.x;
+            if(cell>=visible->surface.randomByte.size()||!(visible->surface.terrain[cell]&0x80))return false;
+            if(const auto* city=cityPlaybackState();city&&cell<city->figures.buildingOwners.size()&&
+                city->figures.buildingOwners[cell]!=f.slot)return false;
+            size_t index=0;
+            if(!resolveGroundTileCode(ground,0x612,visible->surface.randomByte[cell]&7,index)||index<200||index-200>0x3fff)return false;
+            if(!filtered)filtered.emplace(*visible);
+            auto& surface=filtered->surface;
+            surface.image[cell]=(3u<<14)|uint32_t(index-200);
+            surface.draw[cell]=0x40;surface.subTile[cell]=0;
+            return true;
+        };
+        for(const auto& p:visible->placed)showRuin(p.footprint);
+        for(const auto& f:visible->withheldFootprints)if(showRuin(f))break;
+        const auto* city=cityPlaybackState();
+        const auto& general=archive.index;
+        const auto display=[&]() -> OriginalBuildingScene& {
+            if(!filtered)filtered.emplace(*visible);
+            return *filtered;
+        };
+        for(const auto& p:visible->placed){
+            const auto& f=p.footprint;
+            if(f.type!=53||f.size!=5||!city||!city->figures.buildings)continue;
+            const auto found=city->figures.buildings->find(f.slot);
+            if(found==city->figures.buildings->end()||found->second.type!=53||
+               !found->second.storage||found->second.storage->size()!=8)continue;
+            // Mill +104 (556730, 556920): eight bays drawn on the
+            // 5x5 base. 4AEC70 selects a stack height per compartment.
+            constexpr int xs[]={40,80,0,40,160,200,120,160};
+            constexpr int ys[]={-20,0,0,20,40,60,60,80};
+            for(unsigned i=0;i<8;++i){
+                const auto& bay=found->second.storage->at(i);
+                if(bay.capacity!=400||bay.amount>400||bay.resource>9||(!bay.resource&&bay.amount))continue;
+                const unsigned level=bay.amount==400?3:bay.amount>=300?2:bay.amount>=200?1:0;
+                const size_t id=bay.amount?general.imageIndex[0x5d]+(bay.resource-1)*4+level:general.imageIndex[0x57];
+                if(!id||id>general.sprites.size())continue;
+                const auto& s=general.sprites[id-1];
+                if(s.type!=30||s.width!=78||s.height<40)continue;
+                display().overlays.push_back({"DATA/China_General.sg3",uint32_t(id),2,uint16_t(p.drawX),uint16_t(p.drawY),
+                    xs[i],ys[i]+40-s.height,{p.drawX+p.drawY,p.drawX,1,i},53,1,f.slot});
+            }
+        }
+        if(pausedMs&&city&&playback_){
+            // Paused presentation uses a separate time base. No admission,
+            // animation-clock, figure, checkpoint or camera writes.
+            for(const auto& p:visible->placed){
+                const auto id=p.binding.physicalId;
+                if(p.binding.tileset!=2||p.components.size()!=1||!id||id>general.sprites.size())continue;
+                const auto& base=general.sprites[id-1];
+                if(!base.animationSpriteCount||!p.footprint.animationInputs)continue;
+                auto f=p.footprint;
+                const auto found=city->buildings.find(f.slot);
+                if(found==city->buildings.end()||found->second.state.building.type!=f.type)continue;
+                const auto& live=found->second.state.inputs;
+                if(live.alive!=1||live.laborDisabled)continue;
+                f.animationInputs->workers=live.workers;
+                if(originalBuildingAnimationEnabled(f,&playback_->employment)!=true)continue;
+                const auto phase=playback_->chainPhases.find(f.slot);
+                const auto initial=phase==playback_->chainPhases.end()?*f.animationInputs->phase:phase->second;
+                const auto now=originalBuildingAnimationState(base,initial,pausedMs);
+                if(!now||!(*now&127)||id+(*now&127)>general.sprites.size())continue;
+                const auto frame=id+(*now&127);
+                const auto offset=originalBuildingAnimationOffset(base,general.sprites[frame-1],f.size);
+                if(!offset)continue;
+                auto& objects=display().overlays;
+                const auto match=std::find_if(objects.begin(),objects.end(),[&](const auto& o){
+                    return o.mode==3&&o.sourceSlot==f.slot;
+                });
+                OriginalSceneOverlay overlay{"DATA/China_General.sg3",frame,2,uint16_t(p.drawX),uint16_t(p.drawY),
+                    offset->first,offset->second,{p.drawX+p.drawY,p.drawX,2,f.slot},0,3,f.slot};
+                if(match!=objects.end())*match=overlay;else objects.push_back(overlay);
+            }
+        }
+        if(filtered){
+            auto& pending=filtered->withheldFootprints;
+            pending.erase(std::remove_if(pending.begin(),pending.end(),showRuin),pending.end());
+            visible=&*filtered;
+        }
+    }
+    if(filter!=CityBuildingFilter::All){
         if(!visible->groundRebuilt||!archives_.count(3)||
            visible->buildingOccupancy.size()!=OriginalTerrainState::cells)return {};
         const auto& ground=archives_.at(3).index;
@@ -4220,12 +4551,38 @@ OriginalBuildingSceneView AppMapSurface::renderSavedBuildings(const OriginalMapC
             bare+8-201>0x3fff||road-201>0x3fff)return {};
         auto& scene=filtered.emplace();
         scene.accepted=visible->accepted;scene.groundRebuilt=true;scene.surface=visible->surface;
-        for(const auto& object:visible->overlays)if(object.mode==4)scene.overlays.push_back(object);
+        std::set<size_t> retained;
+        auto covered=visible->buildingOccupancy;
+        const bool supplies=filter==CityBuildingFilter::Supplies;
+        const bool ancestors=filter==CityBuildingFilter::Ancestors;
+        if(filter==CityBuildingFilter::Agriculture||supplies||ancestors){
+            const size_t base=(OriginalMapTerrain::storageSide-terrain_.activeSide)/2*229;
+            for(const auto& placement:visible->placed){
+                const auto& f=placement.footprint;
+                const auto row=originalBuildingCatalogFind(f.type);
+                if(supplies){
+                    if(!originalBuildingIsHouse(f.type)&&f.type!=59&&f.type!=60&&!originalMarketStallType(f.type))continue;
+                }else if(ancestors){
+                    if(f.type!=originalBuildingHeroSanctuary(0))continue;
+                }else if(!row||row->uiCategory!=OriginalBuildingUICategory::Agriculture)continue;
+                scene.placed.push_back(placement);retained.insert(f.slot);
+                for(unsigned y=0;y<originalFootprintHeight(f);++y)for(unsigned x=0;x<originalFootprintWidth(f);++x){
+                    const auto cell=base+(f.y+y)*OriginalMapTerrain::storageSide+f.x+x;
+                    if(cell>=covered.size())return {};
+                    covered[cell]=0;
+                }
+            }
+        }
+        for(const auto& object:visible->overlays)
+            if(object.mode==4||retained.count(object.sourceSlot))scene.overlays.push_back(object);
         // HYPOTHESIS(population-walker-floor): use the installed ordinary
         // ground and road families for covered tiles (as in canal staging).
         // All nonoccupied cells, including ordinary roads, stay untouched.
-        for(size_t cell=0;cell<visible->buildingOccupancy.size();++cell)if(visible->buildingOccupancy[cell]){
-            const size_t id=(terrain_.flags[cell]&0x40)?road:bare+scene.surface.randomByte[cell]%9;
+        for(size_t cell=0;cell<covered.size();++cell)if(covered[cell]){
+            // China_Overlay grey floor. Keep the underlying simulation and
+            // original frame untouched when entering the goods report.
+            const size_t id=(supplies||ancestors)&&ground.sprites.size()>=556?556:
+                (terrain_.flags[cell]&0x40)?road:bare+scene.surface.randomByte[cell]%9;
             scene.surface.image[cell]=(3u<<14)|uint32_t(id-201);
             scene.surface.draw[cell]=0x40;scene.surface.subTile[cell]=0;
         }

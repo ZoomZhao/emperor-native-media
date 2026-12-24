@@ -1,5 +1,6 @@
 #pragma once
 #include "original_building.hpp"
+#include "original_scenario_religion.hpp"
 #include "original_building_animation.hpp"
 #include "original_monument_catalog.hpp"
 #include "original_terrain.hpp"
@@ -518,7 +519,7 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
                     const auto distance=[&](uint32_t at){const int a=int(cell)-int(c.cropBase),b=int(at)-int(c.cropBase);
                         return std::abs(a%228-b%228)+std::abs(a/228-b/228);};
                     cell=distance(entrances[0])<=distance(entrances[1])?entrances[0]:entrances[1];if(cell>=51984)return std::nullopt;}
-            }else if(!originalBuildingCommonServices(type)&&!originalDynastyExtra(type))switch(type){case 2:case 3:case 5:case 7:case 9:case 10:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
+            }else if(!originalBuildingCommonServices(type)&&!originalDynastyExtra(type))switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 9:case 10:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:case 226:
             case 62:case 65:case 66:case 67:case 68:case 69:case 72:case 124:case 126:case 127:case 28:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:
             // Private garden 7AA5C0 uses the ordinary E4 and 190 callbacks.
@@ -3311,7 +3312,15 @@ inline std::optional<int16_t> originalBuildingHarvestYield(const OriginalBuildin
 }
 // 593090 combines producer and crop estimates with monthly food imports
 // from staffed trading stations (40E4A0).
-inline OriginalBuildingUpdateBlocker originalBuildingFoodForecastStep(OriginalBuildingUpdateContext& c){
+// 40E579 computes a city total. Retain each ingredient for the food
+// report without changing the fixed-width sum or the order of rounding.
+struct OriginalBuildingFoodForecast {
+    std::array<int32_t,10> monthlyProduction{},monthlyImports{};
+    std::array<int32_t,2> totals{};
+};
+inline OriginalBuildingUpdateBlocker originalBuildingCalculateFoodForecast(
+        const OriginalBuildingUpdateContext& c,OriginalBuildingFoodForecast& result){
+    result={};
     if(!c.cycleTail||!c.buildingTotals||!c.buildings||!c.buildingInputs||!c.goodsRecords||!c.goods||!c.populationTotal)return OriginalBuildingUpdateBlocker::MonthlyCity;
     int32_t imports=0;
     for(size_t n=1;n<c.goodsRecords->size();++n){const auto& record=c.goodsRecords->at(n);if(!record.alive)continue;const auto b=c.buildings->find(size_t(record.owner));if(b==c.buildings->end())return OriginalBuildingUpdateBlocker::InvalidState;
@@ -3327,14 +3336,44 @@ inline OriginalBuildingUpdateBlocker originalBuildingFoodForecastStep(OriginalBu
             unsigned quota=partner.quota[resource];
             if(partner.quotaBonus[resource]&&quota)quota=quota==12?24:36;
             const auto monthly=originalBuildingRatio(int32_t(quota),12);if(!monthly)return OriginalBuildingUpdateBlocker::InvalidState;
-            imports=originalBuildingAdd32(imports,std::min<int32_t>(policy.limit[resource],*monthly));
+            const int32_t units=std::min<int32_t>(policy.limit[resource],*monthly);
+            imports=originalBuildingAdd32(imports,units);
+            result.monthlyImports[resource]=originalBuildingAdd32(result.monthlyImports[resource],units);
         }}
-    int32_t forecast=imports;for(unsigned k=0;k<2;++k){const auto& history=c.cycleTail->productionHistory;const int count=history[2*k],amount=history[2*k+1];
-        if(count== -1&&amount==INT32_MIN)return OriginalBuildingUpdateBlocker::InvalidState;
-        const int average=count?amount/count:250;forecast=originalBuildingAdd32(forecast,originalBuildingI32(uint32_t(average)*uint32_t(c.buildingTotals->staffedProducers[k?2:4])));}
-    int32_t crops=0;for(const auto& e:*c.buildings)if(e.second.type>=195&&e.second.type<=199&&c.buildingInputs->at(e.first).alive==1){const auto value=originalBuildingCropForecast(e.second,c);if(!value)return OriginalBuildingUpdateBlocker::MonthlyCity;crops=originalBuildingAdd32(crops,*value);}
-    forecast=originalBuildingAdd32(forecast,crops/12);const auto a=originalBuildingRatio(forecast,25),b=originalBuildingRatio(forecast,originalBuildingPercent(*c.populationTotal,25));
-    if(!a||!b)return OriginalBuildingUpdateBlocker::InvalidState;c.cycleTail->foodForecast={*a,*b};return OriginalBuildingUpdateBlocker::None;
+    int32_t forecast=imports;
+    for(unsigned k=0;k<2;++k){
+        const auto& history=c.cycleTail->productionHistory;
+        const int count=history[2*k],amount=history[2*k+1];
+        if(count==-1&&amount==INT32_MIN)return OriginalBuildingUpdateBlocker::InvalidState;
+        const int average=count?amount/count:250;
+        const unsigned resource=k?2:4;
+        const auto units=originalBuildingI32(uint32_t(average)*uint32_t(c.buildingTotals->staffedProducers[resource]));
+        result.monthlyProduction[resource]=units;
+        forecast=originalBuildingAdd32(forecast,units);
+    }
+    constexpr unsigned foods[]={7,5,6,3,1}; // fields 195..199
+    int32_t crops=0;
+    for(const auto& e:*c.buildings){
+        const auto type=e.second.type;
+        if(type<195||type>199||c.buildingInputs->at(e.first).alive!=1)continue;
+        const auto value=originalBuildingCropForecast(e.second,c);
+        if(!value)return OriginalBuildingUpdateBlocker::MonthlyCity;
+        crops=originalBuildingAdd32(crops,*value);
+        auto& annual=result.monthlyProduction[foods[type-195]];
+        annual=originalBuildingAdd32(annual,*value);
+    }
+    for(unsigned resource:foods)result.monthlyProduction[resource]/=12;
+    forecast=originalBuildingAdd32(forecast,crops/12);
+    const auto a=originalBuildingRatio(forecast,25),b=originalBuildingRatio(forecast,originalBuildingPercent(*c.populationTotal,25));
+    if(!a||!b)return OriginalBuildingUpdateBlocker::InvalidState;
+    result.totals={*a,*b};
+    return OriginalBuildingUpdateBlocker::None;
+}
+inline OriginalBuildingUpdateBlocker originalBuildingFoodForecastStep(OriginalBuildingUpdateContext& c){
+    OriginalBuildingFoodForecast forecast;
+    const auto result=originalBuildingCalculateFoodForecast(c,forecast);
+    if(result==OriginalBuildingUpdateBlocker::None)c.cycleTail->foodForecast=forecast.totals;
+    return result;
 }
 //4AC6C4: the incremented month part is compared with 15. Above it the
 //wrap runs, pins the part at 15, then stores 0 and advances the month.
@@ -5290,14 +5329,16 @@ inline std::optional<int32_t> originalBuildingSavedHarvestFestival(const std::ve
 //5A7B90 child3/embedded2 follows Festival4;only the three5-dword
 //entries are serialized. Enabled+14 is rebuilt from Scenario6 by5A7DE0.
 inline std::optional<OriginalBuildingUpdateContext::Religion> originalBuildingSavedReligion(const std::vector<uint8_t>& data,size_t side){
-    size_t at=0;if(!originalBuildingSavedProductionBoost(data,35,&at)||side<28||side>data.size()||data.size()-side<16)return std::nullopt;
+    size_t at=0;if(!originalBuildingSavedProductionBoost(data,35,&at)||side<28||side>data.size()||data.size()-(side-28)<1479)return std::nullopt;
+    const auto flags=originalScenarioReligionFlags(data.data()+side-28,1479);
+    if(!flags)return std::nullopt;
     const auto take=[&](size_t n){if(at>data.size()||n>data.size()-at)return false;at+=n;return true;};
     const auto version=[&](uint16_t v){return take(2)&&detail::u16(data.data()+at-2)==v;};
     if(!version(1))return std::nullopt;OriginalBuildingUpdateContext::Religion r;
-    for(unsigned n=0;n<4;++n){if(!version(3))return std::nullopt;auto& w=r.worship[n];w.enabled=data[side-28+6+n]!=0;
+    for(unsigned n=0;n<4;++n){if(!version(3))return std::nullopt;auto& w=r.worship[n];w.enabled=flags->worship[n]!=0;
         for(auto& e:w.entries){if(!version(2)||!take(20))return std::nullopt;const auto* p=data.data()+at-20;
             e={originalBuildingI32(detail::u32(p)),originalBuildingI32(detail::u32(p+4)),originalBuildingI32(detail::u32(p+8)),originalBuildingI32(detail::u32(p+12)),originalBuildingI32(detail::u32(p+16))};}}
-    if(!take(20))return std::nullopt;for(unsigned n=0;n<12;++n)r.scenarioEnabled[n]=data[side-28+10+n];
+    if(!take(20))return std::nullopt;r.scenarioEnabled=flags->deity;
     for(unsigned n=0;n<4;++n)for(auto& e:r.worship[n].entries){if(e.type<0||e.type>=12||e.minimum>e.maximum)return std::nullopt;
         if(!r.worship[n].enabled||!r.scenarioEnabled[unsigned(e.type)]){e.status=0;e.value=std::clamp(0,e.minimum,e.maximum);}
         else if(e.status!=2)e.status=1;}

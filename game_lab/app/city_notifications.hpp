@@ -5,6 +5,27 @@
 #include <sstream>
 
 namespace game_lab {
+// HYPOTHESIS(sav-message-history): City19 has a 1000-row newest-first
+// journal separate from the 150 scheduled events. Six Xia II/III saves
+// share this suffix. Reject unknown layouts rather than replaying stale
+// slots from an earlier city. This view cannot grant a reward.
+struct AppCityHistoryEntry {int16_t year;uint16_t message,sequence;uint8_t month;};
+inline std::vector<AppCityHistoryEntry> appCitySavedHistory(const std::vector<uint8_t>& payload){
+    constexpr size_t suffix=927564,capacity=1000,stride=64;
+    if(payload.size()<suffix+8)return {};
+    const auto* first=payload.data()+payload.size()-suffix;
+    const auto* end=first+capacity*stride-8;
+    const size_t count=detail::u32(end);
+    if(count>capacity||detail::u32(end+4)<count)return {};
+    std::vector<AppCityHistoryEntry> out;
+    for(size_t i=0;i<count;++i){
+        const auto* r=first+i*stride;
+        if(!detail::u16(r+2)||detail::u16(r+2)>=1000||r[6]>1||r[7]>11)return {};
+        out.push_back({detail::i16(r),detail::u16(r+2),detail::u16(r+4),r[7]});
+    }
+    std::reverse(out.begin(),out.end()); // same order as newly received messages
+    return out;
+}
 // Native runtime transactions only. Saved records never become payable, and
 // these local states do not initialize or modify original event/UI predicates.
 enum class AppCityTributeState { History, Pending, Accepted, Rejected, Unsupported };

@@ -21,6 +21,36 @@ inline CityAgricultureReading cityAgricultureReading(const OriginalCombinedState
         const int32_t forecast=c.cycleTail->foodForecast[0];
         if(forecast>0||(forecast==0&&c.cycleTail->calls))reading.forecastPeople=forecast;
     }
+    // The first frame of a loaded city predates its first FoodStep.
+    // Count the same road-served mill bays and occupied-house goods using
+    // the SAV wire offset. Never run a storage step from a UI reader.
+    if(!c.foodCalls&&reading.people&&*reading.people>0&&city->figures.buildings&&
+       c.scenarioFoodOverride&&!*c.scenarioFoodOverride&&!city->buildings.empty()){
+        std::array<bool,10> kinds{};
+        int64_t food=0,people=0;
+        for(const auto& [slot,entry]:city->buildings){
+            const auto& b=entry.state;
+            const auto& i=b.inputs;
+            if(i.alive!=1&&i.alive!=3)continue;
+            if(i.house&&i.residents>0){
+                const auto stock=originalHouseGoodsWord(i.house->data(),i.house->size(),0);
+                if(!stock||*stock<0)return reading;
+                food+=*stock;people+=i.residents;
+            }
+            if(b.building.type!=53||!i.available)continue;
+            const auto link=city->figures.buildings->find(slot);
+            if(link==city->figures.buildings->end()||!link->second.storage)return reading;
+            for(const auto& bay:*link->second.storage)if(bay.amount&&bay.resource&&bay.resource<10){
+                if(bay.amount>bay.capacity)return reading;
+                food+=bay.amount;kinds[bay.resource]=true;
+            }
+        }
+        const int consumption=originalBuildingPercent(*reading.people,25);
+        if(consumption>0&&people>0&&food<=INT32_MAX){
+            reading.storedMonths=int32_t(food/consumption);
+            reading.stockedKinds=unsigned(std::count(kinds.begin(),kinds.end(),true));
+        }
+    }
     if(c.cityDerived&&c.foodCalls){
         const auto& stock=*c.cityDerived;
         // FoodStep's zero-use sentinel is not a duration. Read the

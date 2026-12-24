@@ -67,6 +67,7 @@ struct OriginalMinimapObject {
 @property(nonatomic,readonly) ImperialChromeButton* nextButton;
 - (void)installMapArt:(NSImage*)mapArt messageArt:(NSImage*)messageArt;
 - (void)installTerrain:(const game_lab::OriginalMapTerrain&)terrain;
+- (void)updateTerrainFlags:(const std::vector<uint32_t>&)fullFlags;
 - (void)clearTerrain;
 - (void)updateCamera:(const game_lab::OriginalMapCamera&)camera
              objects:(const std::vector<game_lab::OriginalMinimapObject>&)objects;
@@ -154,14 +155,19 @@ struct OriginalMinimapObject {
 }
 
 static uint32_t minimapColour(uint32_t value) {
-    if(value&0x00080000u)return 0xff21201du;          // outside the active crop
-    if(value&(1u<<2))return 0xff4b79a8u;              // water
-    if(value&(1u<<6))return 0xffbba678u;              // road
-    if(value&(1u<<0))return 0xff3d6138u;              // trees
-    if(value&(1u<<7))return 0xff66804au;              // fertile ground
-    if(value&(1u<<1))return 0xff77736au;              // rock
-    if(value&(1u<<16))return 0xffc9bc8du;             // sand
-    return 0xffa89870u;                               // ordinary terrain
+    if(value&0x00080000u)return 0xff1e1c18u;          // outside the active crop
+    if(value&(1u<<2))return 0xff3872a8u;              // water
+    if(value&0x800u)return 0xff4ea0c8u;               // irrigation ditch
+    if(value&(1u<<6))return 0xffdec37eu;              // road
+    if(value&0x4000u)return 0xff5a554eu;              // wall
+    if(value&(1u<<3))return 0xffb85234u;              // building
+    if(value&(0x200u|0x800000u))return 0xff6f5c43u;   // cliff / ramp / elevation ridge
+    if(value&(0x100000u|0x200000u))return 0xff7d6d5cu;// copper / iron ore
+    if(value&(1u<<1))return 0xff878379u;              // rock
+    if(value&(1u<<0))return 0xff2e5c2eu;              // trees
+    if(value&(0x10000u|0x40000u))return 0xffcfc08au;  // sand / salt
+    if(value&(1u<<7))return 0xff789850u;              // ordinary dry grass
+    return 0xffa89468u;                               // bare earth
 }
 
 - (NSPoint)projectCellX:(double)x y:(double)y {
@@ -183,6 +189,48 @@ static uint32_t minimapColour(uint32_t value) {
     _hasCamera=NO;_pressed=NO;_showingMessages=NO;
     if(_onToggleMessages)_onToggleMessages(NO);
     [self refreshMinimapControls];
+}
+
+- (BOOL)rebuildTerrainImage {
+    if(!_side||_flags.size()!=size_t(_side)*_side)return NO;
+    // Stage 53 isometric 45-degree rotated radar rasterized at 2x Retina
+    // resolution for the 111x111 radarRect (matching native_minimap.hpp).
+    constexpr uint32_t rasterSize=222;
+    std::vector<uint32_t> pixels(size_t(rasterSize)*rasterSize,0xff1e1c18u);
+    auto waterShore=[&](int ix,int iy)->bool{
+        for(int d=0;d<4;++d){
+            const int nx=ix+(d==0?1:d==1?-1:0),ny=iy+(d==2?1:d==3?-1:0);
+            if(nx<0||ny<0||nx>=int(_side)||ny>=int(_side))continue;
+            const uint32_t nf=_flags[size_t(ny)*_side+size_t(nx)];
+            if(!(nf&0x00080000u)&&!(nf&(1u<<2)))return true;
+        }
+        return false;
+    };
+    for(uint32_t py=0;py<rasterSize;++py){
+        const double nv=(double(py)+0.5)/double(rasterSize);
+        const double vw=_minV+nv*_spanV;
+        for(uint32_t px=0;px<rasterSize;++px){
+            const double nu=(double(px)+0.5)/double(rasterSize);
+            const double uw=_minU+nu*_spanU;
+            const double fx=(uw+vw)*0.5;
+            const double fy=(vw-uw)*0.5;
+            const int ix=int(std::floor(fx+0.5));
+            const int iy=int(std::floor(fy+0.5));
+            if(ix>=0&&iy>=0&&ix<int(_side)&&iy<int(_side)){
+                const uint32_t flag=_flags[size_t(iy)*_side+size_t(ix)];
+                if(_activeCells==0||!(flag&0x00080000u)){
+                    uint32_t col=minimapColour(flag);
+                    if((flag&(1u<<2))&&waterShore(ix,iy))col=0xff4e8abdu;
+                    pixels[size_t(py)*rasterSize+px]=col;
+                }
+            }
+        }
+    }
+    CGImageRef cg=game_lab::createCGImageFromPremultipliedBGRA(rasterSize,rasterSize,pixels);
+    if(!cg)return NO;
+    _terrainImage=[[NSImage alloc] initWithCGImage:cg size:NSMakeSize(rasterSize,rasterSize)];
+    CGImageRelease(cg);
+    return YES;
 }
 
 - (void)installTerrain:(const game_lab::OriginalMapTerrain&)terrain {
@@ -215,39 +263,29 @@ static uint32_t minimapColour(uint32_t value) {
         minV=-1.0;
         maxV=2.0*double(side)-1.0;
     }
-    const double spanU=std::max(1.0,maxU-minU);
-    const double spanV=std::max(1.0,maxV-minV);
-    // Stage 53 isometric 45-degree rotated radar rasterized at 2x Retina
-    // resolution for the 111x111 radarRect (matching native_minimap.hpp).
-    constexpr uint32_t rasterSize=222;
-    std::vector<uint32_t> pixels(size_t(rasterSize)*rasterSize,0xff21201du);
-    for(uint32_t py=0;py<rasterSize;++py){
-        const double nv=(double(py)+0.5)/double(rasterSize);
-        const double vw=minV+nv*spanV;
-        for(uint32_t px=0;px<rasterSize;++px){
-            const double nu=(double(px)+0.5)/double(rasterSize);
-            const double uw=minU+nu*spanU;
-            const double fx=(uw+vw)*0.5;
-            const double fy=(vw-uw)*0.5;
-            const int ix=int(std::floor(fx+0.5));
-            const int iy=int(std::floor(fy+0.5));
-            if(ix>=0&&iy>=0&&ix<int(side)&&iy<int(side)){
-                const uint32_t flag=flags[size_t(iy)*side+size_t(ix)];
-                if(activeCells==0||!(flag&0x00080000u))
-                    pixels[size_t(py)*rasterSize+px]=minimapColour(flag);
-            }
-        }
-    }
-    CGImageRef cg=game_lab::createCGImageFromPremultipliedBGRA(rasterSize,rasterSize,pixels);
-    if(!cg){[self clearTerrain];return;}
     _side=side;_origin=origin;_flags=std::move(flags);
-    _minU=minU;_minV=minV;_spanU=spanU;_spanV=spanV;_activeCells=activeCells;
-    _terrainImage=[[NSImage alloc] initWithCGImage:cg size:NSMakeSize(rasterSize,rasterSize)];
-    CGImageRelease(cg);
+    _minU=minU;_minV=minV;_spanU=std::max(1.0,maxU-minU);_spanV=std::max(1.0,maxV-minV);_activeCells=activeCells;
+    if(![self rebuildTerrainImage]){[self clearTerrain];return;}
     _objects.clear();_roadMarks=nil;_buildingMarks=nil;_hasCamera=NO;_pressed=NO;
     _showingMessages=NO;
     if(_onToggleMessages)_onToggleMessages(NO);
     [self refreshMinimapControls];
+}
+
+- (void)updateTerrainFlags:(const std::vector<uint32_t>&)fullFlags {
+    constexpr uint32_t storageSide=game_lab::OriginalMapTerrain::storageSide;
+    if(!_side||_flags.size()!=size_t(_side)*_side||fullFlags.size()!=size_t(storageSide)*storageSide)return;
+    bool changed=false;
+    for(uint32_t y=0;y<_side;++y){
+        const size_t srcRow=size_t(y+_origin)*storageSide+_origin;
+        const size_t dstRow=size_t(y)*_side;
+        for(uint32_t x=0;x<_side;++x){
+            const uint32_t v=fullFlags[srcRow+x];
+            if(_flags[dstRow+x]!=v){_flags[dstRow+x]=v;changed=true;}
+        }
+    }
+    if(!changed)return;
+    if([self rebuildTerrainImage])self.needsDisplay=YES;
 }
 
 - (void)updateCamera:(const game_lab::OriginalMapCamera&)camera

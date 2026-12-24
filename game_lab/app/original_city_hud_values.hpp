@@ -38,8 +38,8 @@ inline NSString* originalCityHudCalendar(std::optional<uint32_t> month,
         std::optional<OriginalCityHudYear> year){
     // The archived Chinese BCE screen shows month, year, era, not "公元前…
     // 年" plus inline zodiac. Keep the known CE year notation rather than
-    // inferring an unobserved AD suffix. Month zero is the stored December.
-    NSString* monthText=month?[NSString stringWithFormat:@"%u月",*month?*month:12u]:@"—";
+    // inferring an unobserved AD suffix. C82EEC is zero-based (0..11).
+    NSString* monthText=month&&*month<12?[NSString stringWithFormat:@"%u月",*month+1]:@"—";
     if(!year)return [NSString stringWithFormat:@"日期 %@",monthText];
     if(year->bce)return [NSString stringWithFormat:@"%@  %lld  公元前",monthText,(long long)year->displayYear];
     return [NSString stringWithFormat:@"%@  %lld年",monthText,(long long)year->displayYear];

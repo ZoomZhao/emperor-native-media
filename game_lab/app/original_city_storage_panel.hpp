@@ -52,7 +52,7 @@ inline NSString* storageDispatchStatus(const OriginalBuildingUpdateState& target
     if(c&&c->poolRoadSelected&&c->poolRoadSelected->count(slot)){
         // The dispatch exit is not the fallback perimeter used by stock
         // accounting. City entrance reachability is a separate observation.
-        if(!c->poolRoadSelected->at(slot))[blocked addObject:@"派车口未接道路"];
+        if(!c->poolRoadSelected->at(slot))[blocked addObject:@"派车口未接道路，请在建筑边缘直接铺一格道路"];
         else if(c->poolRoadReachable&&c->poolRoadReachable->count(slot)&&!c->poolRoadReachable->at(slot))
             [notes addObject:@"道路未连通城市入口"];
     }else [notes addObject:@"道路状态不明"];
@@ -66,6 +66,42 @@ inline NSString* storageDispatchStatus(const OriginalBuildingUpdateState& target
     if(blocked.count)[notes insertObject:[@"获取／清空暂停派车：" stringByAppendingString:
         [blocked componentsJoinedByString:@"、"]] atIndex:0];
     return [notes componentsJoinedByString:@"　"];
+}
+// Inspector towers and watchtowers use the same cached hook exit as mills.
+// Keep the inspection text explicit so a staffed tower does not look idle
+// when its dispatch gate is the actual blocker.
+inline NSString* serviceDispatchStatus(size_t slot,unsigned type,const OriginalCombinedState& city){
+    NSString* worker=nil;unsigned figureType=0;
+    switch(type){
+        case 124:worker=@"巡检员";figureType=39;break;
+        case 127:worker=@"守卫";figureType=29;break;
+        case 214:case 215:worker=@"祭司";figureType=35;break;
+        case 33:worker=@"运货车";figureType=19;break;
+        default:return @"";
+    }
+    const auto* context=city.buildingContext?&*city.buildingContext:nullptr;
+    if(!context||!context->poolRoadSelected||!context->poolRoadSelected->count(slot))
+        return [NSString stringWithFormat:@"%@状态不明：道路接入状态未读取。",worker];
+    if(!context->poolRoadSelected->at(slot))
+        return [NSString stringWithFormat:@"%@未派出：派车口未接道路，请在建筑边缘直接铺一格道路。",worker];
+    if(context->poolRoadReachable&&context->poolRoadReachable->count(slot)&&
+       !context->poolRoadReachable->at(slot))
+        return [NSString stringWithFormat:@"派车口已接道路，但道路未连通城市入口。%@仍可在本地待命。",worker];
+    const auto* links=city.figures.buildings?&*city.figures.buildings:nullptr;
+    if(links){
+        const auto found=links->find(slot);
+        if(found==links->end())return [NSString stringWithFormat:@"道路已接入，%@待命。",worker];
+        const auto live=[&](int figure)->bool{
+            if(figure<=0)return false;
+            const auto f=city.figures.figures.find(size_t(figure));
+            return f!=city.figures.figures.end()&&f->second.alive==1&&
+                f->second.owner==int(slot)&&f->second.type==figureType;
+        };
+        if(live(found->second.primaryFigure)||live(found->second.secondaryFigures[0])||
+           live(found->second.secondaryFigures[1]))
+            return [NSString stringWithFormat:@"%@已派出。",worker];
+    }
+    return [NSString stringWithFormat:@"道路已接入，%@待命。",worker];
 }
 // Mirror the registration checks in original_figure_update.hpp. A market
 // buyer can visit the same bay, but is not a cart owned by this building.
@@ -168,7 +204,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @end
 
 @implementation OriginalStorageRow {
-    bool _canGet,_canEmpty;
+    bool _canGet;
     std::optional<unsigned> _space;
     uint64_t _units;
     uint8_t _initialMode;
@@ -179,7 +215,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 }
 - (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item {
     if(!(self=[super initWithFrame:NSMakeRect(0,0,592,36)]))return nil;
-    _canEmpty=item.canGet&&item.units>0;_canGet=item.canGet;_resource=item.resource;_initialMode=_mode=item.order;_initialLimit=_limit=item.limit;
+    _canGet=item.canGet;_resource=item.resource;_initialMode=_mode=item.order;_initialLimit=_limit=item.limit;
     _name=[NSString stringWithUTF8String:item.name.c_str()];
     self.accessibilityIdentifier=[NSString stringWithFormat:@"storage-row-%u",_resource];
     _stock=storageLabel(self,@(item.units).stringValue,NSMakeRect(0,7,69,21),NSTextAlignmentRight,14);
@@ -220,10 +256,8 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     _order.title=_mode<4?titles[_mode]:@"不可用";
     _order.accessibilityLabel=[NSString stringWithFormat:@"%@：%@",_name,_order.title];
     if(!_order.enabled)_order.toolTip=_readOnly;
-    else if(_canEmpty)_order.toolTip=@"清空会派车把存货送往接受该物资的仓储。没有接收方时，车会带货等待。";
-    else if(_mode==3)_order.toolTip=@"切换到接受；不能重新下达清空指令。";
-    else if(_canGet)_order.toolTip=_limit>0?@"接受／不接受／获取。获取会派本建筑的车到其他仓储取货。":
-        @"提高存储限制后可选择获取。";
+    else if(_canGet)_order.toolTip=_limit>0?@"接受 → 获取 → 清空 → 不接受。清空时有存货才会派车。":
+        @"提高存储限制后可选择获取。清空时有存货才会派车。";
     else _order.toolTip=@"切换接受／不接受。";
     _admission.stringValue=game_lab::storageAdmissionPreview(_space,_units,_mode,_limit);
     _admission.accessibilityLabel=[NSString stringWithFormat:@"%@：到货可收 %@ 件",_name,_admission.stringValue];
@@ -249,11 +283,11 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 }
 - (void)changeOrder:(id)sender {
     (void)sender;if(!_order.enabled)return;
-    // HYPOTHESIS(storage-get-order-cycle): manual pp. 58–59 documents
-    // the commands, but their exact original click order is unverified.
-    if(_mode==0)_mode=1;
-    else if(_mode==1&&_canGet&&_limit>0)_mode=2;
-    else if(_mode<=2&&_canEmpty)_mode=3;
+    // Xia II: the order cycles even with no workers and no stock.
+    // Unsupported goods keep the two-mode intake control.
+    if(_mode==0)_mode=!_canGet?1:(_limit>0?2:3);
+    else if(_mode==2&&_canGet)_mode=3;
+    else if(_mode==3)_mode=1;
     else _mode=0;
     [self refresh];
 }
@@ -288,6 +322,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @property(nonatomic,readonly) NSTextField* summary;
 @property(nonatomic,readonly) NSTextField* carts;
 @property(nonatomic,readonly) NSTextField* dispatchStatus;
+- (void)applyPanelArt:(CityPanelArt*)art;
 - (instancetype)initWithTitle:(NSString*)title summary:(NSString*)summary carts:(NSArray<NSString*>*)carts
     dispatch:(NSString*)dispatch
     items:(const std::vector<game_lab::StoragePanelItem>&)items;
@@ -295,6 +330,17 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @end
 
 @implementation OriginalStoragePanel
+- (void)applyPanelArt:(CityPanelArt*)art {
+    if(!art)return;
+    ((OriginalAdvisorBackdropView*)self.contentView).art=art;
+    for(OriginalStorageRow* row in _rows){
+        bindCityPanelButton(row.down,art,604);
+        bindCityPanelButton(row.up,art,600);
+    }
+    if(bindCityPanelButton(_confirm,art,545))
+        _confirm.frame=NSMakeRect(NSWidth(self.contentView.bounds)-36,13,24,24);
+    if(!_cancel.hidden)_cancel.frameOrigin=NSMakePoint(NSWidth(self.contentView.bounds)-150,11);
+}
 - (BOOL)canBecomeKeyWindow {return YES;}
 - (instancetype)initWithTitle:(NSString*)title summary:(NSString*)summary carts:(NSArray<NSString*>*)carts
     dispatch:(NSString*)dispatch

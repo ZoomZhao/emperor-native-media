@@ -10,6 +10,19 @@ namespace {
 unsigned checks=0;
 void need(bool b,const char* what){++checks;if(!b)throw std::runtime_error(what);}
 void authored(){
+    {
+        std::vector<uint8_t> payload(927580);
+        auto* r=payload.data()+16;
+        r[0]=0x56;r[1]=0xf8;r[2]=220;r[4]=1;r[6]=1;r[7]=5;
+        r[64]=0x55;r[65]=0xf8;r[66]=16;r[67]=1;r[71]=1;
+        r[63992]=2;r[63996]=2;
+        const auto rows=appCitySavedHistory(payload);
+        need(rows.size()==2&&rows[0].message==272&&rows[0].year==-1963&&rows[0].month==1&&
+            rows[1].message==220&&rows[1].year==-1962&&rows[1].month==5,"read dated journal in arrival order");
+        r[7]=12;need(appCitySavedHistory(payload).empty(),"reject out of range month");
+        r[7]=5;r[63993]=4;need(appCitySavedHistory(payload).empty(),"reject excessive historical count");
+        need(appCitySavedHistory({}).empty(),"short history input");
+    }
     OriginalBuildingScenarioMessages m;
     auto box=AppCityNotifications::fromSaved(m);need(bool(box),"empty saved table");
     need(box->saved().empty()&&box->generated().empty(),"no invented messages");

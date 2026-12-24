@@ -167,9 +167,19 @@ void cycleTailTransactions(){
         auto& partner=c.trade->partners[13];partner.quota[3]=12;
         need(originalBuildingFoodForecastStep(c)==OriginalBuildingUpdateBlocker::None&&c.cycleTail->foodForecast==std::array<int32_t,2>{4004,1001},
              "food import forecast adds the smaller of monthly partner quota and policy limit");
+        OriginalBuildingFoodForecast rows;
+        const auto first=c.cycleTail->foodForecast;
+        need(originalBuildingCalculateFoodForecast(c,rows)==OriginalBuildingUpdateBlocker::None&&
+            rows.totals==first&&rows.monthlyImports[3]==100&&rows.monthlyImports[2]==0&&
+            rows.monthlyProduction[4]+rows.monthlyProduction[2]+rows.monthlyProduction[7]+
+            rows.monthlyProduction[5]+rows.monthlyProduction[6]+rows.monthlyProduction[3]+rows.monthlyProduction[1]==901,
+            "food supply rows separate production from trade and agree with the single-crop forecast");
         policy.limit[3]=400;partner.quotaBonus[3]=1;
         need(originalBuildingFoodForecastStep(c)==OriginalBuildingUpdateBlocker::None&&c.cycleTail->foodForecast==std::array<int32_t,2>{4404,1101},
              "food import forecast uses the doubled twelve-lot bonus");
+        need(originalBuildingCalculateFoodForecast(c,rows)==OriginalBuildingUpdateBlocker::None&&
+             rows.totals==c.cycleTail->foodForecast&&rows.monthlyImports[3]==200,
+             "food supply rows refresh import quota without accumulating the prior reading");
         partner.quota[3]=0;
         need(originalBuildingFoodForecastStep(c)==OriginalBuildingUpdateBlocker::None&&c.cycleTail->foodForecast==std::array<int32_t,2>{3604,901},
              "zero partner quota contributes zero even with a bonus");
@@ -903,14 +913,18 @@ void authored(){
     need(worship.context->religion->previousRating==73&&worship.context->religion->selected==3,"ordinary religion mode preserves both process scratch inputs");
     religionContext.labor->difficulty=-1;worship=originalBuildingStateAfterUpdates(field(),religionContext,1);
     need(!worship.state&&!worship.context&&worship.blocker==OriginalBuildingUpdateBlocker::MissingContext,"active deity needs explicit difficulty and refuses without prefix state");
-    std::vector<uint8_t> religionBytes(56000);std::copy(festival.begin(),festival.end(),religionBytes.begin());
+    std::vector<uint8_t> religionBytes(57000);std::copy(festival.begin(),festival.end(),religionBytes.begin());
     //Rebuild the complete Festival4 followed by Religion1/child3/entry2.
     religionBytes[festivalAt+71]=2;size_t religionAt=festivalAt+83;religionBytes[religionAt++]=1;++religionAt;
     const auto write32=[&](size_t at,uint32_t value){for(unsigned k=0;k<4;++k)religionBytes.at(at+k)=uint8_t(value>>(8*k));};
     for(unsigned n=0;n<4;++n){religionBytes[religionAt]=3;religionAt+=2;for(unsigned k=0;k<3;++k){religionBytes[religionAt]=2;religionAt+=2;
         write32(religionAt,0);write32(religionAt+4,150);write32(religionAt+8,2);write32(religionAt+12,3*n+k);write32(religionAt+16,99);religionAt+=20;}}
-    const size_t religionSide=55000;religionBytes[religionSide-28]=6;religionBytes[religionSide-28+6]=1;religionBytes[religionSide-28+10]=1;
+    const size_t religionSide=55000;religionBytes[religionSide-28]=6;religionBytes[religionSide-28+12]=119;
+    religionBytes[religionSide-28+1461]=1;religionBytes[religionSide-28+1463]=1;religionBytes[religionSide-28+1467]=1;
     const auto savedReligion=originalBuildingSavedReligion(religionBytes,religionSide);
+    need(savedReligion&&savedReligion->scenarioEnabled[2]==0,"SAV calendar bytes are not worship flags");
+    religionBytes[religionSide-28+1467]=3;
+    need(!originalBuildingSavedReligion(religionBytes,religionSide),"reject non-boolean nested religion flag");
     need(savedReligion&&savedReligion->worship[0].entries[0].status==2&&savedReligion->worship[0].entries[0].value==99&&savedReligion->worship[0].entries[1].status==0&&savedReligion->worship[0].entries[1].value==0&&savedReligion->worship[1].entries[0].status==0&&savedReligion->worship[1].entries[0].value==0,"religion load preserves status2 only for enabled worship and figure type");
     auto heap_ac=std::make_unique<OriginalBuildingUpdateContext>(context(OriginalBuildingUpdateScope::AdmittedTicks)); auto& ac=*heap_ac;ac.phase=1;ac.month=7;ac.formations.emplace();ac.figures=std::vector<OriginalFigure>(2000);
     for(unsigned n=0;n<2000;++n)ac.figures->at(n).slot=n;

@@ -79,7 +79,7 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
 - (BOOL)canBecomeKeyWindow {return YES;}
 - (instancetype)initWithCity:(const game_lab::OriginalCombinedState*)city names:(const game_lab::MissionGoalNames&)names {
     const auto options=game_lab::cityHomageOptions(city,names);
-    const BOOL blocked=!options.reason.empty();
+    const BOOL blocked=options.heroes.empty()||(!options.reason.empty()&&!options.items.empty());
     const CGFloat height=blocked?174:342+34*((options.heroes.size()+3)/4);
     const NSRect frame=NSMakeRect(0,0,552,height);
     if(!(self=[super initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO]))return nil;
@@ -138,6 +138,7 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
         auto* b=storageButton(list,label,NSMakeRect(6,h-35-37*_goods.count,scroll.contentSize.width-12,32),self,@selector(pickGood:),label);
         b.tag=r;b.identifier=name;b.accessibilityIdentifier=[NSString stringWithFormat:@"homage-good-%u",r];[_goods addObject:b];
     }
+    if(options.items.empty())storageLabel(list,@"暂无可用祭品",NSMakeRect(4,h-47,232,30),NSTextAlignmentCenter,13);
     [list scrollPoint:NSMakePoint(0,h-148)];
     for(unsigned n:{100u,200u,400u}){
         NSString* label=[NSString stringWithFormat:@"%@　%u 件",(@[@"小",@"中",@"大"])[_sizes.count],n];
@@ -156,7 +157,8 @@ inline HomageOptions cityHomageOptions(const OriginalCombinedState* city,const M
     for(NSButton* b in _goods){b.enabled=_hero<12;b.state=b.tag==_resource;}
     for(NSButton* b in _sizes){b.enabled=_resource&&_options.stock[_resource]>=uint64_t(b.tag);b.state=b.tag==_quantity;}
     _confirm.enabled=_hero<12&&_resource&&_quantity&&_quantity<=_options.stock[_resource];
-    if(!_confirm.enabled)_preview.stringValue=_hero==12?@"请选择神明":!_resource?@"请选择祭品":@"请选择祭祀规模";
+    if(_options.items.empty())_preview.stringValue=@(_options.reason.c_str());
+    else if(!_confirm.enabled)_preview.stringValue=_hero==12?@"请选择神明":!_resource?@"请选择祭品":@"请选择祭祀规模";
     else _preview.stringValue=[NSString stringWithFormat:@"向%@献上%@ %u 件　·　存量 %@ → %@ 件",
         _heroName,_itemName,_quantity,@(_options.stock[_resource]),@(_options.stock[_resource]-_quantity)];
 }

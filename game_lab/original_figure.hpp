@@ -431,6 +431,9 @@ struct OriginalFigureBuildingLink {
     // word; this optional carries that one-shot write through the figure link.
     // Absent keeps older checkpoints and non-quay owners unknown rather than 0.
     std::optional<int16_t> raftLoad;
+    // Presentation only. The SAV/EMWORLD records retain aggregate grade
+    // and quantity, so these observations begin anew after a cold load.
+    uint8_t marketPendingFoods=0,marketServedFoods=0;
     std::optional<std::array<uint8_t,2>> taxService; // common+52 and house data+3B.
 };
 inline unsigned originalFigureIndustryInput(const OriginalFigureBuildingLink& b){

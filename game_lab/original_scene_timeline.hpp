@@ -4414,7 +4414,14 @@ inline bool installOriginalSceneTimeline(OriginalBuildingScene& scene,const Orig
         if(c.disasters&&!c.disasters->destroyedBuildings.empty()){
             next.placed.erase(std::remove_if(next.placed.begin(),next.placed.end(),[&](const auto& p){
                 const auto& state=timeline.combinedState->buildings.at(p.footprint.slot).state;
-                return (state.inputs.alive!=1&&state.inputs.alive!=3)||state.building.type!=p.footprint.type||
+                // A prior demolition keeps this filter active on every later
+                // frame. Moving in or changing tier preserves the plot. Let
+                // buildingSelections below rebind its new house components.
+                const auto& old=p.footprint;
+                const auto& live=state.building;
+                const bool samePlot=originalBuildingIsHouse(old.type)&&originalBuildingIsHouse(live.type)&&
+                    (old.type<11)==(live.type<11)&&old.size==live.size;
+                return (state.inputs.alive!=1&&state.inputs.alive!=3)||(live.type!=old.type&&!samePlot)||
                     state.building.x!=p.footprint.x||state.building.y!=p.footprint.y;}),next.placed.end());
             next.overlays.erase(std::remove_if(next.overlays.begin(),next.overlays.end(),[&](const auto& p){
                 return p.mode!=4&&std::find(c.disasters->destroyedBuildings.begin(),c.disasters->destroyedBuildings.end(),p.sourceSlot)!=c.disasters->destroyedBuildings.end();}),next.overlays.end());

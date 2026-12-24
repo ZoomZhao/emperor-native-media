@@ -1533,7 +1533,7 @@ inline bool originalFigureMarketHouseWrites(OriginalFigureBuildingLink& market,O
     const int maximum=h.residents?int(h.residents)*2:10,delivery=h.residents?std::max(1,int(h.residents)/2):5;
     const int entryQuality=*market.marketQuality;const bool foodAllowed=h.type<11||entryQuality>49;int food=0;
     if(currentFood<maximum&&foodAllowed&&amount(28)){food=std::min({maximum-currentFood,delivery,amount(28)});
-        if(food>=0){goods[0]=originalFigureWord(int(goods[0])+food);consume(28,food);if(amount(28)<1)market.marketQuality=0;}}
+        if(food>=0){goods[0]=originalFigureWord(int(goods[0])+food);consume(28,food);if(amount(28)<1){market.marketQuality=0;market.marketServedFoods=0;}}}
     if(foodAllowed){int quality=entryQuality;const int old=*h.foodQuality;
         if(quality>0&&quality>old)h.foodQuality=uint8_t(quality);
         else if(food>0){const float ratio=currentFood<1?10.0f:float(food)/float(currentFood);
@@ -1897,7 +1897,7 @@ inline void originalFigureCorpseCountdown(OriginalFigure& f){
 inline bool originalRoadOwnerKeepsOffset(uint16_t type){
     if(originalDynastyExtra(type))return true;
     switch(type){
-    case 2:case 3:case 4:case 5:case 7:case 8:case 9:case 10:
+    case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 9:case 10:
     case 11:case 12:case 13:case 14:case 15:case 16:case 17:
     case 28:case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:
     case 52:case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:
@@ -1942,10 +1942,9 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                     }
                     // 4BA46F ignores the return value. For roadblocks,
                     // 426D8D returns -1 while preserving the zero offset.
-                    // Ruins (7B65E4) leave it unchanged. Keep the existing
-                    // HYPOTHESIS(house6-road-virtual) gate for type 6.
-                    if(type!=60&&!originalRoadOwnerKeepsOffset(type)&&type!=126&&type!=231&&type!=161&&
-                       !(type==6&&context.house6RoadVirtualHypothesis==true))return std::nullopt;}
+                    // Ruins (7B65E4) and all housing tiers (7ABA38+D0)
+                    // also leave the input cell unchanged.
+                    if(type!=60&&!originalRoadOwnerKeepsOffset(type)&&type!=126&&type!=231&&type!=161)return std::nullopt;}
                 if((context.terrain[cell]&0x44)!=0x40)continue;int rank=11;
                 for(size_t n=0;n<std::min<size_t>(5,labels.size());++n)if(labels[n]==context.roadNetworks[cell]){rank=int(n);break;}
                 if(rank<best){best=rank;selected=std::make_pair(int16_t(targetX),int16_t(targetY));}}
@@ -3031,11 +3030,24 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
             }
         }
         else if(f.type==19&&(f.action==7||f.action==8||f.action==9)&&f.direction==8){out.status=OriginalFigureUpdateStatus::GoodsArrival;
-            const auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end()||destination->second.alive!=1)return out;
-            //4CC03A->418D60: Mill35 enters11;5D36E0:Warehouse36 enters10.
+            const auto destination=local.buildings->find(size_t(f.delivery));if(destination==local.buildings->end())return out;
+            // DATA1024 4CC16E..4CC17D jumps to 4CC14A on arrival at a
+            // retired or newly allocated slot. 4E8A30 drops the reciprocal
+            // route. The load and counter survive for a fresh search, with
+            // no delivery or reservation writes to a replacement building.
+            if(destination->second.alive!=1){
+                if(f.route>0){
+                    if(!local.services||size_t(f.route)>=local.services->routeOwners.size())return out;
+                    auto& owner=local.services->routeOwners[f.route];
+                    if(owner==int(f.slot))owner=0;
+                    f.route=0;
+                }
+                f.delivery=0;f.action=6;
+            }
+            //4CC17F->418D60: Mill35 enters11;5D36E0:Warehouse36 enters10.
             //5D36E0 also returns true for station 58.
             // No withdrawal or accounting happens on this arrival call.
-            if(destination->second.type==0x35)f.action=11;
+            else if(destination->second.type==0x35)f.action=11;
             else if(destination->second.type==0x36||destination->second.type==0x3a)f.action=10;
             else if((destination->second.type==0x2b||destination->second.type==0x2f||destination->second.type==125||destination->second.type==219||destination->second.type==226||originalDynastyWorkshopInput(destination->second.type)))f.action=12;else return out;}
         else if(f.type==19&&f.action==13&&f.direction==8)f.action=12; //4CC5D6.
@@ -4913,10 +4925,11 @@ inline OriginalFigureFirstUpdate originalProjectileFirstUpdate(const OriginalFig
                 const auto otherModel=local.models.find(other.type);
                 if((other.type==11||other.type==20||other.type==29)&&local.models.at(40)[0]==2&&otherModel!=local.models.end()&&
                    otherModel->second[0]>=0&&otherModel->second[0]<=2)break;
-                // The installed farmer/tender (type26, category1) has the
-                // same zero relation and is outside the type69..77 animal set.
-                // Preserve the first-selected target; do not look past the farmer.
-                if(other.type==26&&local.models.at(40)[0]==2&&otherModel!=local.models.end()&&otherModel->second[0]==1)break;
+                // Farmer 26 and priest 35 both have category 1. The zero
+                // relation at 84E578[2][1] and the 59A3B0 animal check end
+                // the search even when a pheasant follows in the same cell.
+                if((other.type==26||other.type==35)&&local.models.at(40)[0]==2&&
+                   otherModel!=local.models.end()&&otherModel->second[0]==1)break;
                 if(other.type!=76||other.hidden||!originalFigureHunterImpact(local.figures.at(size_t(f.owner)),local.figures.at(slot),local))return out;
                 auto& prey=local.figures.at(slot);
                 if(!prey.attackerCount){prey.attackerCount=1;prey.attackers[0]=f.owner;}
@@ -5068,6 +5081,11 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
             c.allocatedSlots.insert(slot);c.allocationEvents.push_back({slot,companion.allocationSerial});++c.allocationCount;
             c.highestLiveSlot=std::max(c.highestLiveSlot,slot);leader=slot;
         }}
+    // Record the foods actually withdrawn. Do not infer a recipe from
+    // quality: game and millet can both produce a grade-one delivery.
+    uint8_t ingredients=0;
+    for(const auto& food:foods)ingredients|=uint8_t(1u<<food.first);
+    market->second.marketPendingFoods=ingredients;
     f.marketPickupAmounts[0]=pickedAmount;f.marketPickupSources[0]=uint32_t(f.delivery);f.marketPickupCount=1;
     return OriginalMarketPickup::Completed;
 }
@@ -5181,7 +5199,11 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
         // companion fills a compatible Market compartment, as for food.
         bool credited=false;for(auto& bay:*market->second.marketStorage)if(bay.resource==f.resource&&bay.amount+100<=bay.capacity){bay.amount+=100;credited=true;break;}
         if(!credited&&(f.resource==13||f.resource==19||f.resource==22||f.resource==23||f.resource==24||f.resource==25))for(auto& bay:*market->second.marketStorage)if(!bay.resource&&bay.capacity>=100){bay.resource=f.resource;bay.amount=100;credited=true;break;}
-        if(!credited)return out;if(f.resource==28)*market->second.marketQuality=foodQuality;
+        if(!credited)return out;
+        if(f.resource==28){
+            *market->second.marketQuality=foodQuality;
+            market->second.marketServedFoods=market->second.marketPendingFoods;
+        }
         *market->second.marketGoods+=100;f.alive=2;
     }
     if(lead.hidden||f.direction>=8)f.hidden=1; //4D2B1F reads leader+6F.
@@ -5509,8 +5531,13 @@ inline OriginalFigureFirstUpdate originalDelegatedFirstUpdate(const OriginalFigu
     }
     if(f.action==6){f.counter=originalFigureWord(int(f.counter)-1);f.hidden=1;f.frame=0;
         if(school)f.searchCounter=0;if(f.counter<1){
-            const auto road=originalFigureMusicRoad(owner->second,local);if(!road||!*road)return out;
-            f.action=7;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;f.roamSteps=0;originalFigureFreeTarget(f);}
+            // 51D188..198 and 48AA78..87 retire a walker if 4BA580
+            // finds no road. Missing probe inputs still refuse the update.
+            const auto road=originalFigureMusicRoad(owner->second,local);if(!road)return out;
+            if(!*road)f.alive=2;
+            else {f.action=7;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;
+                f.roamSteps=0;originalFigureFreeTarget(f);}
+        }
     }else if(f.action==7){f.freeMovement=f.hidden=1;if(school)f.movementMode=1;
         const auto moved=originalFigureFreeStepCandidate(f,local);if(!moved)return out;f=moved->first;f.hidden=1;
         if(moved->second){if(!local.buildings)return out;
@@ -7203,7 +7230,12 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             // cart still searching has no destination reservation to release.
             const bool expiredFarmSearch=f.type==19&&f.action==6&&f.age>19584&&f.delivery==0&&f.counter<=30&&
                 owner!=context.buildings->end()&&(originalCropHold(owner->second.type));
-            if(owner==context.buildings->end()||(f.amount&&!loadedCargoDeath&&!expiredFarmSearch))return false;
+            // 4CBFB5 retires an action-6 cart when its owner is gone,
+            // including a freshly reused slot (alive=3). 4C8D4C unlinks
+            // only this cart. Delivery zero has no reservation at 4C8E4F.
+            const bool lostOwnerSearch=f.type==19&&f.action==6&&!f.delivery&&
+                owner!=context.buildings->end()&&owner->second.alive!=1;
+            if(owner==context.buildings->end()||(f.amount&&!loadedCargoDeath&&!expiredFarmSearch&&!lostOwnerSearch))return false;
             const auto type=owner->second.type;
             const bool farm=originalCropHold(type);
             // 4CC493 removes an empty returning cart. 4C8D4C clears its
@@ -7212,9 +7244,12 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
                 destination!=context.buildings->end()&&(destination->second.type==125||destination->second.type==219);
             // 4C8D4C clears matching quay links. A struck cart with cargo
             // also releases its granary reservation below at 4C8E4F.
-            const bool fishCart=f.type==19&&type==31&&f.subtype==2&&
+            // An outbound cart can die while still searching. Slot 0 has
+            // false +DC and +D8, so 4C8E4F changes no incoming reservation.
+            const bool fishWithoutTarget=f.type==19&&type==31&&f.subtype==2&&f.action==4&&f.delivery==0;
+            const bool fishCart=fishWithoutTarget||(f.type==19&&type==31&&f.subtype==2&&
                 (f.action==4||(f.action==12&&!f.amount))&&
-                destination!=context.buildings->end()&&destination->second.type==53;
+                destination!=context.buildings->end()&&destination->second.type==53);
             // 4C8D4C clears the maker primary on empty return; warehouse
             // 7BE1BC +DC/+D8 both return false, so no reservation changes.
             const bool returnedExport=academyReturn||(delivered&&((type==40&&f.subtype==15)||(type==38&&f.subtype==10)||(type==44&&f.subtype==22)));
@@ -7227,17 +7262,17 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
             // The ruin has no reciprocal link or remaining reservation.
             const bool ruinReturn=delivered&&type==161&&(owner->second.alive==1||owner->second.alive==3)&&
                 owner->second.primaryFigure==0;
-            if(f.type==22?type!=54:(!farm&&!returnedExport&&!fishCart&&!monumentReturn&&!deadTimber&&!ruinReturn&&
+            if(f.type==22?type!=54:(!farm&&!returnedExport&&!fishCart&&!monumentReturn&&!deadTimber&&!ruinReturn&&!lostOwnerSearch&&
                 type!=0x21&&type!=0x23&&type!=0x2b&&type!=0x2f&&type!=226&&!originalDynastyExtra(type)))return false;
-            if(f.type==19&&!farm&&!monumentReturn&&!fishCart&&!ruinReturn&&owner->second.primaryFigure!=int(f.slot))return false;
+            if(f.type==19&&!farm&&!monumentReturn&&!fishCart&&!ruinReturn&&!lostOwnerSearch&&owner->second.primaryFigure!=int(f.slot))return false;
             if(owner->second.primaryFigure==int(f.slot))owner->second.primaryFigure=0;
-            else if((f.type==22||farm||monumentReturn||fishCart)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
+            else if((f.type==22||farm||monumentReturn||fishCart||lostOwnerSearch)&&owner->second.secondaryFigures[1]==int(f.slot))owner->second.secondaryFigures[1]=0;
             // 4C8E4F..4C8F39: a loaded death releases the delivery
             // reservation. Mill vtable0x7B72C8+DC=0x66EFA0 and+DC/+D8 are
             // both false, so only the mill block writes: +AC-=1 when
             // positive and +AE=max(0,+AE-amount). Warehouse0x7BE1BC has the
             // same false virtuals and no other block, so it writes neither.
-            if(f.amount&&!expiredFarmSearch){
+            if(f.amount&&!expiredFarmSearch&&!fishWithoutTarget&&!lostOwnerSearch){
                 if(destination==context.buildings->end())return false;
                 if(destination->second.type==0x35){
                     if(destination->second.incomingFigures>0)--destination->second.incomingFigures;

@@ -182,10 +182,25 @@ void syntheticFengShui(){
     paintBuildingPreview(frame,c,warn,nullptr);
     const auto tile=originalMapProjectTile(c,21,21);
     const uint32_t fill=frame.pixelsBGRA[size_t(tile.y)*frame.width+size_t(tile.x)];
-    need(fill==buildingPreviewWarningColor&&((fill>>16)&255u)>((fill>>8)&255u)&&((fill>>8)&255u)>(fill&255u)*3,
+    need(fill==buildingPreviewWarningColor&&((fill>>16)&255u)==((fill>>8)&255u)&&((fill>>8)&255u)>(fill&255u)*3,
          "the whole legal footprint composites a yellow diamond");
-    need(buildingPreviewGhostTint(warn)==0xFFF2C620u&&buildingPreviewGhostTint(red)==0xFFC02020u&&
-         buildingPreviewGhostTint(green)==0xFF20C020u,"sprite tint distinguishes red, yellow and green");
+    need(buildingPreviewGhostTint(warn)==0xFFFFFF00u&&buildingPreviewGhostTint(red)==0xFFFF0000u&&
+         buildingPreviewGhostTint(green)==0xFF00FF00u,"sprite tint distinguishes red, yellow and green");
+    // Partially blocked multi-cell placement keeps valid cells green and blocked cells red.
+    auto partialState=state;
+    const size_t roadAt=size_t(20+(228-terrain.activeSide)/2)*228u+size_t(20+(228-terrain.activeSide)/2);
+    partialState.terrain[roadAt]=0xc0u;
+    const auto partial=evaluateBuildingPlacement(terrain,partialState,59,20,20,4,7,0,options);
+    need(!partial.allValid,"market over a road cell is partially blocked");
+    OriginalMapCamera pc;pc.centerX=22.0;pc.centerY=23.5;pc.width=640;pc.height=480;pc.zoom=1.0;
+    DecodedImage pframe;pframe.width=pc.width;pframe.height=pc.height;pframe.pixelsBGRA.assign(size_t(pc.width)*pc.height,0u);
+    paintBuildingPreview(pframe,pc,partial,nullptr);
+    const auto badCell=originalMapProjectTile(pc,20,20);
+    const auto okCell=originalMapProjectTile(pc,21,21);
+    const uint32_t badPx=pframe.pixelsBGRA[size_t(badCell.y)*pframe.width+size_t(badCell.x)];
+    const uint32_t okPx=pframe.pixelsBGRA[size_t(okCell.y)*pframe.width+size_t(okCell.x)];
+    need(((badPx>>16)&255u)>((badPx>>8)&255u)&&((okPx>>8)&255u)>((okPx>>16)&255u),
+         "partially blocked market paints blocked cells red and valid cells green");
 }
 
 int realData(const char* env){
@@ -285,7 +300,18 @@ int realData(const char* env){
         if(!rock&&(f&2u)&&!(f&4u))rock={{x,y}};
         if(!tree&&(f&1u)&&!(f&4u))tree={{x,y}};
         if(!road&&f==0xc0u)road={{x,y}};
-        if(!flat){bool ok=true;for(int dy=0;dy<4&&ok;++dy)for(int dx=0;dx<4&&ok;++dx)ok=flag(x+dx,y+dy)==0x80u;if(ok)flat={{x,y}};}
+        if(!flat){
+            bool ok=true;
+            const uint8_t h0=state.gBEBF3A[size_t(y+int(origin))*228+size_t(x+int(origin))];
+            for(int dy=-1;dy<=4&&ok;++dy)for(int dx=-1;dx<=4&&ok;++dx){
+                const int xx=x+dx,yy=y+dy;
+                if(xx<1||yy<1||xx+1>=int(terrain.activeSide)||yy+1>=int(terrain.activeSide)){ok=false;break;}
+                const size_t cidx=size_t(yy+int(origin))*228+size_t(xx+int(origin));
+                if(dx>=0&&dx<4&&dy>=0&&dy<4)ok=state.terrain[cidx]==0x80u;
+                else ok=!(state.terrain[cidx]&0x94800u)&&state.gBEBF3A[cidx]==h0;
+            }
+            if(ok)flat={{x,y}};
+        }
     }
     need(flat&&water,"Xia map has open grass and water");
     const auto grass=evaluateBuildingPlacement(terrain,state,2,flat->first,flat->second,2,2,0);

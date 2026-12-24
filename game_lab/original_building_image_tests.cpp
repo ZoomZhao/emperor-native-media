@@ -50,7 +50,7 @@ void authored(){
 struct BaseFact {uint16_t type,code;uint8_t side;uint32_t id;const char* bitmap;};
 // Independent expected contract from cited exe selectors and original SG headers.
 const std::vector<BaseFact> facts{
-    {2,0x471,2,1509,"China_Housing.bmp"},{3,0x471,2,1509,"China_Housing.bmp"},
+    {2,0x47a,2,1508,"China_Housing.bmp"},{3,0x471,2,1509,"China_Housing.bmp"},
     {5,0x473,2,1513,"China_Housing.bmp"},{7,0x475,2,1517,"China_Housing.bmp"},
     {33,0x437,2,708,"China_Husbandry.bmp"},{35,0x448,2,2789,"China_Industry_2.bmp"},
     {38,0x43e,2,2726,"China_Industry_2.bmp"},{52,0x4b1,2,2310,"China_Guilds.bmp"},
@@ -164,8 +164,8 @@ void generalized(){
     }
     for(uint16_t type:{uint16_t(2),uint16_t(3),uint16_t(5),uint16_t(7)})for(int16_t people:{int16_t(-1),int16_t(0),int16_t(1)})for(uint8_t gate:{uint8_t(0),uint8_t(1),uint8_t(255)})for(uint8_t random:{uint8_t(0),uint8_t(1),uint8_t(2),uint8_t(255)}){
         OriginalBuildingFootprint f;f.type=type;f.size=2;OriginalBuildingImageInputs i;i.word20=people;i.houseByte3c=gate;i.randomByte=random;f.imageInputs=i;
-        const uint16_t expected=type==2||(!people&&!gate)?0x471:type==3?0x471:type==5?0x473:0x475;
-        auto s=originalBuildingBaseSelection(f);need(s&&s->code==expected&&s->variant==(random&1u),"house empty/occupied and random-bit truth table");
+        const uint16_t expected=type==2?0x47a:(!people&&!gate)?0x471:type==3?0x471:type==5?0x473:0x475;
+        auto s=originalBuildingBaseSelection(f);need(s&&s->code==expected&&s->variant==(type==2?0u:(random&1u)),"house empty/occupied and random-bit truth table");
     }
     // Literal threshold expectations differ between solo hemp and ordinary millet.
     struct Stage {int16_t word;uint16_t solo,field;};
@@ -195,7 +195,7 @@ void generalized(){
      need(s&&s->code==0x420&&s->variant==0&&s->side==2,"lacquerware stall uses its DATA1024 descriptor image");}
     for(const auto& fact:facts){
         auto f=footprint(fact);
-        if(fact.type==2||fact.type==3||fact.type==5||fact.type==7||fact.type==62||(fact.type>=194&&fact.type<=199)){
+        if(fact.type==3||fact.type==5||fact.type==7||fact.type==62||(fact.type>=194&&fact.type<=199)){
             f.imageInputs->randomByte.reset();need(!originalBuildingBaseSelection(f),"random selectors refuse an unavailable saved byte");
             f.imageInputs.reset();need(!originalBuildingBaseSelection(f),"random selectors refuse unavailable serialized fields");
         }
@@ -326,7 +326,7 @@ void original(){
     }
     for(const auto& fact:facts){need(archive.imageIndex[fact.code&511]==fact.id,"independent physical header ID contract for every closed type");}
     const std::map<uint16_t,std::map<uint32_t,size_t>> expectedPhysical{
-        {2,{{1509,6},{1510,4}}},{3,{{1509,4},{1510,4}}},{5,{{1513,17},{1514,9}}},{7,{{1517,17},{1518,9}}},
+        {2,{{1508,10}}},{3,{{1509,4},{1510,4}}},{5,{{1513,17},{1514,9}}},{7,{{1517,17},{1518,9}}},
         {33,{{708,12}}},{35,{{2789,12}}},{43,{{2810,8}}},{53,{{647,4}}},{62,{{630,2},{631,2}}},
         {66,{{611,2}}},{67,{{617,2}}},{72,{{1559,2}}},{124,{{1618,6}}},{126,{{2046,6}}},{127,{{1680,2}}},
         {192,{{825,6}}},{193,{{793,8}}},{194,{{2458,88},{2459,5},{2460,33},{2461,9},{2464,99},{2465,5},{2466,25},{2467,23}}},
@@ -363,7 +363,7 @@ void original(){
     need(marketRecords==2&&marketCells==56,"market footprint denominator includes shared stall cells");
     size_t branchBases=0;
     for(const auto& fact:facts){
-        const unsigned variants=fact.type==231?13:(fact.type==194||fact.type==196)?12:(fact.type==5||fact.type==7)?4:fact.type==62?3:(fact.type==2||fact.type==3||fact.type==72||fact.type==124||fact.type==127)?2:1;
+        const unsigned variants=fact.type==231?13:(fact.type==194||fact.type==196)?12:(fact.type==5||fact.type==7)?4:fact.type==62?3:(fact.type==3||fact.type==72||fact.type==124||fact.type==127)?2:1;
          for(unsigned v=0;v<variants;++v){auto f=footprint(fact);uint32_t id=fact.id+v;
             if(fact.type==72||fact.type==124||fact.type==127){f.wellImageInputs->byte6f=uint8_t(v);id=v?(fact.type==72?1538:fact.type==124?1649:1704):fact.id;}
             else if(fact.type==194||fact.type==196){f.imageInputs->randomByte=v>=6?1:0;f.imageInputs->cropWord4=int16_t((v%6)*2000);}

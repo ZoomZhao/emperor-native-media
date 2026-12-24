@@ -11,11 +11,69 @@
 #pragma once
 #import <AppKit/AppKit.h>
 #include "../original_building.hpp"
+#include "original_build_palette.hpp"
+#include "original_agriculture_ministry.hpp"
+#include "original_city_hud_values.hpp"
 #include <array>
 #include <optional>
 #include <cstdint>
 #include <string>
 #include <vector>
+
+namespace game_lab {
+struct CityOverviewRow {
+    NSString* title;
+    NSString* value;
+    bool alert;
+};
+using CityOverview=std::vector<CityOverviewRow>;
+
+// HYPOTHESIS(city-summary-warnings): the palace button and the report
+// categories are visible in DATA1024. Use live city readings, with warnings
+// for pressure on housing, food, work, health, order, the treasury and
+// buildings within 20% of a disaster. Original colour cutoffs are unbound.
+inline CityOverview cityOverview(const OriginalCombinedState* city){
+    CityOverview rows;
+    if(!city||!city->buildingContext)return rows;
+    const auto& c=*city->buildingContext;
+    const auto reading=cityAgricultureReading(city);
+    const auto vacancies=cityHousingVacancies(c);
+    int housed=0,religion=0,entertainment=0,fire=0,damage=0,crime=0;
+    for(const auto& [slot,item]:city->buildings){
+        const auto& b=item.state.inputs;
+        if(b.alive!=1&&b.alive!=3)continue;
+        if(b.fireRisk>=800)++fire;
+        if(b.damageRisk>=800)++damage;
+        if(!b.house||b.residents<=0)continue;
+        const auto& h=*b.house;
+        housed+=b.residents;
+        if(h[9]||h[10]||h[11]||h[12])religion+=b.residents;
+        if(h[38]||h[39]||h[41])entertainment+=b.residents;
+    }
+    for(const auto& [id,f]:city->figures.figures)
+        if(f.alive==1&&(f.type==15||f.type==16||f.type==17))++crime;
+    auto row=[&](NSString* name,NSString* text,bool alert=false){rows.push_back({name,text?:@"—",alert});};
+    const auto* l=c.labor?&*c.labor:nullptr;
+    row(@"声望",l?[NSString stringWithFormat:@"民心 %d　%@",l->sentiment,
+        l->sentiment>=50?@"人们希望迁入":l->sentiment<36?@"人们希望迁出":@"迁居意愿平稳"]:nil,l&&l->sentiment<36);
+    row(@"住房",vacancies?[NSString stringWithFormat:@"已入住 %d 人　还可入住 %llu 人",housed,
+        (unsigned long long)*vacancies]:[NSString stringWithFormat:@"已入住 %d 人",housed],housed&&vacancies&&!*vacancies);
+    row(@"食物产量",reading.forecastPeople?[NSString stringWithFormat:@"预计可供养 %d 人",*reading.forecastPeople]:nil,
+        reading.forecastPeople&&reading.people&&*reading.forecastPeople<*reading.people);
+    row(@"食物储备",reading.storedMonths&&reading.stockedKinds?[NSString stringWithFormat:@"存粮 %d 个月　磨坊有 %u 种食物",
+        *reading.storedMonths,*reading.stockedKinds]:nil,housed&&reading.storedMonths&&*reading.storedMonths<2);
+    const auto* jobs=c.cityEmployment?&*c.cityEmployment:nullptr;
+    row(@"就业",jobs?[NSString stringWithFormat:@"在职 %d 人　失业 %d 人　缺工 %d 人",jobs->employed,jobs->unemployed,jobs->shortage]:nil,
+        jobs&&(jobs->shortage>0||jobs->unemploymentPercent>=10));
+    row(@"健康状况",l?[NSString stringWithFormat:@"健康指数 %d",l->health]:nil,housed&&l&&l->health<=40);
+    row(@"动乱",crime?[NSString stringWithFormat:@"城中有 %d 名劫匪或盗贼",crime]:@"未发现劫匪或盗贼",crime>0);
+    row(@"财政",c.treasury?[NSString stringWithFormat:@"国库 %d 金",*c.treasury]:nil,c.treasury&&*c.treasury<0);
+    row(@"娱乐",[NSString stringWithFormat:@"%d 人享有娱乐服务",entertainment]);
+    row(@"宗教",[NSString stringWithFormat:@"%d 人享有宗教服务",religion]);
+    row(@"安全",[NSString stringWithFormat:@"火险较高 %d 栋　倒塌风险较高 %d 栋",fire,damage],fire||damage);
+    return rows;
+}
+}
 
 namespace game_lab {
 // Display exactly the adjacent band used by AppMapSurface, not an
@@ -42,15 +100,73 @@ struct CityRatePreview {
         down.enabled=lower.has_value();up.enabled=higher.has_value();
     }
 };
+struct CityAdvisorHistory {
+    std::vector<int32_t> monthly;
+    std::optional<int32_t> year;
+    std::optional<unsigned> month;
+    std::array<int64_t,2> residents{};
+    std::string summary;
+
+    NSString* label(size_t index) const {
+        if(index>=monthly.size())return @"—";
+        if(!year||!month||*month>11)return [NSString stringWithFormat:@"第 %zu 月",index+1];
+        const int elapsed=int(monthly.size()-1-index);
+        const int relative=int(*month)-elapsed;
+        const int years=relative>=0?0:(11-relative)/12;
+        const auto date=originalCityHudYear(originalBuildingSub32(*year,years));
+        return [NSString stringWithFormat:@"%@%lld 年 %d 月",date.bce?@"前":@"",
+            (long long)date.displayYear,relative+12*years+1];
+    }
+};
+inline CityAdvisorHistory cityAdvisorHistory(const OriginalBuildingUpdateContext& c){
+    CityAdvisorHistory result;
+    result.year=c.elapsedYears;result.month=c.month;
+    if(c.cycleTail&&c.cycleTail->populationHistory){
+        const auto& h=*c.cycleTail->populationHistory;
+        const int capacity=int(h.values.size());
+        const int count=std::clamp(h.count,0,capacity);
+        if(h.cursor>=0&&h.cursor<capacity)
+            for(int n=count;n>0;--n)result.monthly.push_back(h.values[size_t((h.cursor+capacity-n)%capacity)]);
+    }
+    if(c.buildings&&c.buildingInputs)for(const auto& [slot,building]:*c.buildings){
+        const auto it=c.buildingInputs->find(slot);
+        if(it==c.buildingInputs->end()||building.type<2||building.type>16)continue;
+        const auto& input=it->second;
+        if(input.alive==1&&input.house&&input.residents>0)result.residents[building.type>=11]+=input.residents;
+    }
+    result.summary=[cityPopulationLines(&c) componentsJoinedByString:@" "].UTF8String;
+    return result;
+}
+struct CityAdvisorFood {
+    std::optional<OriginalBuildingFoodForecast> forecast;
+    std::array<std::optional<int32_t>,10> stocks;
+    std::string summary;
+};
+inline CityAdvisorFood cityAdvisorFood(const OriginalCombinedState& city){
+    CityAdvisorFood result;
+    if(!city.buildingContext)return result;
+    const auto& c=*city.buildingContext;
+    OriginalBuildingFoodForecast forecast;
+    if(originalBuildingCalculateFoodForecast(c,forecast)==OriginalBuildingUpdateBlocker::None)result.forecast=forecast;
+    if(c.cityDerived&&c.foodCalls)
+        for(unsigned i=1;i<result.stocks.size();++i)
+            if(c.cityDerived->millFood[i]>=0)result.stocks[i]=c.cityDerived->millFood[i];
+    result.summary=[cityAgricultureLines(cityAgricultureReading(&city)) componentsJoinedByString:@" "].UTF8String;
+    return result;
+}
+
 // Snapshot handed to the advisor window. Strings are pre-formatted by the App
 // from the active AppMapSurface/OriginalCombinedState; the panel never invents
 // gameplay state of its own.
 struct AdvisorsSnapshot {
+    CityOverview overview;
     bool hasCity=false;
     int64_t treasury=0;
     int64_t population=0;
     CityRatePreview taxRate,wages;
     std::array<int32_t,9> laborPriorities{};
+    CityAdvisorHistory history;
+    CityAdvisorFood food;
     std::string financeSummary;
     std::string agricultureSummary;
     std::string safetySummary;
@@ -169,15 +285,134 @@ static inline NSView* OriginalAdvisorMakeCardWell(NSRect frame,CGFloat alpha=0.9
     return card;
 }
 
-// Lacquer backdrop with the double carved-gold frame used by the city chrome.
+// China_Paneling.BMP. Only the middle tiles repeat. Pin the end caps even
+// when the AppKit frame is not a multiple of 16 (e.g. a resized report).
+using CityPanelArt=NSDictionary<NSNumber*,NSImage*>;
+static inline void drawCityPanelTiles(NSRect bounds,CityPanelArt* art,bool inset=false){
+    const int side=inset?7:12,first=inset?492:348;
+    const int w=int(std::ceil(NSWidth(bounds)/16)),h=int(std::ceil(NSHeight(bounds)/16));
+    auto index=[side](int i,int n){return !i?0:i==n-1?side-1:1+(i-1)%(side-2);};
+    NSDictionary* hints=@{NSImageHintInterpolation:@(NSImageInterpolationNone)};
+    for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+        const CGFloat left=x==w-1?NSMaxX(bounds)-16:NSMinX(bounds)+16*x;
+        const CGFloat bottom=y==h-1?NSMinY(bounds):NSMaxY(bounds)-16*(y+1);
+        NSImage* tile=art[@(first+index(x,w)+side*index(y,h))];
+        [tile drawInRect:NSMakeRect(left,bottom,16,16) fromRect:NSZeroRect
+            operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
+    }
+}
+
+// HYPOTHESIS(city-panel-controls): the four-face families show the coloured,
+// white, recessed and muted versions of one symbol. Use the same state
+// order as the city action rail. Retain the named control without artwork.
+static inline bool bindCityPanelButton(ImperialChromeButton* button,CityPanelArt* art,int first){
+    if(!art[@(first)])return false;
+    if(!button.accessibilityLabel.length)button.accessibilityLabel=button.title;
+    if(!button.toolTip.length)button.toolTip=button.accessibilityLabel;
+    button.faceArt=art[@(first)];button.faceArtHover=art[@(first+1)];
+    button.faceArtSelected=art[@(first+2)];button.faceArtDisabled=art[@(first+3)];
+    button.title=@"";
+    return true;
+}
+
+// Original text has a sharp dark offset on the speckled bronze background.
+static inline void shadowCityPanelLabel(NSTextField* label){
+    NSShadow* shadow=[[NSShadow alloc] init];
+    shadow.shadowColor=[NSColor colorWithCalibratedWhite:0 alpha:0.92];
+    shadow.shadowOffset=NSMakeSize(1,-1);shadow.shadowBlurRadius=0;
+    NSMutableAttributedString* text=[label.attributedStringValue mutableCopy];
+    [text addAttribute:NSShadowAttributeName value:shadow range:NSMakeRange(0,text.length)];
+    label.attributedStringValue=text;
+}
+
+// HYPOTHESIS(inspection-layout): reuse the measured bronze frame and worker
+// recess on other city reports. Keep the authored fallback for missing data.
 @interface OriginalAdvisorBackdropView : NSView
+@property(nonatomic,strong) CityPanelArt* art;
+@property(nonatomic) BOOL inset;
 @end
 @implementation OriginalAdvisorBackdropView
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
-    OriginalAdvisorDrawImperialFrame(self.bounds,self.isFlipped);
+    if(self.art)drawCityPanelTiles(self.bounds,self.art,self.inset);
+    else OriginalAdvisorDrawImperialFrame(self.bounds,self.isFlipped);
 }
 @end
+
+// The DATA1024 panel coordinates are measured from the top left.
+static inline NSRect panelRect(NSView* parent,CGFloat x,CGFloat y,CGFloat w,CGFloat h){
+    return NSMakeRect(x,parent.isFlipped?y:NSHeight(parent.bounds)-y-h,w,h);
+}
+static inline OriginalAdvisorBackdropView* panelField(NSView* parent,CityPanelArt* art,
+                                                      NSRect frame,BOOL inset=YES){
+    auto* field=[[OriginalAdvisorBackdropView alloc] initWithFrame:frame];
+    field.art=art;field.inset=inset;[parent addSubview:field];return field;
+}
+@interface OriginalPanelText : NSTextField
+@end
+@implementation OriginalPanelText
+- (void)drawRect:(NSRect)dirty {
+    CGContextRef context=NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(context);CGContextSetShouldSmoothFonts(context,false);
+    [super drawRect:dirty];CGContextRestoreGState(context);
+}
+@end
+static inline NSFont* panelFont(CGFloat size){
+    return [NSFont fontWithName:@"PingFangSC-Light" size:size]?:OriginalAdvisorFont(size,NO);
+}
+static inline NSColor* panelGold(){
+    return [NSColor colorWithSRGBRed:1 green:.85 blue:.36 alpha:1];
+}
+static inline NSTextField* panelLabel(NSView* parent,NSString* text,NSRect frame,
+                                     NSColor* ink=NSColor.whiteColor,CGFloat size=12,
+                                     NSTextAlignment align=NSTextAlignmentCenter){
+    auto* label=[OriginalPanelText labelWithString:text];
+    label.frame=frame;label.font=panelFont(size);
+    label.textColor=ink;label.alignment=align;
+    label.lineBreakMode=NSLineBreakByTruncatingTail;
+    shadowCityPanelLabel(label);[parent addSubview:label];return label;
+}
+
+// The edge records have transparent interiors. Keep the copper beneath
+// visible and overlap the ends for the original 25-point button height.
+@interface OriginalPanelButton : ImperialChromeButton
+@property(nonatomic,strong) CityPanelArt* art;
+@end
+@implementation OriginalPanelButton
+- (BOOL)isFlipped {return NO;}
+- (void)drawRect:(NSRect)dirty {
+    const BOOL pressed=_pressed||self.highlighted;
+    const int base=pressed?564:556;
+    if(!_art[@(base)]||self.faceArt){[super drawRect:dirty];return;}
+    const CGFloat w=NSWidth(self.bounds),h=NSHeight(self.bounds);
+    auto tile=[&](int offset,CGFloat x,CGFloat y){
+        [_art[@(base+offset)] drawInRect:NSMakeRect(x,y,16,16) fromRect:NSZeroRect
+            operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES
+            hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
+    };
+    for(CGFloat x=3;x<w-3;x+=16){tile(1,MIN(x,w-19),h-16);tile(5,MIN(x,w-19),0);}
+    for(CGFloat y=3;y<h-3;y+=16){tile(7,0,MIN(y,h-19));tile(3,w-16,MIN(y,h-19));}
+    tile(0,0,h-16);tile(2,w-16,h-16);tile(4,w-16,0);tile(6,0,0);
+    NSColor* ink=!self.enabled?NSColor.lightGrayColor:_hovered?panelGold():NSColor.whiteColor;
+    NSDictionary* attrs=@{NSFontAttributeName:panelFont(12),NSForegroundColorAttributeName:ink};
+    const NSSize size=[self.title sizeWithAttributes:attrs];
+    [self.title drawAtPoint:NSMakePoint(floor((w-size.width)/2)+pressed,floor((h-size.height)/2)-pressed)
+            withAttributes:attrs];
+}
+@end
+static inline OriginalPanelButton* panelButton(NSView* parent,CityPanelArt* art,NSRect rect,
+                                              NSString* title,id target,SEL action,int face=0){
+    auto* b=[[OriginalPanelButton alloc] initWithFrame:rect];
+    b.title=title;b.target=target;b.action=action;b.accessibilityLabel=title;
+    if(face)bindCityPanelButton(b,art,face);
+    else b.art=art;
+    [parent addSubview:b];return b;
+}
+static inline NSImageView* panelImage(NSView* parent,NSRect frame,NSImage* image){
+    auto* view=[[NSImageView alloc] initWithFrame:frame];
+    view.imageScaling=NSImageScaleProportionallyUpOrDown;
+    view.image=image;[parent addSubview:view];return view;
+}
 
 // Dark tab strip that sits above the tab pages. It owns the gold bottom rule and
 // re-tiles its child plates (all still NSButtons with target/action semantics).
@@ -198,12 +433,19 @@ static inline NSView* OriginalAdvisorMakeCardWell(NSRect frame,CGFloat alpha=0.9
 - (void)arrangeButtons {
     const NSUInteger count=self.subviews.count;
     if(!count)return;
-    const CGFloat gap=6.0;
-    CGFloat width=(NSWidth(self.bounds)-gap*CGFloat(count-1))/CGFloat(count);
-    if(width<24.0)width=24.0;
+    // Leave the same padding around each label. Equal-width tabs clipped
+    // the labor title once the city summary became the tenth tab.
+    const auto labelWidth=[](NSButton* button){
+        return std::ceil([button.title sizeWithAttributes:@{NSFontAttributeName:button.font}].width);
+    };
+    CGFloat spare=NSWidth(self.bounds);
+    for(NSButton* button in self.subviews)spare-=labelWidth(button);
+    const CGFloat gap=count>1?std::clamp((spare-12.0*count)/CGFloat(count-1),2.0,6.0):0;
+    const CGFloat padding=(spare-gap*CGFloat(count-1))/CGFloat(count);
     CGFloat x=0;
-    for(NSView* view in self.subviews){
-        view.frame=NSMakeRect(x,2,width,MAX(1.0,NSHeight(self.bounds)-4));
+    for(NSButton* button in self.subviews){
+        const CGFloat width=MAX(24.0,labelWidth(button)+padding);
+        button.frame=NSMakeRect(x,2,width,MAX(1.0,NSHeight(self.bounds)-4));
         x+=width+gap;
     }
 }
@@ -304,8 +546,79 @@ static inline NSView* OriginalAdvisorMakeCardWell(NSRect frame,CGFloat alpha=0.9
 }
 @end
 
-// The Advisor window: seven NSTabView pages covering every Emperor advisor
-// family. Tab titles stay in Chinese to match the game's own menus.
+@interface OriginalCitySummaryView : NSView {
+    NSTextField* _caption;
+    NSMutableArray<NSTextField*>* _names;
+    NSMutableArray<NSTextField*>* _values;
+}
+- (void)presentRows:(const game_lab::CityOverview&)rows;
+@end
+
+@implementation OriginalCitySummaryView
+- (BOOL)isFlipped { return YES; }
+- (instancetype)initWithFrame:(NSRect)frame {
+    if(!(self=[super initWithFrame:frame]))return nil;
+    self.accessibilityIdentifier=@"original-city-summary";
+    _names=[NSMutableArray array];_values=[NSMutableArray array];
+    _caption=[NSTextField labelWithString:@"城市总结"];
+    _caption.alignment=NSTextAlignmentCenter;
+    _caption.textColor=OriginalAdvisorBrightGoldColor();
+    _caption.font=OriginalAdvisorFont(22,YES);
+    [self addSubview:_caption];
+    return self;
+}
+- (void)layout {
+    [super layout];
+    const CGFloat w=NSWidth(self.bounds);
+    _caption.frame=NSMakeRect(12,12,w-24,30);
+    const CGFloat dy=(NSHeight(self.bounds)-62)/CGFloat(MAX(1,_names.count));
+    for(NSUInteger i=0;i<_names.count;++i){
+        const CGFloat y=round(48+dy*i+(dy-22)/2);
+        _names[i].frame=NSMakeRect(22,y,0.24*w-22,22);
+        _values[i].frame=NSMakeRect(0.24*w+24,y,0.76*w-48,22);
+    }
+}
+- (void)drawRect:(NSRect)rect {
+    (void)rect;
+    const CGFloat w=NSWidth(self.bounds);
+    const CGFloat dy=(NSHeight(self.bounds)-62)/CGFloat(MAX(1,_names.count));
+    for(NSUInteger i=0;i<_names.count;++i){
+        const NSRect line=NSMakeRect(18,round(48+i*dy),w-36,round(dy)-1);
+        [[OriginalAdvisorLacquerWellColor() colorWithAlphaComponent:i%2?0.45:0.83] setFill];
+        NSRectFill(line);
+    }
+    [[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.55] setFill];
+    NSRectFill(NSMakeRect(18,46,w-36,1));
+    NSRectFill(NSMakeRect(18,NSHeight(self.bounds)-14,w-36,1));
+}
+- (void)presentRows:(const game_lab::CityOverview&)rows {
+    _caption.stringValue=rows.empty()?@"城市总结　暂无城市数据":@"城市总结";
+    while(_names.count>rows.size()){
+        [_names.lastObject removeFromSuperview];[_names removeLastObject];
+        [_values.lastObject removeFromSuperview];[_values removeLastObject];
+    }
+    for(size_t i=0;i<rows.size();++i){
+        if(i==_names.count){
+            auto* label=[NSTextField labelWithString:@""];
+            label.textColor=OriginalAdvisorGoldTextColor();label.font=OriginalAdvisorFont(15,YES);
+            label.alignment=NSTextAlignmentRight;
+            auto* field=[NSTextField labelWithString:@""];
+            field.font=OriginalAdvisorFont(15,NO);
+            field.accessibilityIdentifier=[NSString stringWithFormat:@"city-summary-%zu",i];
+            [self addSubview:label];[self addSubview:field];
+            [_names addObject:label];[_values addObject:field];
+        }
+        _names[i].stringValue=rows[i].title;
+        _values[i].stringValue=rows[i].alert?[@"！ " stringByAppendingString:rows[i].value]:rows[i].value;
+        _values[i].textColor=rows[i].alert?[NSColor colorWithSRGBRed:1 green:0.51 blue:0.42 alpha:1]:
+            OriginalAdvisorIvoryColor();
+    }
+    self.needsLayout=YES;self.needsDisplay=YES;
+}
+@end
+
+#include "original_advisor_charts.hpp"
+
 @interface OriginalAdvisorsPanel : NSPanel <NSTabViewDelegate> {
     NSTabView* _tabs;
     OriginalAdvisorTabBarView* _tabBar;
@@ -320,6 +633,9 @@ static inline NSView* OriginalAdvisorMakeCardWell(NSRect frame,CGFloat alpha=0.9
     NSMutableArray<NSTextField*>* _laborValues;
     NSMutableArray<NSButton*>* _priorityDownButtons;
     NSMutableArray<NSButton*>* _priorityUpButtons;
+    OriginalAdvisorFoodView* _food;
+    OriginalAdvisorHistoryView* _history;
+    OriginalCitySummaryView* _overview;
     NSTextView* _agricultureText;
     NSTextView* _safetyText;
     NSTextView* _religionText;
@@ -332,6 +648,7 @@ static inline NSView* OriginalAdvisorMakeCardWell(NSRect frame,CGFloat alpha=0.9
 @property(nonatomic,copy) void (^onLaborAdjust)(unsigned category,int direction);
 - (void)applySnapshot:(const game_lab::AdvisorsSnapshot&)snapshot;
 - (void)showCentered;
+- (void)selectReportAtIndex:(NSInteger)index;
 - (NSTextView*)addInfoTab:(NSString*)title;
 - (void)buildFinanceTab;
 - (void)buildLaborTab;
@@ -379,6 +696,12 @@ static inline NSView* OriginalAdvisorMakeCardWell(NSRect frame,CGFloat alpha=0.9
     _religionText=[self addInfoTab:@"宗教与娱乐"];
     _militaryText=[self addInfoTab:@"军事"];
     _goalsText=[self addInfoTab:@"奇观与目标"];
+    _food=[[OriginalAdvisorFoodView alloc] initWithFrame:_tabs.bounds];
+    _history=[[OriginalAdvisorHistoryView alloc] initWithFrame:_tabs.bounds];
+    [self addTabItem:@"食物供给" view:_food];
+    [self addTabItem:@"人口历史" view:_history];
+    _overview=[[OriginalCitySummaryView alloc] initWithFrame:_tabs.bounds];
+    [self addTabItem:@"城市总结" view:_overview];
     [_tabs selectTabViewItemAtIndex:0];
     [self refreshTabBar];
     [self center];
@@ -418,8 +741,12 @@ static inline NSView* OriginalAdvisorMakeCardWell(NSRect frame,CGFloat alpha=0.9
         _tabButtons[index].state=(NSInteger(index)==selected)?NSControlStateValueOn:NSControlStateValueOff;
 }
 - (void)selectTabFromButton:(NSButton*)sender {
-    const NSInteger index=sender.tag;
+    [self selectReportAtIndex:sender.tag];
+}
+- (void)selectReportAtIndex:(NSInteger)index {
     if(index<0||index>=[_tabs numberOfTabViewItems])return;
+    self.title=[_tabs tabViewItemAtIndex:index].view==_overview?@"城市总结":@"内政大臣";
+    if([_tabs tabViewItemAtIndex:index].view==_history)[_history showHistory];
     [_tabs selectTabViewItemAtIndex:index];
     [self syncTabSelection];
 }
@@ -728,6 +1055,9 @@ static inline NSView* OriginalAdvisorMakeCardWell(NSRect frame,CGFloat alpha=0.9
 - (void)laborUp:(NSButton*)sender {if(_hasCity&&self.onLaborAdjust)self.onLaborAdjust(unsigned(sender.tag),1);}
 - (void)applySnapshot:(const game_lab::AdvisorsSnapshot&)snapshot {
     _hasCity=snapshot.hasCity;
+    [_food update:snapshot.food];
+    [_history update:snapshot.history];
+    [_overview presentRows:snapshot.overview];
     snapshot.taxRate.configure(_taxDown,_taxUp);snapshot.wages.configure(_wagesDown,_wagesUp);
     _financeSummary.stringValue=snapshot.hasCity
         ?[NSString stringWithFormat:@"国库 %lld 金\n人口 %lld",(long long)snapshot.treasury,(long long)snapshot.population]

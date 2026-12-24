@@ -118,6 +118,13 @@ void representedCases(){
   };
   market.marketQuality=0;roundTrip();
   market.marketQuality=25;market.marketFoodGrade=2;market.marketFoodPolicy=3;roundTrip();
+  {Writer before;before.v2=true;before.value(market);
+   market.marketPendingFoods=1u<<5;market.marketServedFoods=1u<<4;
+   Writer after;after.v2=true;after.value(market);
+   need(before.bytes==after.bytes,"live dish names must not change the v2 market record");
+   Reader reader(after.bytes);reader.v2=true;OriginalFigureBuildingLink fresh;reader.value(fresh);
+   need(!fresh.marketPendingFoods&&!fresh.marketServedFoods&&fresh.marketQuality==25&&
+        fresh.marketFoodGrade==2&&fresh.marketFoodPolicy==3,"cold market loses only menu observations");}
   market.marketFoodGrade.reset();market.marketFoodPolicy=2;roundTrip();
   market.type=60;market.marketQuality.reset();market.marketFoodGrade=1;market.marketFoodPolicy=5;roundTrip();}
  {using namespace original_world_codec_detail;OriginalBuildingUpdateContext::Trade::Partner old;

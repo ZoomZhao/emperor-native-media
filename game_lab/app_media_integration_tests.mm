@@ -307,6 +307,8 @@ void integration() {
     const auto pcm=wave();
     write(files/"Audio/Music/self.wav",pcm);
     write(files/"Audio/Wavs/self.wav",pcm);
+    write(files/"Audio/Voice/Walker/self.wav",pcm);
+    write(files/"Audio/Ambient/Layer1/self.wav",pcm);
     write(files/"Audio/Wavs/broken.wav",wave(true));
     write(cwd/"self-outside.wav",pcm);
     std::filesystem::create_symlink(cwd/"self-outside.wav",files/"escape.wav");
@@ -314,6 +316,30 @@ void integration() {
     require(root.configured(),"explicit synthetic resource root");
     notifications(root);
     launches(files);
+    {
+        FakeFactory mixFactory;
+        game_lab::AppMedia mixer(root,mixFactory);
+        mixer.setVolume(0.5);mixer.setMuted(false);
+        game_lab::AudioMix channels;
+        for(auto& ch:channels)ch.percent=20;
+        mixer.setAudioMix(channels);
+        mixer.selectMusic("Audio/Music/self.wav");auto music=mixFactory.records.back();
+        mixer.playSfx("Audio/Voice/Walker/self.wav");auto voice=mixFactory.records.back();
+        mixer.playSfx("Audio/Wavs/self.wav");auto effects=mixFactory.records.back();
+        mixer.playSfx("Audio/Ambient/Layer1/self.wav");auto ambient=mixFactory.records.back();
+        channels[1].percent=10;mixer.setAudioMix(channels);
+        require(voice->gain==0.05&&music->gain==0.1&&effects->gain==0.1&&ambient->gain==0.1,
+            "voice adjustment preserves the other three active channels");
+        mixer.setSfxEnabled(false);
+        require(effects->destroyed&&voice->playing&&ambient->playing&&music->playing,
+            "the effects switch leaves voice, ambience and music alone");
+        channels=mixer.audioMix();channels[0].enabled=false;channels[3].percent=130;
+        mixer.setAudioMix(channels);
+        require(music->gain==0&&ambient->gain==0.5&&voice->gain==0.05&&!mixer.sfxEnabled(),
+            "channel values are bounded independently and respect master volume");
+        mixer.setMuted(true);
+        require(!music->playing&&!mixer.anySfxPlaying(),"master mute still applies to every channel");
+    }
     FakeFactory factory;
     {
         game_lab::AppMedia app(root,factory);

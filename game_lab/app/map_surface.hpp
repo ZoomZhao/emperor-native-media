@@ -18,6 +18,7 @@ std::optional<std::array<int32_t,2>> cityView0EffectOrigin(int64_t column,int64_
 struct SavedMarketFoodOrder {int minimum,desired;bool editableDesired;};
 std::optional<SavedMarketFoodOrder> savedMarketFoodOrder(const OriginalCombinedState&,size_t);
 struct OriginalMapSource;
+enum class CityBuildingFilter { All, None, Agriculture, Supplies, Ancestors };
 // The native transaction must reject failures in either rendered layer.
 inline bool nativeSceneResourcesReady(const OriginalBuildingSceneView& view,size_t expectedObjects){
     return view.image.valid()&&view.placedRecords==expectedObjects&&!view.withheldRecords&&
@@ -280,6 +281,8 @@ public:
     // Read-only view of the committed playback state, valid until the next update.
     const OriginalCombinedState* cityPlaybackState() const;
     const AppCityNotifications* cityNotifications() const;
+    const std::vector<AppCityHistoryEntry>& citySavedHistory() const;
+    std::optional<std::pair<int,int>> citySavedMenu(size_t slot) const;
     std::optional<AppCityTributeFinances> cityTributeFinances() const;
     AppCityTributeResult respondCityNotification(AppCityTributeId,AppCityTributeDecision);
     bool replayCityCashGift(unsigned eventSlot,bool permit);
@@ -303,13 +306,14 @@ public:
     // FNV-1a over every installed placement (binding, draw position,
     // components), overlay and terrain flag word: the whole scene, not a viewport.
     uint64_t installedSceneDigest() const;
-    OriginalBuildingSceneView renderSavedBuildings(const OriginalMapCamera&,int bit=-1,SceneDrawCapture* capture=nullptr,bool deferRaster=false,bool walkersOnly=false,
-        OriginalScenePointPick* pick=nullptr) const;
+    OriginalBuildingSceneView renderSavedBuildings(const OriginalMapCamera&,int bit=-1,SceneDrawCapture* capture=nullptr,bool deferRaster=false,
+        CityBuildingFilter filter=CityBuildingFilter::All,
+        OriginalScenePointPick* pick=nullptr,uint64_t pausedMs=0) const;
     AppWalkerPlane renderCityWalkerPlane(const OriginalMapCamera&,FlatMapTurn,
         std::optional<std::pair<unsigned,unsigned>> sample=std::nullopt) const;
     AppCityTurnSlice renderCityTurnSlice(const OriginalMapCamera&,FlatMapTurn,
         std::optional<std::pair<unsigned,unsigned>> sample=std::nullopt) const;
-    OriginalSceneHit pickSavedCityObject(const OriginalMapCamera&, double imageX,double imageY,bool walkersOnly) const;
+    OriginalSceneHit pickSavedCityObject(const OriginalMapCamera&, double imageX,double imageY,CityBuildingFilter filter) const;
     // Read-only construction-preview inputs: the presented terrain state (city
     // scene surface when one is installed) and the General/Terrain/Elevation
     // archives. Pointers are valid until the next surface swap or clear.
@@ -356,6 +360,7 @@ private:
     bool stageSpecialFootprint(Playback&,OriginalBuildingScene&,const OriginalBuildingFootprint&,
         const std::vector<OriginalBuildingComponent>&,std::vector<size_t>&);
     bool publishBuiltScene(std::unique_ptr<Playback>,OriginalBuildingScene);
+    template<size_t N> static bool allocateMarketSlots(Playback&,OriginalBuildingScene&,std::array<size_t,N>&);
     static bool releaseReusedBuildingSlot(Playback&,OriginalBuildingScene&,size_t slot);
     bool bindCampaignFigureArchives(Playback&);
     std::vector<MapImageGridTileset> buildingSceneTilesets(bool includeGround) const;

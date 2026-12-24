@@ -78,7 +78,7 @@ void applyLoadHypotheses(OriginalCombinedProcessInputs& p) {
     // no stock and allocates no servants. Strict premises retain refusal.
     p.stallFoodPickupEmptyHypothesis = true;
     p.wellRankedReturn = true; //4E3B37/4BA580; strict callers retain the older boundary.
-    p.house6RoadVirtualHypothesis = true; // HYPOTHESIS(house6-road-virtual); strict callers refuse.
+    p.house6RoadVirtualHypothesis = true; // Retained for existing checkpoint policy bytes.
     p.traderExportLimitHypothesis = true; // HYPOTHESIS(trader-export-limit-no-candidate); strict callers refuse.
     p.stationPartialReturnHypothesis = true; // HYPOTHESIS(station-partial-return-search); strict callers refuse.
     p.destroyedSlotUnreservedHypothesis = true; // HYPOTHESIS(destroyed-building-slot-unreserved); strict callers refuse.
@@ -398,6 +398,12 @@ std::unique_ptr<AppCityPlayback> AppCityPlayback::restored(AppMapSurface& surfac
     out->status_.state=AppCityPlaybackState::Paused;out->status_.experiment=s.policy.experimental;out->status_.strictPremises=strict;out->status_.intervalMs=out->intervalMs_;out->status_.updates=s.continuation.updates;out->status_.frames=s.continuation.frames;
     out->status_.refusedUpdate=s.continuation.controller.refusedUpdate;out->status_.decodeFailures=s.continuation.controller.decodeFailures;
     out->status_.refusal=s.continuation.controller.refusal;out->status_.error=s.continuation.controller.error;out->status_.premise=s.continuation.controller.premise;
+    // A checkpoint made after recovering may still contain the refusal
+    // of an earlier frame. An unplayed next update can still fail again.
+    if(out->status_.refusedUpdate&&out->status_.refusedUpdate<=out->status_.updates){
+        out->status_.refusedUpdate=0;
+        out->status_.refusal.clear();
+    }
     out->session_=session;out->lastAdmission_=s.continuation.admission;out->virtualClock_=true;out->hostAnchor_=hostNow;out->logicalAnchor_=out->lastAdmission_;out->reanchor_=true;
     if(!restore(error))return {};if(session)*session=s.continuation.session;out->prepared_=true;return out;
 }
@@ -534,6 +540,8 @@ bool AppCityPlayback::advance(uint32_t now, const std::vector<std::pair<uint8_t,
     lastAdmission_ = now;
     lastFarmerClocks_=farmerClocks?*farmerClocks:frame.farmerClockCaptured?*frame.farmerClockCaptured:decltype(lastFarmerClocks_){};
     lastMarketClocks_=marketClocks?*marketClocks:frame.marketClockCaptured?*frame.marketClockCaptured:decltype(lastMarketClocks_){};
+    status_.refusal.clear();
+    status_.refusedUpdate=0;
     status_.updates = step.updates;
     status_.frames = step.updates;
     status_.calendar = surface_.cityPlaybackCalendar();

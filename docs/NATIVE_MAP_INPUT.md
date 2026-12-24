@@ -242,6 +242,23 @@ house drops a tier and tea becomes an upgrade requirement instead.
 This is a controlled common-house regression, not a naturally achieved
 apartment, original executable trace or elite-house window test.
 
+### City reports and sound settings
+
+The palace button opens City Summary and closes it on a second click.
+The adviser tabs and number-key reports remain available. Crop inspection
+opens the food and hemp article directly. Back returns to the field after
+you finish following any related links.
+
+The groundwater view uses the active terrain grid with the installed
+blue and gold tiles. The goods view shows the stock in each home and
+replaces unrelated buildings with grey footprints. Switch off the view
+to return to the normal city without changing any stock or terrain.
+
+Sound Options retains separate music, voice, game effects and ambience
+settings for the running app. OK applies all four levels. Cancel discards
+the draft. The master gain and mute apply to every channel, including
+previews. The mixer does not add new campaign voice or ambient triggers.
+
 ### Household tax coverage and receipts
 
 Manual pp. 68–70 distinguish recent visits from year-to-date receipts
@@ -250,9 +267,10 @@ home's active visit byte (not a citywide percentage), plus its House1
 payment accumulator rounded the same way as originalBuildingMonthlyTaxes.
 AnnualFinance clears that value for occupied houses. Lack of current
 coverage is neither proof of debt nor zero past payments. An unbound
-home or unrepresentable total does not become a false zero. Household
-sentiment remains unknown: the city's rating and the watch-risk value
-are not demonstrated mappings to the localized mood messages.
+home or unrepresentable total does not become a false zero. Occupied homes now show
+current service sufficiency and an explicitly estimated household mood.
+The estimate uses the local unrest value and the city survey bands.
+The exact original message cutoffs are still open.
 
 Run `EMPEROR_TEST_HOUSE_TAX=1` with `--house-world PATH` on a controlled
 Xia IV N=39372 checkpoint. This is **not** a campaign-permitted build.
@@ -276,10 +294,11 @@ and orders in these buildings' own right-click dialogs. The native modal
 shows the building's eight bays, live staffing and a row per listed resource.
 Labels follow EmperorText 4386–4397. Stock is in units (件); the limit is in
 loads (担, 100 units). Each row has an order button and two limit arrows.
-The native button cycles 接受 → 不接受 → 获取 → 清空 → 接受, skipping
-unsupported orders. 获取 needs at least one load of capacity. 清空 is only
-offered for stocked rows in the same supported set as 获取. Confirming changes policy, not
-physical stock. The original click order is not measured.
+The original Xia II warehouse cycles 接受 → 获取 → 清空 → 不接受 → 接受
+for hemp. Both the empty hemp warehouse and an empty millet row at the
+mill allowed 清空. The native button follows that sequence for supported
+resources. 获取 needs at least one load of capacity. An empty row can
+keep its 清空 order until goods arrive. No cart leaves without cargo.
 
 Get is limited to listed mill foods 1–9 and warehouse resources 19 and 25
 with the playable partial-return guard and normal scheduler. A valid order

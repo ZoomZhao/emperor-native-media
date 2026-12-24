@@ -2,40 +2,16 @@
 #pragma once
 #include "original_city_storage_panel.hpp"
 
-// China_Paneling.BMP in China_Interface.sg3. The original common market
-// uses the end caps once and repeats the internal rows and columns.
-using InspectionArt=NSDictionary<NSNumber*,NSImage*>;
-static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int first,int side){
-    const int w=int(NSWidth(bounds))/16,h=int(NSHeight(bounds))/16;
-    auto index=[side](int i,int n){return !i?0:i==n-1?side-1:1+(i-1)%(side-2);};
-    for(int y=0;y<h;++y)for(int x=0;x<w;++x){
-        NSImage* tile=art[@(first+index(x,w)+side*index(y,h))];
-        [tile drawInRect:NSMakeRect(16*x,16*(h-y-1),16,16) fromRect:NSZeroRect
-            operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES
-            hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
-    }
-}
-
-@interface InspectionBackdrop : OriginalAdvisorBackdropView
-@property(nonatomic,strong) InspectionArt* art;
-@end
-@implementation InspectionBackdrop
-- (void)drawRect:(NSRect)dirty {
-    if(!self.art){[super drawRect:dirty];return;}
-    drawInspectionTiles(self.bounds,self.art,348,12);
-}
-@end
-
 // HYPOTHESIS(inspection-layout): reuse the original inset field for
-// additional native commands. Do not infer state sprites from adjacent IDs.
-@interface InspectionAction : ImperialChromeButton
-@property(nonatomic,strong) InspectionArt* art;
+// additional native commands. The ironworks uses a raised work switch.
+@interface InspectionAction : OriginalPanelButton
+@property(nonatomic) BOOL raised;
 @end
 @implementation InspectionAction
 - (BOOL)isFlipped {return NO;} // tile order matches the non-flipped panel
 - (void)drawRect:(NSRect)dirty {
-    if(!self.art||self.faceArt){[super drawRect:dirty];return;}
-    drawInspectionTiles(self.bounds,self.art,492,7);
+    if(!self.art||self.faceArt||self.raised){[super drawRect:dirty];return;}
+    drawCityPanelTiles(self.bounds,self.art,true);
     const BOOL chosen=self.state==NSControlStateValueOn;
     if(chosen){
         NSBezierPath* highlight=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,1.5,1.5)
@@ -59,10 +35,10 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
 @interface InspectionGrades : NSView
 @property(nonatomic,readonly) NSInteger selectedSegment;
 @property(nonatomic,copy) void (^onSelect)(NSInteger selectedSegment);
-- (instancetype)initWithLabel:(NSString*)label value:(NSInteger)value art:(InspectionArt*)art;
+- (instancetype)initWithLabel:(NSString*)label value:(NSInteger)value art:(CityPanelArt*)art;
 @end
 @implementation InspectionGrades
-- (instancetype)initWithLabel:(NSString*)label value:(NSInteger)value art:(InspectionArt*)art {
+- (instancetype)initWithLabel:(NSString*)label value:(NSInteger)value art:(CityPanelArt*)art {
     if(!(self=[super initWithFrame:NSMakeRect(0,0,344,32)]))return nil;
     self.accessibilityLabel=label;
     for(NSString* name in @[@"乏味的饭菜",@"家常的饭菜",@"鲜美的饭菜"]){
@@ -86,16 +62,29 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
 @property(nonatomic,copy) NSString* messageText;
 @property(nonatomic,copy) NSString* informativeText;
 @property(nonatomic,strong) NSView* accessoryView;
+@property(nonatomic,copy) NSString* vacantAdvice;
+@property(nonatomic,copy) NSString* vacantMessage;
+@property(nonatomic,copy) NSString* continuePrompt;
+@property(nonatomic,strong) NSImage* workIcon;
+@property(nonatomic,copy) NSString* workMaterial;
+@property(nonatomic,copy) NSString* workProgress;
+@property(nonatomic,copy) NSString* workStatus;
+@property(nonatomic,copy) NSString* workStaff;
+@property(nonatomic,copy) NSString* workRoad;
+@property(nonatomic,copy) NSString* workDescription;
 @property(nonatomic,readonly) NSMutableArray<InspectionAction*>* buttons;
-@property(nonatomic,readonly) InspectionArt* art;
-- (instancetype)initWithArt:(InspectionArt*)art;
+@property(nonatomic,readonly) CityPanelArt* art;
+- (instancetype)initWithArt:(CityPanelArt*)art;
+@property(nonatomic,copy) void (^onTopicHelp)(void);
 - (InspectionAction*)addButtonWithTitle:(NSString*)title;
 - (void)preparePresentation;
 @end
 
-@implementation OriginalInspectionPanel
+@implementation OriginalInspectionPanel {
+    NSTextField* _workHint;
+}
 - (BOOL)canBecomeKeyWindow{return YES;}
-- (instancetype)initWithArt:(InspectionArt*)art {
+- (instancetype)initWithArt:(CityPanelArt*)art {
     if(!(self=[super initWithContentRect:NSMakeRect(0,0,464,160) styleMask:NSWindowStyleMaskBorderless
         backing:NSBackingStoreBuffered defer:NO]))return nil;
     _art=art;_buttons=[NSMutableArray array];self.releasedWhenClosed=NO;
@@ -107,7 +96,7 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
     InspectionAction* b=[[InspectionAction alloc] initWithFrame:NSZeroRect];
     b.tag=_buttons.count;b.art=_art;b.target=self;b.action=@selector(choose:);
     b.accessibilityLabel=title;b.title=title;b.toolTip=title;
-    if(!b.tag){b.keyEquivalent=@"\r";if(_art){b.faceArt=_art[@545];b.title=@"";}}
+    if(!b.tag){b.keyEquivalent=@"\r";bindCityPanelButton(b,_art,545);}
     [_buttons addObject:b];return b;
 }
 - (void)choose:(InspectionAction*)sender {
@@ -135,10 +124,60 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
     }
     if(self==NSApp.modalWindow)[NSApp stopModalWithCode:NSAlertFirstButtonReturn];
 }
+- (OriginalAdvisorBackdropView*)inspectionBody {
+    [self setContentSize:NSMakeSize(464,368)];
+    auto* body=[[OriginalAdvisorBackdropView alloc] initWithFrame:NSMakeRect(0,0,464,368)];
+    body.art=_art;self.contentView=body;self.hasShadow=NO;
+    _buttons[0].frame=_buttons[0].faceArt?panelRect(body,428,331,24,24):panelRect(body,368,326,80,32);
+    [body addSubview:_buttons[0]];
+    return body;
+}
+- (void)showTopicHelp:(id)sender {(void)sender;if(_onTopicHelp)_onTopicHelp();}
+- (void)showWorkHelp:(id)sender {
+    (void)sender;_workHint.hidden=!_workHint.hidden;
+}
+- (void)prepareWorkplace {
+    auto* body=[self inspectionBody];
+    panelImage(body,panelRect(body,15,15,26,20),_workIcon);
+    panelLabel(body,_messageText,panelRect(body,44,14,360,24),panelGold(),16);
+    auto line=[&](NSString* text,CGFloat x,CGFloat y,CGFloat width){
+        panelLabel(body,text,panelRect(body,x-2,y,width,18),NSColor.whiteColor,12,NSTextAlignmentLeft);
+    };
+    line(_workMaterial,32,49,400);
+    line(_workProgress,32,67,400);
+    line(_workStatus,32,111,400);
+    panelField(body,_art,panelRect(body,16,168,432,64));
+    panelImage(body,panelRect(body,40,180,19,33),_art[@550]);
+    line(_workStaff,66,177,248);line(_workRoad,66,194,248);
+    if(_buttons.count==2){
+        InspectionAction* toggle=_buttons[1];toggle.raised=YES;
+        toggle.frame=panelRect(body,320,185,120,22);[body addSubview:toggle];
+    }
+    line(_workDescription,32,264,400);
+    _workHint=panelLabel(body,_buttons.count==2?@"按工作按钮可暂停或恢复这座建筑的用工。":@"当前不能调整这座建筑的用工。",
+        panelRect(body,30,288,400,18),panelGold(),12,NSTextAlignmentLeft);
+    _workHint.hidden=YES;
+    panelButton(body,_art,panelRect(body,14,328,24,24),@"?",self,@selector(showWorkHelp:),541).accessibilityLabel=@"用工说明";
+}
+- (void)prepareVacantPlot {
+    auto* body=[self inspectionBody];
+    panelLabel(body,_messageText,panelRect(body,12,10,400,24),panelGold(),16);
+    panelField(body,_art,panelRect(body,16,40,432,208));
+    panelLabel(body,_vacantMessage,panelRect(body,20,114,400,20));
+    panelLabel(body,_vacantAdvice,panelRect(body,30,250,414,20),NSColor.whiteColor,12,NSTextAlignmentLeft);
+    panelLabel(body,_continuePrompt,panelRect(body,20,341,414,19));
+    InspectionAction* help=_buttons[1];
+    help.toolTip=help.accessibilityLabel=@"住宅供给详情";
+    const bool icon=bindCityPanelButton(help,_art,541);
+    help.frame=panelRect(body,14,328,icon?24:96,icon?24:32);
+    [body addSubview:help];
+}
 - (void)preparePresentation {
     self.title=self.messageText;
-    const CGFloat w=464,footer=_accessoryView?136:56;
-    auto* body=[[InspectionBackdrop alloc] initWithFrame:NSZeroRect];body.art=_art;
+    if(_workMaterial&&_buttons.count){[self prepareWorkplace];return;}
+    if(_vacantMessage&&_buttons.count==2){[self prepareVacantPlot];return;}
+    const CGFloat w=464,footer=_accessoryView?64+NSHeight(_accessoryView.frame):56;
+    auto* body=[[OriginalAdvisorBackdropView alloc] initWithFrame:NSZeroRect];body.art=_art;
     NSView* doc=[[NSView alloc] initWithFrame:NSZeroRect];
     CGFloat total=0;
     for(NSString* line in [_informativeText componentsSeparatedByString:@"\n"]){
@@ -175,7 +214,7 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
     titleField.font=OriginalAdvisorFont(19,YES);
     titleField.textColor=OriginalAdvisorBrightGoldColor();
     // Subtle inset divider kept strictly inside the 16px border tiles so
-    // checkInspectionArt's exact SG3 edge pixels remain untouched.
+    // checkCityPanelArt's exact SG3 edge pixels remain untouched.
     NSView* divider=[[NSView alloc] initWithFrame:NSMakeRect(28,h-48,w-56,1)];
     divider.wantsLayer=YES;
     divider.layer.backgroundColor=[OriginalAdvisorGoldColor() colorWithAlphaComponent:0.42].CGColor;
@@ -189,8 +228,10 @@ static inline void drawInspectionTiles(NSRect bounds,InspectionArt* art,int firs
     doc.frame=NSMakeRect(0,0,scroll.contentSize.width,total);scroll.documentView=doc;
     [body addSubview:scroll];[doc scrollPoint:NSMakePoint(0,MAX(0,total-visible))];
     if(_accessoryView){_accessoryView.frameOrigin=NSMakePoint(24,56);[body addSubview:_accessoryView];}
+    if(_onTopicHelp)
+        panelButton(body,_art,NSMakeRect(14,13,24,24),@"?",self,@selector(showTopicHelp:),541).accessibilityLabel=@"查看相关帮助";
     for(InspectionAction* b in _buttons){
-        b.frame=b.tag?NSMakeRect(24+(b.tag-1)*154,13,144,32):
+        b.frame=b.tag?NSMakeRect((_onTopicHelp?52:24)+(b.tag-1)*154,13,144,32):
             b.faceArt?NSMakeRect(w-36,13,24,24):NSMakeRect(w-100,13,80,32);
         [body addSubview:b];
     }

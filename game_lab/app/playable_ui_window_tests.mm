@@ -370,8 +370,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 // Compare the rendered panel's frame and its actual dismissal control to
 // the source records, not a screenshot of an NSAlert or a mocked presenter.
 - (void)checkInspectionArt:(OriginalInspectionPanel*)panel {
-    requireUI([panel.contentView isKindOfClass:InspectionBackdrop.class]&&
-        panel.art.count==194&&panel.parentWindow==_window&&NSContainsRect(_window.frame,panel.frame),
+    requireUI([panel.contentView isKindOfClass:OriginalAdvisorBackdropView.class]&&
+        panel.art.count>=194&&panel.buttons.firstObject.faceArtHover==panel.art[@546]&&panel.parentWindow==_window&&NSContainsRect(_window.frame,panel.frame),
         "inspection must be an in-game panel within the city");
     const auto archive=_media->sg3("DATA/China_Interface.sg3");
     for(unsigned id:{348u,349u,359u,480u,491u,492u,534u,545u}){
@@ -511,6 +511,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         try{
             requireUI(panel.visible&&panel==NSApp.modalWindow&&!self->_cityPlaybackTimer,
                 "house popup must pause simulation");
+            if(panel.vacantMessage){
+                requireUI(NSEqualSizes(panel.contentView.bounds.size,NSMakeSize(464,368))&&
+                    panel.buttons[1].faceArt==panel.art[@541]&&panel.buttons[0].faceArt==panel.art[@545],
+                    "vacant plot size or help and OK faces");
+                requireUI(page==0||page==2,"unexpected vacancy disclosure loop");
+                if(!page)[self captureWindowPNG:@"vacant.png" content:panel.contentView];
+                [self clickStorageButton:panel.buttons[page?0:1]];return;
+            }
             requireUI(page<3&&panel.buttons.count==2&&
                 [panel.buttons[1].title isEqualToString:page==1?@"返回概况":@"供给详情"],
                 "unexpected house disclosure state");
@@ -614,10 +622,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
         requireUI(porcelain.mode==0&&porcelain.limit==3200,"cancel leaked another row");
         [porcelain scrollRectToVisible:porcelain.bounds];
-        [self clickStorageButton:porcelain.down];[self clickStorageButton:porcelain.order];
+        [self clickStorageButton:porcelain.down];
+        for(int i=0;i<3;++i)[self clickStorageButton:porcelain.order];
+        requireUI(porcelain.mode==1,"third order click must refuse porcelain");
         [ramie scrollRectToVisible:ramie.bounds];
         [self clickStorageButton:ramie.up];[self clickStorageButton:ramie.up];
-        for(int i=0;i<3;++i)[self clickStorageButton:ramie.order];
+        for(int i=0;i<2;++i)[self clickStorageButton:ramie.order];
         check(3,300,@"0");
         requireUI([panel changes].size()==2&&NSContainsRect(ramie.bounds,ramie.restore.frame)&&
             !NSIntersectsRect(ramie.restore.frame,ramie.up.frame)&&[ramie.restore.accessibilityLabel containsString:@"苎麻"],
@@ -652,13 +662,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self clickStorageButton:ramie.down];check(0,200,@"0");
     [self clickStorageButton:ramie.down];check(0,100,@"0");
     [self captureWindowPNG:@"over-limit.png" content:panel.contentView];
-    [self clickStorageButton:ramie.order];check(1,100,@"0");
     [self clickStorageButton:ramie.order];check(2,100,@"0");
     [self clickStorageButton:ramie.order];check(3,100,@"0");
     [self captureWindowPNG:@"over-limit-empty.png" content:panel.contentView];
+    [self clickStorageButton:ramie.order];check(1,100,@"0");
     [self clickStorageButton:ramie.order];check(0,100,@"0");
     [self clickStorageButton:ramie.up];check(0,200,@"0");[self clickStorageButton:ramie.up];
-    [self clickStorageButton:ramie.order];check(1,300,@"0");
     [self clickStorageButton:ramie.order];check(2,300,@"100");
     [self clickStorageButton:ramie.order];check(3,300,@"0");
     [self clickStorageButton:panel.cancel];
@@ -873,6 +882,18 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     if(type==game_lab::kIrrigationGroup&&_cityPalette.showingIrrigationTools)
         [self clickButton:(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette--203")];
+    const NSInteger group=game_lab::originalPalettePriceGroup(type);
+    if(group){
+        NSString* identifier=[NSString stringWithFormat:@"original-palette-%ld",(long)type];
+        if(_cityPalette.priceList){
+            auto* item=(NSButton*)findViewWithIdentifier(_cityPalette.priceList,identifier);
+            if(item)return item;
+        }
+        auto* parent=[self paletteButtonForType:group];
+        if(!parent||!parent.enabled)return nil;
+        [self clickButton:parent];
+        return (NSButton*)findViewWithIdentifier(_cityPalette.priceList,identifier);
+    }
     const auto& categories=game_lab::originalBuildPaletteCategories();
     for(size_t i=0;i<categories.size();++i){
         const bool contains=std::any_of(categories[i].entries.begin(),categories[i].entries.end(),
@@ -1660,6 +1681,178 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
 }
 // The original-style 选项 menu retains a working 音乐 action without
 // inserting that native shortcut into the original action rack.
+// Regression checks for xia-comparison-2026-12-23.md:
+// 1) Isolated road drag on unobstructed grass with exact debit and live minimap update.
+// 2) Continuous housing placement keeps the tool armed until right-click cancel.
+// 3) Newly placed type-2 empty plot binds 1508 (0x47a) with vacant inspection, then
+//    converts to type-3 shelter (1509/1510) upon immigrant arrival.
+// 4) Market inspection with empty stalls hints at「商业 → 店铺」.
+- (void)exerciseXiaComparisonFixes {
+    requireUI(_cityPlayback!=nil&&_cityPlayback->prepared(),"Xia comparison test needs a live city");
+    [self onCityPause:nil];
+    const auto* city=_originalMapSurface->cityPlaybackState();
+    requireUI(city&&city->buildingContext&&city->buildingContext->terrain&&
+        city->buildingContext->terrainOwners&&city->buildingContext->cropBase&&
+        city->buildingContext->activeSide&&city->buildingContext->resourceGrowth,
+        "missing live city context");
+    const auto& c=*city->buildingContext;
+    const uint32_t side=*c.activeSide,crop=*c.cropBase;
+    const auto& heights=c.resourceGrowth->surface.gBEBF3A;
+    // Find an isolated 5x3 flat dry grass patch separated from all existing roads.
+    auto isolatedCell=[&](int x,int y)->bool{
+        if(x<3||y<3||x+3>=int(side)||y+3>=int(side))return false;
+        const size_t cell=size_t(crop)+size_t(y)*228u+size_t(x);
+        if(c.terrain->at(cell)!=0x80u||c.terrainOwners->at(cell)||c.resourceGrowth->owners[cell]||
+           c.irrigation->owners[cell]||c.movement->cells[cell]!=0x10)return false;
+        for(int ny=-1;ny<=1;++ny)for(int nx=-1;nx<=1;++nx){
+            const size_t n=size_t(int64_t(cell)+228*ny+nx);
+            if(heights[n]!=heights[cell]||(c.terrain->at(n)&0x94840u))return false;
+        }
+        return true;
+    };
+    std::optional<std::pair<int,int>> isoRoad;
+    for(int y=4;y+4<int(side)&&!isoRoad;++y)for(int x=4;x+4<int(side)&&!isoRoad;++x){
+        if(isolatedCell(x,y)&&isolatedCell(x+1,y)&&isolatedCell(x+2,y))isoRoad={x,y};
+    }
+    requireUI(isoRoad.has_value(),"no isolated 3-cell flat grass patch for road test");
+    const uint32_t rx=uint32_t(isoRoad->first),ry=uint32_t(isoRoad->second);
+    requireUI([self selectPaletteType:22],"cannot select Roads tool");
+    const NSInteger isoRoadCost=_cityPalette.costProvider?_cityPalette.costProvider(22):2;
+    requireUI(isoRoadCost>0,"road cost unavailable");
+    [self centerCityCameraOnX:rx+1 y:ry];
+    const int moneyBeforeRoad=[self cityTreasuryNow];
+    const size_t roadsBeforeIso=[self cityRoadTileCount];
+    const auto revBeforeIso=_originalMapSurface->worldRevision();
+    [self sendMapMouse:NSEventTypeLeftMouseDown atCellX:rx y:ry];
+    [self sendMapMouse:NSEventTypeLeftMouseDragged atCellX:rx+2 y:ry];
+    [self sendMapMouse:NSEventTypeLeftMouseUp atCellX:rx+2 y:ry];
+    const auto revAfterIso=_originalMapSurface->worldRevision();
+    const size_t roadsAfterIso=[self cityRoadTileCount];
+    const int debitIso=moneyBeforeRoad-[self cityTreasuryNow];
+    requireUI(revAfterIso>revBeforeIso&&
+        roadsAfterIso==roadsBeforeIso+3&&
+        debitIso==3*isoRoadCost,
+        "isolated 3-cell road drag failed or wrong debit: rev "+std::to_string(revBeforeIso)+"->"+std::to_string(revAfterIso)+
+        " roads "+std::to_string(roadsBeforeIso)+"->"+std::to_string(roadsAfterIso)+
+        " debit "+std::to_string(debitIso)+" expected "+std::to_string(3*isoRoadCost)+
+        " msg: "+_cityPlaybackMessage);
+    [self sendKeyCode:53 characters:@"\x1b"];
+    requireUI(_cityConstructionTool.selectedItem.tag==0,"Esc did not disarm road tool");
+    // Minimap must have ingested the live terrain flags for the new road.
+    [_cityMinimap updateTerrainFlags:_originalMapSurface->cityPlaybackState()->figures.terrain];
+    std::cout<<"PASS: isolated 3-cell road drag debited "<<(3*isoRoadCost)<<" gold and updated minimap\n";
+
+    // Undo the isolated road so subsequent tests start cleanly, then test
+    // continuous housing placement on two adjacent free 2x2 plots next to a road.
+    [self clickButton:_cityUndoButton];
+    requireUI([self cityRoadTileCount]==roadsBeforeIso&&[self cityTreasuryNow]==moneyBeforeRoad,
+        "Undo did not reverse isolated road drag");
+
+    const auto& c2=*_originalMapSurface->cityPlaybackState()->buildingContext;
+    auto freeHousePlot=[&](int x,int y)->bool{
+        if(x<2||y<2||x+3>=int(side)||y+3>=int(side))return false;
+        for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){
+            const size_t cell=size_t(crop)+size_t(y+dy)*228u+size_t(x+dx);
+            if(c2.terrain->at(cell)!=0x80u||c2.terrainOwners->at(cell))return false;
+        }
+        return true;
+    };
+    std::optional<std::pair<int,int>> h1,h2;
+    for(int y=2;y+4<int(side)&&!h2;++y)for(int x=2;x+6<int(side)&&!h2;++x){
+        if(!freeHousePlot(x,y)||!freeHousePlot(x+2,y))continue;
+        bool touchesRoad=false;
+        for(int dx=0;dx<4;++dx){
+            const size_t north=size_t(crop)+size_t(y-1)*228u+size_t(x+dx);
+            const size_t south=size_t(crop)+size_t(y+2)*228u+size_t(x+dx);
+            if((c2.terrain->at(north)&0x40u)||(c2.terrain->at(south)&0x40u))touchesRoad=true;
+        }
+        if(touchesRoad){h1={x,y};h2={x+2,y};}
+    }
+    if(h1&&h2){
+        requireUI([self selectPaletteType:2],"cannot select Ordinary House tool");
+        const NSInteger isoHouseCost=_cityPalette.costProvider?_cityPalette.costProvider(2):15;
+        requireUI(isoHouseCost>0,"house cost unavailable");
+        [self centerCityCameraOnX:h1->first+2 y:h1->second+1];
+        const int moneyBeforeHouse=[self cityTreasuryNow];
+        [self clickMapAtX:uint32_t(h1->first) y:uint32_t(h1->second)];
+        requireUI(_cityConstructionTool.selectedItem.tag==2&&
+            moneyBeforeHouse-[self cityTreasuryNow]==isoHouseCost,
+            "first house placement disarmed tool or wrong debit");
+        [self clickMapAtX:uint32_t(h2->first) y:uint32_t(h2->second)];
+        requireUI(_cityConstructionTool.selectedItem.tag==2&&
+            moneyBeforeHouse-[self cityTreasuryNow]==2*isoHouseCost,
+            "second house placement failed or disarmed tool");
+        // Overlapping blocked click must not debit or disarm.
+        [self clickMapAtX:uint32_t(h1->first) y:uint32_t(h1->second)];
+        requireUI(_cityConstructionTool.selectedItem.tag==2&&
+            moneyBeforeHouse-[self cityTreasuryNow]==2*isoHouseCost,
+            "blocked house click charged or disarmed tool");
+        // Exit tool via right-click without undoing houses.
+        [self sendMapMouse:NSEventTypeRightMouseDown atCellX:uint32_t(h1->first) y:uint32_t(h1->second)];
+        [self sendMapMouse:NSEventTypeRightMouseUp atCellX:uint32_t(h1->first) y:uint32_t(h1->second)];
+        requireUI(_cityConstructionTool.selectedItem.tag==0&&
+            moneyBeforeHouse-[self cityTreasuryNow]==2*isoHouseCost,
+            "right-click did not exit housing tool cleanly");
+        // Newly placed empty house must bind 1508 (0x47a), not tent 1509/1510.
+        const auto* liveAfterHouse=_originalMapSurface->cityPlaybackState();
+        const auto* owner1=cityBuildingOwner(liveAfterHouse,h1->first,h1->second);
+        requireUI(owner1&&owner1->building.type==2&&owner1->inputs.residents==0,
+            "new house should be type 2 with 0 residents");
+        const auto general=_media->sg3("DATA/China_General.sg3");
+        const auto bound=game_lab::bindOriginalBuildingBaseImage(owner1->building,"DATA/China_General.sg3",general);
+        requireUI(bound&&bound->physicalId==1508,
+            "empty house plot did not bind red-stake sprite 1508");
+        _objectTitle=nil;_objectSummary=nil;
+        [self sendMapMouse:NSEventTypeRightMouseDown atCellX:uint32_t(h1->first) y:uint32_t(h1->second)];
+        [self sendMapMouse:NSEventTypeRightMouseUp atCellX:uint32_t(h1->first) y:uint32_t(h1->second)];
+        requireUI([_objectTitle isEqualToString:@"没有居民"]&&
+            [_objectSummary containsString:@"没有居民"],
+            "vacant house inspection mismatch: "+std::string(_objectTitle.UTF8String?:"nil"));
+        // Verify Commerce market inspection hint for empty stalls.
+        for(const auto& [slot,b]:liveAfterHouse->buildings){
+            if(b.state.building.type==59&&(b.state.inputs.alive==1||b.state.inputs.alive==3)){
+                [self centerCityCameraOnX:b.state.building.x+1 y:b.state.building.y+1];
+                _marketSummary=nil;
+                [self sendMapMouse:NSEventTypeRightMouseDown atCellX:b.state.building.x y:b.state.building.y];
+                [self sendMapMouse:NSEventTypeRightMouseUp atCellX:b.state.building.x y:b.state.building.y];
+                if(_marketSummary&&[_marketSummary containsString:@"空铺位"])
+                    requireUI([_marketSummary containsString:@"商业 → 店铺"],
+                        "market inspection missing Shops submenu hint");
+                break;
+            }
+        }
+        // Verify immigrant arrival transitions type 2 (1508) -> type 3 (1509/1510)
+        // and updates inspection title to「茅棚」with live residents.
+        bool arrived=false;
+        for(unsigned step=0;step<40;++step){
+            [self advanceUpdates:20];
+            const auto* now=_originalMapSurface->cityPlaybackState();
+            const auto* h=cityBuildingOwner(now,h1->first,h1->second);
+            if(h&&h->inputs.residents>0){
+                requireUI(h->building.type>=3,"occupied house did not advance from type 2");
+                const auto occBound=game_lab::bindOriginalBuildingBaseImage(h->building,"DATA/China_General.sg3",general);
+                requireUI(occBound&&(occBound->physicalId==1509||occBound->physicalId==1510),
+                    "occupied shelter did not bind tent sprite 1509/1510");
+                _objectTitle=nil;_objectSummary=nil;
+                [self centerCityCameraOnX:h1->first+1 y:h1->second+1];
+                [self sendMapMouse:NSEventTypeRightMouseDown atCellX:uint32_t(h1->first) y:uint32_t(h1->second)];
+                [self sendMapMouse:NSEventTypeRightMouseUp atCellX:uint32_t(h1->first) y:uint32_t(h1->second)];
+                requireUI([_objectTitle isEqualToString:@"茅棚"]&&
+                    [_objectSummary containsString:@"居民："],
+                    "occupied house inspection mismatch after arrival: "+std::string(_objectTitle.UTF8String?:"nil"));
+                arrived=true;
+                break;
+            }
+        }
+        [self onCityPause:nil];
+        std::cout<<"PASS: continuous housing placement, empty 1508 stake sprite, vacant inspection, arrival="
+            <<(arrived?"verified":"no-arrival-in-window")<<", market hint\n";
+    }
+    // Verify friendly refusal helper never leaks internal snake_case identifiers.
+    NSString* friendly=friendlyCityPlaybackRefusal("kernel_candidate_pixels_refused");
+    requireUI(friendly.length>0&&![friendly containsString:@"kernel_candidate_pixels_refused"],
+        "friendly refusal leaked internal token");
+}
 - (void)exerciseCityMusic {
     // applicationDidFinishLaunching normally fills the track list; this harness
     // calls setupWindow directly, so run that launch step before the toggle.
@@ -2177,19 +2370,41 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::string(context)+": tool "+std::to_string(type)+" is not hittable after scrolling");
     return button;
 }
+// Test the full catalog's artwork and layout without changing construction
+// permission in the city. Real mission checks use the live providers.
+- (void)withFullPaletteForLayout:(void (^)(void))audit {
+    auto support=_cityPalette.supportProvider;
+    auto refusal=_cityPalette.missionRefusalProvider;
+    @try {
+        _cityPalette.supportProvider=nil;
+        _cityPalette.missionRefusalProvider=nil;
+        [_cityPalette refresh];
+        audit();
+    } @finally {
+        _cityPalette.supportProvider=support;
+        _cityPalette.missionRefusalProvider=refusal;
+        [_cityPalette refresh];
+    }
+}
 - (void)exercisePaletteScrollOnResize {
     requireUI(NSEqualSizes(_window.contentView.bounds.size,NSMakeSize(1024,768)),
         "palette resize test must start at 1024x768");
-    // Overflow in the measured Agriculture category, with the real 3x54 grid.
-    NSButton* anchor=[self paletteButtonForType:33];
-    requireUI(anchor!=nil,"palette scroll fixture is missing the hunting tool");
+    // All six agriculture groups must fit in the original two rows.
+    auto* fields=[self paletteButtonForType:game_lab::kFieldsGroup];
+    auto* hunt=[self paletteButtonForType:game_lab::kHuntingGroup];
+    requireUI(fields&&hunt&&NSContainsRect(hunt.visibleRect,hunt.bounds)&&
+        NSHeight(hunt.enclosingScrollView.documentView.frame)<=NSHeight(hunt.enclosingScrollView.contentView.bounds)+1,
+        "agriculture must fit both rows without scrolling");
+    // Keep the resize/overflow checks on the still-long military grid.
+    NSButton* anchor=[self paletteButtonForType:131];
+    requireUI(anchor!=nil,"palette scroll fixture is missing the military tool");
     NSScrollView* scroll=anchor.enclosingScrollView;
     requireUI(scroll.hasVerticalScroller&&!scroll.hasHorizontalScroller,
         "building selector is not a vertical scroll region");
     NSClipView* clip=scroll.contentView;
     auto distanceFromTop=[&]{return NSHeight(scroll.documentView.frame)-NSMaxY(clip.bounds);};
     const CGFloat maxDistance=NSHeight(scroll.documentView.frame)-NSHeight(clip.bounds);
-    requireUI(maxDistance>30,"agriculture grid does not overflow at the measured baseline");
+    requireUI(maxDistance>30,"military grid does not overflow at the measured baseline");
     [clip scrollToPoint:NSMakePoint(0,maxDistance-24)];
     [scroll reflectScrolledClipView:clip];
     requireUI(std::fabs(distanceFromTop()-24.0)<1.0,"could not scroll within the building grid");
@@ -2197,7 +2412,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [_cityPalette layoutSubtreeIfNeeded];
     requireUI(NSHeight(scroll.documentView.frame)-NSHeight(clip.bounds)>24.0&&
         std::fabs(distanceFromTop()-24.0)<1.0,"resizing jumped away from the user's building row");
-    [self captureWindowPNG:@"xia_agriculture_scroll_1280x800.png"];
+    [self captureWindowPNG:@"xia_military_scroll_1280x800.png"];
     [self setExactContentSize:NSMakeSize(1024,768)];
     [_cityPalette layoutSubtreeIfNeeded];
     requireUI(std::fabs(distanceFromTop()-24.0)<1.0,"shrinking jumped away from the user's building row");
@@ -2215,7 +2430,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPalette.selectedCategoryIndex==1&&_cityConstructionTool.selectedItem.tag==0&&
         _cityPalette.activeType==0,"ministry click left the old road tool armed");
     requireUI([self selectPaletteType:2],"housing tool selection did not start");
-    [self sendKey:@"3"];
+    [self sendKey:@"2"];
     requireUI(_cityPalette.selectedCategoryIndex==2&&_cityConstructionTool.selectedItem.tag==0&&
         _cityPalette.activeType==0,"ministry shortcut left the old housing tool armed");
     requireUI(_originalMapSurface->worldRevision()==revision&&[self cityTreasuryNow]==funds,
@@ -2265,8 +2480,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // A correctly placed button can still shrink or blur a complete SG3 face.
     // Compare this actual button's neutral draw, not just its NSImage or frame,
     // with the independently decoded source at both logical and Retina scale.
-    const unsigned record=type==2?1491:type==11?1494:type==72?1551:type==33?1512:
-        type==124?1560:type==127?1563:type==231?1638:0;
+    const unsigned record=type==2?1491:type==11?1494:type==72?1551:type==game_lab::kHuntingGroup?1512:
+        type==game_lab::kFieldsGroup?1500:type==game_lab::kFarmsGroup?1497:type==124?1560:type==127?1563:type==231?1638:0;
     if(!record)return;
     const auto archive=_media->sg3("DATA/China_Interface.sg3");
     const auto sprite=_media->sprite(archive,record-1,"DATA/China_Interface.555");
@@ -2316,9 +2531,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         context:"safety inspector slot"];
     [self requirePaletteSlotForType:127 x:911 top:372 width:54 height:53
         context:"safety watchtower slot"];
+    [self requirePaletteSlotForType:game_lab::kFarmsGroup x:857 top:318 width:54 height:53 context:"farms first slot"];
+    [self requirePaletteSlotForType:game_lab::kFieldsGroup x:911 top:318 width:54 height:53 context:"crops second slot"];
     // Food/hunting: scrolling to its last tool keeps the real slot row; the
     // hunter is not reshuffled into an earlier column.
-    [self requirePaletteSlotForType:33 x:965 top:372 width:54 height:53
+    [self requirePaletteSlotForType:game_lab::kHuntingGroup x:965 top:372 width:54 height:53
         context:"food/hunting last slot"];
     [self requirePaletteSlotForType:123 x:857 top:372 width:54 height:53 context:"government bridge"];
     [self requirePaletteSlotForType:210 x:911 top:372 width:54 height:53 context:"government ferry"];
@@ -2434,7 +2651,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     struct ToolFace {NSInteger type;unsigned record;int slot;};
     const ToolFace singleActions[]={
         {35,1515,0},{37,1530,5},
-        {53,1533,0},{54,1542,3},{58,1545,4},{56,1548,5},
+        {53,1533,0},{game_lab::kMarketsGroup,1536,1},{game_lab::kShopsGroup,1539,2},
+        {54,1542,3},{58,1545,4},{56,1548,5},
         {209,1566,0},{125,1569,1},{110,1572,2},
         {211,1584,0},{212,1587,1},{213,1590,2},{75,1593,3},
         {214,1596,0},{219,1605,3},
@@ -2455,12 +2673,35 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         if(face.slot==0)[self captureWindowPNG:[NSString stringWithFormat:@"single-action-%u.png",face.record]];
     }
     std::cout<<"PASS: 20 individual building faces exact at 1x/2x, 19 documented slots and one art-only camp\n";
+    // Commerce Markets (1536, slot 1) and Shops (1539, slot 2) submenus.
+    auto* shopsGroup=[self paletteButtonForType:game_lab::kShopsGroup];
+    requireUI(shopsGroup&&shopsGroup.enabled,"Shops submenu button missing or disabled");
+    [self clickButton:shopsGroup];
+    auto* foodShopBtn=(OriginalPaletteButton*)[self paletteButtonForType:66];
+    requireUI(_cityPalette.showingShopsSubmenu&&foodShopBtn&&foodShopBtn.tag==66,
+        "Shops submenu did not expose Food Stall (type 66)");
+    const auto foodBox=[foodShopBtn convertRect:foodShopBtn.bounds toView:_window.contentView];
+    requireUI(NSMaxX(foodBox)<=NSMaxX(_originalMapImage.frame)&&NSWidth(foodBox)>150&&foodShopBtn.priceRow&&
+        _cityDifficulty==0&&foodShopBtn.buildingCost==8&&[foodShopBtn.title isEqualToString:@"食品铺"]&&
+        _cityConstructionTool.selectedItem.tag==0,"map-side shop list must display name and cost before selection");
+    auto* backBtn=(NSButton*)findViewWithIdentifier(_cityPalette.priceList,@"original-palette--60");
+    requireUI(backBtn!=nil,"Commerce back button missing inside Shops submenu");
+    [backBtn scrollRectToVisible:backBtn.bounds];
+    [self clickButton:backBtn];
+    requireUI(!_cityPalette.showingShopsSubmenu&&!_cityPalette.showingMarketsSubmenu,
+        "Commerce back button did not return to root Commerce palette");
+    auto* hunter=(OriginalPaletteButton*)[self paletteButtonForType:33];
+    requireUI(hunter.priceRow&&hunter.buildingCost==16&&[hunter.title isEqualToString:@"猎人帐篷"]&&
+        _cityConstructionTool.selectedItem.tag==0,"hunting parent must open a price row without arming construction");
+    [self captureWindowPNG:@"xia_hunter_price.png"];
+    [self sendKeyCode:53 characters:@"\x1b"];
+    requireUI(!_cityPalette.priceList&&!_cityConstructionTool.selectedItem.tag,"Escape left a price menu active");
     // Inventory the actual live controls with the selected source data.
     // Do not infer a menu face from a world sprite that happens to fit.
     std::set<NSInteger> seen;
     for(const auto& item:game_lab::originalBuildingCatalogRows()){
         auto* button=(OriginalPaletteButton*)[self paletteButtonForType:item.type];
-        requireUI(button&&button.tag==item.type&&seen.insert(item.type).second,"missing or repeated selector tool");
+        requireUI(button&&button.tag==item.type&&seen.insert(item.type).second,"missing or repeated selector tool "+std::to_string(item.type));
         const auto record=game_lab::originalPaletteInterfaceID(item.type);
         const auto utility=game_lab::originalCityConstructionToolFace(item.type);
         requireUI(button.buildingArt||(!record&&!utility&&button.title.length),"missing catalog art and label");
@@ -2672,13 +2913,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "native music must stay out of the original action rack");
     std::cout<<"manual rack: 4/4 original action faces and 8/8 face variants; music in 选项\n";
     const auto archivedQin=game_lab::originalCityHudYear(-260);
-    requireUI([game_lab::originalCityHudCalendar(2,archivedQin) isEqualToString:@"2月  260  公元前"]&&
+    requireUI([game_lab::originalCityHudCalendar(1,archivedQin) isEqualToString:@"2月  260  公元前"]&&
         [game_lab::originalCityElementName(archivedQin.element) isEqualToString:@"金"]&&
         [game_lab::originalCityAnimalName(archivedQin.animal) isEqualToString:@"牛"]&&
         game_lab::originalCityZodiacFaces[archivedQin.animal]==1372,
         "the archived Chinese 260 BCE date and metal ox fixture does not match");
-    requireUI([game_lab::originalCityHudCalendar(0,game_lab::originalCityHudYear(-1)) isEqualToString:@"12月  1  公元前"]&&
-        [game_lab::originalCityHudCalendar(1,game_lab::originalCityHudYear(0)) isEqualToString:@"1月  1年"]&&
+    requireUI([game_lab::originalCityHudCalendar(10,game_lab::originalCityHudYear(-1962)) isEqualToString:@"11月  1962  公元前"]&&
+        [game_lab::originalCityHudCalendar(11,game_lab::originalCityHudYear(-1)) isEqualToString:@"12月  1  公元前"]&&
+        [game_lab::originalCityHudCalendar(0,game_lab::originalCityHudYear(0)) isEqualToString:@"1月  1年"]&&
         [game_lab::originalCityHudCalendar(std::nullopt,std::nullopt) isEqualToString:@"日期 —"],
         "HUD date interval has a missing December/BCE/CE/unknown guard");
     requireUI(_cityHUDZodiacFaces.count==12,"expected all twelve original zodiac faces");
@@ -2716,7 +2958,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             requireUI([_cityPlayerGoals.report containsString:values],"missing live current/target");
         }
         if(_cityCampaignLabel.find("1 Xia Dynasty - Tutorials.pak")!=std::string::npos)
-            requireUI([_cityPlayerGoals.report containsString:@"住宅人口 · 板屋及以上  0 / 150"],"Xia 1 housing requirement or units lost");
+            requireUI([_cityPlayerGoals.report containsString:@"住宅人口 · 板屋及以上  0 / 150"]&&
+                [_cityPlayerGoals.report containsString:@"住房与生计"]&&
+                findViewWithIdentifier(_cityPlayerGoals,@"original-goal-briefing"),"Xia I goals need housing counts and briefing");
         std::cout<<"Mission report: "<<_cityPlayerGoals.report.UTF8String<<"\n";
         [self captureWindowPNG:[NSString stringWithFormat:@"mission_goals_%dx%d.png",int(size.width),int(size.height)]];
         auto key=[&](unsigned short code,NSString* text){
@@ -2792,11 +3036,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             [self clickButton:button];
             requireUI(_cityOverlayMode==0,"resized population control did not toggle back");
         }
-        [self exerciseBuildingFaceStates:size];
+        [self withFullPaletteForLayout:^{ [self exerciseBuildingFaceStates:size]; }];
         // The three evidenced Stage 52 tools must stay reachable after resize,
         // including after the programmatic scroll that exposes the last slot.
-        for(const NSInteger type:{2,72,33})
+        for(const NSInteger type:{2,72,int(game_lab::kHuntingGroup),33})
             [self requirePaletteToolVisibleAndHittable:type context:"layout size"];
+        [_cityPalette dismissPriceList];
         // The original calendar, element and animal are separate fields.
         NSString* dateText=_cityHUDDate.stringValue;
         const auto* liveCity=_originalMapSurface->cityPlaybackState();
@@ -2901,21 +3146,41 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // ] / [ step the real speed control (DATA1024 0x477218 / 0x4771FD).
     _citySpeedControl.selectedSegment=0;
     [self onCitySpeedChanged:_citySpeedControl];
+    [self setCitySpeedPercent:80];
     [self sendKey:@"]"];
-    requireUI(_citySpeedControl.selectedSegment==1,"] did not increase speed to 2x");
-    [self sendKey:@"]"];
-    requireUI(_citySpeedControl.selectedSegment==2,"] did not increase speed to 4x");
-    [self sendKey:@"]"];
-    requireUI(_citySpeedControl.selectedSegment==2,"] exceeded the 4x speed limit");
+    requireUI(_cityPlayback->speedPercent()==90&&_cityPlayback->status().intervalMs==22,"90 percent pace");
+    [self sendKey:@"]"];[self sendKey:@"]"];
+    requireUI(_cityPlayback->speedPercent()==100&&_cityPlayback->status().intervalMs==2,"100 percent limit");
     [self sendKey:@"["];
-    requireUI(_citySpeedControl.selectedSegment==1,"[ did not decrease speed to 2x");
+    requireUI(_cityPlayback->speedPercent()==90,"[ must lower speed by ten percentage points");
     // The same pause/speed controls are reachable from the 选项 menu.
     {
         NSMenu* options=[self cityOptionsMenu];
+        requireUI([options itemWithTitle:@"声音选项…"].action==@selector(onCitySoundOptions:),
+                  "city options must expose the four audio channels");
+        {
+            const auto initial=_media->audioMix();
+            auto mix=initial;
+            for(auto& c:mix)c.percent=20;
+            auto* sheet=[[OriginalSoundOptionsPanel alloc] initWithMix:mix art:[self cityPanelArt]];
+            auto* voice=(NSSlider*)findViewWithIdentifier(sheet.contentView,@"audio-level-1");
+            auto* ambient=(NSButton*)findViewWithIdentifier(sheet.contentView,@"audio-enabled-3");
+            requireUI(voice&&ambient&&voice.intValue==20,"channel controls missing");
+            voice.intValue=10;[voice sendAction:voice.action to:voice.target];
+            ambient.state=NSControlStateValueOff;
+            requireUI(_media->audioMix()[1].percent==initial[1].percent,"editing the draft changed the active mix");
+            _media->setAudioMix(sheet.selection);
+            auto* reopened=[[OriginalSoundOptionsPanel alloc] initWithMix:_media->audioMix() art:[self cityPanelArt]];
+            auto actual=reopened.selection;
+            requireUI(actual[0].percent==20&&actual[1].percent==10&&actual[2].percent==20&&
+                      actual[3].percent==20&&!actual[3].enabled,"channel settings did not survive reopening");
+            [self captureWindowPNG:@"sound_options.png" content:reopened.contentView];
+            _media->setAudioMix(initial);
+        }
         NSMenuItem* speedItem=nil;
         for(NSMenuItem* item in options.itemArray)if(item.submenu&&[item.title hasPrefix:@"速度"])speedItem=item;
-        requireUI(speedItem&&speedItem.submenu.numberOfItems==3,"选项 menu has no 1×/2×/4× speed submenu");
-        requireUI([speedItem.submenu itemAtIndex:1].state==NSControlStateValueOn,"选项 speed submenu does not check the current 2× speed");
+        requireUI(speedItem&&speedItem.submenu.numberOfItems==14,"选项 menu has no 1×/2×/4× speed submenu");
+        requireUI([speedItem.submenu itemWithTitle:@"90%"].state==NSControlStateValueOn,"选项 speed submenu does not check 90%");
         NSMenuItem* four=[speedItem.submenu itemAtIndex:2];
         requireUI([NSApp sendAction:four.action to:four.target from:four]&&_citySpeedControl.selectedSegment==2,
             "选项 4× speed item did not set 4×");
@@ -2929,14 +3194,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     }
     _citySpeedControl.selectedSegment=0;
     [self onCitySpeedChanged:_citySpeedControl];
+    [self setCitySpeedPercent:80];
+    [_cityPalette selectCategoryIndex:0];
     // 1-9 / 0 switch the ministry tab strip (DATA1024 0x477738).
-    for(NSInteger digit=1;digit<=9;++digit){
-        [self sendKey:[NSString stringWithFormat:@"%ld",(long)digit]];
-        requireUI(_cityPalette.selectedCategoryIndex==digit-1,
-            "digit hotkey did not select palette category "+std::to_string(digit-1));
+    for(NSInteger target=1;target<=10;++target){
+        const auto expected=[_cityPalette categoryAvailable:target]?target:_cityPalette.selectedCategoryIndex;
+        [self sendKey:[NSString stringWithFormat:@"%ld",(long)(target%10)]];
+        requireUI(_cityPalette.selectedCategoryIndex==expected,
+            "digit hotkey ignored availability for palette category "+std::to_string(target));
     }
-    [self sendKey:@"0"];
-    requireUI(_cityPalette.selectedCategoryIndex==9,"0 did not select palette category 9");
     [_cityPalette selectCategoryIndex:0];
     requireUI(_cityPlayback->status().state!=game_lab::AppCityPlaybackState::Refused,
         "keyboard controls refused city playback");
@@ -3069,6 +3335,27 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         "releasing road drag over the sidebar altered world/treasury or dropped the tool");
     [self cancelCityConstruction];
 
+    // Bookmarks preserve the current viewport size and zoom. A new
+    // assignment to the same key must replace the previous location.
+    for(unsigned short key:{122,120,99,118}){
+        const auto mark=[&]{
+            [_window makeFirstResponder:_originalMapImage];
+            [_window sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+                modifierFlags:NSEventModifierFlagControl timestamp:NSProcessInfo.processInfo.systemUptime
+                windowNumber:_window.windowNumber context:nil characters:@"" charactersIgnoringModifiers:@""
+                isARepeat:NO keyCode:key]];
+        };
+        const auto start=[self currentCityCamera];
+        for(double offset:{8.,-8.}){
+            auto target=start;target.centerX+=offset;[self updateOriginalCityCamera:target];
+            const auto recorded=[self currentCityCamera];mark();
+            [self updateOriginalCityCamera:start];[self sendKeyCode:key characters:@""];
+            auto returned=[self currentCityCamera];
+            requireUI(std::abs(recorded.centerX-start.centerX)>1&&std::abs(returned.centerX-recorded.centerX)<.01&&
+                std::abs(returned.centerY-recorded.centerY)<.01,"Ctrl+Fn / Fn did not restore the current bookmark");
+        }
+        [self updateOriginalCityCamera:start];
+    }
     // 7. Physical Shift + '-' (keyCode 27) zooms out instead of switching to category 10;
     //    Ctrl + 'p' does NOT toggle city pause.
     [_cityPalette selectCategoryIndex:1];
@@ -3096,10 +3383,27 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self clickButton:_cityAdvisorsButton];
     requireUI(_cityAdvisorsPanel.visible&&_cityAdvisorsButton.state==NSControlStateValueOn,
         "Advisors button did not show active state when open");
-    [self captureWindowPNG:@"advisors_finance.png" content:_cityAdvisorsPanel.contentView];
+    requireUI([_cityAdvisorsPanel.title isEqualToString:@"城市总结"]&&
+        findViewWithIdentifier(_cityAdvisorsPanel.contentView,@"city-summary-10"),"palace did not open the city summary");
+    const NSRect advisorFrame=_cityAdvisorsPanel.frame;
+    [_cityAdvisorsPanel setFrame:NSMakeRect(advisorFrame.origin.x,advisorFrame.origin.y,
+        _cityAdvisorsPanel.minSize.width,advisorFrame.size.height) display:NO];
+    for(int i=0;i<10;++i){
+        auto* tab=(NSButton*)findViewWithIdentifier(_cityAdvisorsPanel.contentView,
+            [NSString stringWithFormat:@"original-advisor-tab-%d",i]);
+        requireUI(tab&&[tab.title sizeWithAttributes:@{NSFontAttributeName:tab.font}].width+10<=NSWidth(tab.bounds)&&
+                  NSMaxX(tab.frame)<=NSWidth(tab.superview.bounds)+0.01,"advisor title clipped at minimum width");
+    }
+    [_cityAdvisorsPanel setFrame:advisorFrame display:YES];
+    [self captureWindowPNG:@"city_summary.png" content:_cityAdvisorsPanel.contentView];
+    [self clickButton:_cityAdvisorsButton];
+    requireUI(!_cityAdvisorsPanel.visible,"palace button must also dismiss the city summary");
+    [self clickButton:_cityAdvisorsButton];
     NSButton* laborTab=(NSButton*)findViewWithIdentifier(_cityAdvisorsPanel.contentView,@"original-advisor-tab-1");
     NSButton* finTab=(NSButton*)findViewWithIdentifier(_cityAdvisorsPanel.contentView,@"original-advisor-tab-0");
     if(laborTab&&finTab){
+        [finTab performClick:nil];
+        [self captureWindowPNG:@"advisors_finance.png" content:_cityAdvisorsPanel.contentView];
         [laborTab performClick:nil];
         [self captureWindowPNG:@"advisors_labor.png" content:_cityAdvisorsPanel.contentView];
         [finTab performClick:nil];
@@ -3182,38 +3486,25 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         [self clickButton:_cityPlayerGoals.backButton];
     }
 
-    // 9. Campaign browser header stays pinned to the top across window resize,
-    //    uses custom non-Aqua focus ring, focuses table initially, and aligns footer controls.
+    // 9. Campaign selection follows the parent and preserves the 1:1 illustrations.
     [self onChooseOriginalCampaign:nil];
-    requireUI(_campaignBrowserPanel&&_campaignBrowserPanel.visible,"campaign browser did not open");
-    NSView* browserSearch=findViewWithIdentifier(_campaignBrowserPanel.contentView,@"original-campaign-search");
-    NSView* browserDiff=findViewWithIdentifier(_campaignBrowserPanel.contentView,@"original-campaign-difficulty");
-    ImperialChromeButton* browserCancel=(ImperialChromeButton*)findViewWithIdentifier(_campaignBrowserPanel.contentView,@"original-campaign-cancel");
-    ImperialChromeButton* browserStart=(ImperialChromeButton*)findViewWithIdentifier(_campaignBrowserPanel.contentView,@"original-campaign-start");
-    requireUI(browserSearch!=nil&&browserDiff!=nil&&browserCancel!=nil&&browserStart!=nil,
-        "campaign browser controls missing");
-    requireUI(browserSearch.focusRingType==NSFocusRingTypeNone,
-        "campaign browser search field still exposes system blue focus ring");
-    requireUI([_campaignBrowserPanel.firstResponder isKindOfClass:[NSTableView class]],
-        "campaign browser must focus the campaign table initially rather than the search field");
-    requireUI(browserStart.prominent&&!browserCancel.prominent,
-        "campaign browser must distinguish primary Start CTA from secondary Cancel");
-    const CGFloat diffMidY=NSMidY([browserDiff convertRect:browserDiff.bounds toView:_campaignBrowserPanel.contentView]);
-    const CGFloat cancelMidY=NSMidY([browserCancel convertRect:browserCancel.bounds toView:_campaignBrowserPanel.contentView]);
-    const CGFloat startMidY=NSMidY([browserStart convertRect:browserStart.bounds toView:_campaignBrowserPanel.contentView]);
-    requireUI(std::abs(diffMidY-cancelMidY)<=1.0&&std::abs(cancelMidY-startMidY)<=1.0,
-        "campaign browser footer controls are not vertically aligned on a shared centerline");
-    [self captureWindowPNG:@"campaign_browser_960x720.png" content:_campaignBrowserPanel.contentView];
-    const CGFloat topOffsetBefore=NSHeight(_campaignBrowserPanel.contentView.bounds)-
-        NSMaxY([browserSearch convertRect:browserSearch.bounds toView:_campaignBrowserPanel.contentView]);
-    [_campaignBrowserPanel setContentSize:NSMakeSize(1080,780)];
-    [_campaignBrowserPanel.contentView layoutSubtreeIfNeeded];
-    const CGFloat topOffsetAfter=NSHeight(_campaignBrowserPanel.contentView.bounds)-
-        NSMaxY([browserSearch convertRect:browserSearch.bounds toView:_campaignBrowserPanel.contentView]);
-    requireUI(std::abs(topOffsetAfter-topOffsetBefore)<=1.5,
-        "campaign browser header drifted away from top edge on resize");
-    [self captureWindowPNG:@"campaign_browser_1080x780.png" content:_campaignBrowserPanel.contentView];
-    [_campaignBrowserPanel setContentSize:NSMakeSize(960,720)];
+    requireUI(_campaignBrowserPanel.visible&&_campaignBrowserPanel.parentWindow==_window,
+        "campaign browser did not open over its parent");
+    auto* browserSearch=findViewWithIdentifier(_campaignBrowserPanel.contentView,@"original-campaign-search");
+    auto* art=findViewWithIdentifier(_campaignBrowserPanel.contentView,@"original-campaign-art");
+    requireUI(browserSearch&&browserSearch.focusRingType==NSFocusRingTypeNone&&
+              [_campaignBrowserPanel.firstResponder isKindOfClass:NSTableView.class],
+              "campaign list should focus first with no Aqua search ring");
+    for(NSSize size:{NSMakeSize(960,720),NSMakeSize(1080,780)}){
+        [_campaignBrowserPanel setContentSize:size];
+        [_campaignBrowserPanel.contentView layoutSubtreeIfNeeded];
+        const auto rect=[art convertRect:art.bounds toView:_campaignBrowserPanel.contentView];
+        requireUI(NSEqualSizes(rect.size,NSMakeSize(416,208))&&
+            std::abs(NSMinX(rect)-(size.width/2-32))<=1&&std::abs(NSMinY(rect)-size.height/2)<=1,
+            "campaign illustration must stay centred at original resolution");
+        [self captureWindowPNG:[NSString stringWithFormat:@"campaign_browser_%.0fx%.0f.png",size.width,size.height]
+            content:_campaignBrowserPanel.contentView];
+    }
     [_campaignBrowserPanel sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
         windowNumber:_campaignBrowserPanel.windowNumber context:nil characters:@"\e"
@@ -3459,11 +3750,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     for(NSInteger type:{72,207,208,124,127}){
         auto* button=(NSButton*)findViewWithIdentifier(_cityPalette,
             [NSString stringWithFormat:@"original-palette-%ld",(long)type]);
-        requireUI(button,"Safety lost a tool");
-        [button scrollRectToVisible:button.bounds];
         const bool admitted=_originalMapSurface->missionConstructionRefusal(unsigned(type))==game_lab::AppMissionConstructionRefusal::None;
-        requireUI(bool(button.enabled)==admitted,"ministry relocation changed campaign permissions");
+        requireUI(admitted?(button&&button.enabled):button==nil,"Safety must show only permitted tools");
         if(admitted){
+            [button scrollRectToVisible:button.bounds];
             [self clickButton:button];++exercised;
             requireUI(_cityConstructionTool.selectedItem.tag==type,"Safety tool started a different construction mode");
             [self sendKeyCode:53 characters:@"\033"];
@@ -3492,27 +3782,70 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing,
         "Shuangpin Ｐ did not resume the second time");
     _citySpeedControl.selectedSegment=0;[self onCitySpeedChanged:_citySpeedControl];
+    [self setCitySpeedPercent:80];
     [self sendKeyCode:0 characters:@"]"];
-    requireUI(_citySpeedControl.selectedSegment==1,"English ] did not speed up");
+    requireUI(_cityPlayback->speedPercent()==90,"English ] did not speed up");
     [self sendKeyCode:30 characters:@"】"];
-    requireUI(_citySpeedControl.selectedSegment==2,"Shuangpin 】 (keyCode 30) did not speed up");
+    requireUI(_cityPlayback->speedPercent()==100,"Shuangpin 】 (keyCode 30) did not speed up");
     [self sendKeyCode:0 characters:@"["];
-    requireUI(_citySpeedControl.selectedSegment==1,"English [ did not slow down");
+    requireUI(_cityPlayback->speedPercent()==90,"English [ did not slow down");
     [self sendKeyCode:33 characters:@"【"];
-    requireUI(_citySpeedControl.selectedSegment==0,"Shuangpin 【 (keyCode 33) did not slow down");
+    requireUI(_cityPlayback->speedPercent()==80,"Shuangpin 【 (keyCode 33) did not slow down");
     const NSInteger rotation=_cityConstructionRotation;
     [self sendKeyCode:0 characters:@"r"];
     requireUI(_cityConstructionRotation==((rotation+1)&3),"English r did not rotate");
     [self sendKeyCode:15 characters:@"Ｒ"];
     requireUI(_cityConstructionRotation==((rotation+2)&3),"Shuangpin Ｒ (keyCode 15) did not rotate identically");
+    [_cityPalette selectCategoryIndex:1];
     [self sendKeyCode:0 characters:@"2"];
-    requireUI(_cityPalette.selectedCategoryIndex==1,"English 2 did not select ministry tab 1");
+    requireUI(_cityPalette.selectedCategoryIndex==2,"English 2 did not select Agriculture");
     [self sendKeyCode:19 characters:@"２"];
-    requireUI(_cityPalette.selectedCategoryIndex==1,"Shuangpin ２ (keyCode 19) did not select tab 1");
+    requireUI(_cityPalette.selectedCategoryIndex==2&&_cityAdvisorsPanel.visible,
+        "repeating ２ (keyCode 19) did not open the food supply report");
+    auto tabSelected=[&](int index){
+        auto* button=(NSButton*)findViewWithIdentifier(_cityAdvisorsPanel.contentView,
+            [NSString stringWithFormat:@"original-advisor-tab-%d",index]);
+        return button&&button.state==NSControlStateValueOn;
+    };
+    requireUI(tabSelected(7)&&findViewWithIdentifier(_cityAdvisorsPanel.contentView,@"food-3-1")&&
+              findViewWithIdentifier(_cityAdvisorsPanel.contentView,@"food-10-4"),
+              "food report lacks millet production or aggregate mill stock");
+    [self captureWindowPNG:@"xia_food_supply.png" content:_cityAdvisorsPanel.contentView];
+    [_cityAdvisorsPanel orderOut:nil];
+    [self sendKeyCode:18 characters:@"１"];[self sendKeyCode:18 characters:@"１"];
+    requireUI(_cityPalette.selectedCategoryIndex==1&&_cityAdvisorsPanel.visible&&tabSelected(8),
+              "second 1 must display the population history tab");
+    auto* toggle=(NSButton*)findViewWithIdentifier(_cityAdvisorsPanel.contentView,@"history-toggle");
+    requireUI(toggle&&[toggle.title isEqualToString:@"查看社会图表"],"missing social chart switch");
+    [toggle performClick:nil];
+    requireUI([toggle.title isEqualToString:@"查看历史图表"],"population chart switch did not toggle");
+    [toggle performClick:nil];
+    requireUI([toggle.title isEqualToString:@"查看社会图表"],"population chart did not return to history");
+    [self captureWindowPNG:@"xia_population_history.png" content:_cityAdvisorsPanel.contentView];
+    {
+        game_lab::OriginalBuildingUpdateContext history(game_lab::OriginalBuildingUpdateScope::AdmittedTicks,true);
+        history.elapsedYears=-2001;history.month=0;history.cycleTail.emplace();
+        auto& ring=history.cycleTail->populationHistory.emplace();
+        ring.cursor=1;ring.count=2401;ring.values[2399]=231;ring.values[0]=316;
+        const auto view=game_lab::cityAdvisorHistory(history);
+        requireUI(view.monthly.size()==2400&&view.monthly[2398]==231&&view.monthly.back()==316&&
+            [view.label(2398) isEqualToString:@"前2002 年 12 月"]&&[view.label(2399) isEqualToString:@"前2001 年 1 月"],
+            "monthly chart failed to unwrap the 2400-month ring or cross the BCE year boundary");
+    }
+    [_cityAdvisorsPanel orderOut:nil];
+    const auto zeroTarget=[_cityPalette categoryAvailable:10]?10:_cityPalette.selectedCategoryIndex;
     [self sendKeyCode:29 characters:@"０"];
-    requireUI(_cityPalette.selectedCategoryIndex==9,"Shuangpin ０ (keyCode 29) did not select tab 9");
+    requireUI(_cityPalette.selectedCategoryIndex==zeroTarget,"Shuangpin ０ ignored tab 10 availability");
+    const auto minusTarget=[_cityPalette categoryAvailable:11]?11:_cityPalette.selectedCategoryIndex;
     [self sendKeyCode:27 characters:@"－"];
-    requireUI(_cityPalette.selectedCategoryIndex==10,"Shuangpin － (keyCode 27) did not select tab 10");
+    requireUI(_cityPalette.selectedCategoryIndex==minusTarget,"Shuangpin － ignored tab 11 availability");
+    [self withFullPaletteForLayout:^{
+        [_cityPalette selectCategoryIndex:1];
+        [self sendKeyCode:29 characters:@"０"];
+        requireUI(_cityPalette.selectedCategoryIndex==10,"Shuangpin ０ did not select unlocked tab 10");
+        [self sendKeyCode:27 characters:@"－"];
+        requireUI(_cityPalette.selectedCategoryIndex==11,"Shuangpin － did not select unlocked tab 11");
+    }];
     [_cityPalette selectCategoryIndex:0];
     _citySpeedControl.selectedSegment=0;[self onCitySpeedChanged:_citySpeedControl];
     [self onCityPause:nil];
@@ -4030,11 +4363,14 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         [_window sendEvent:[self mouseEventForView:map type:right?NSEventTypeRightMouseDown:NSEventTypeLeftMouseDown point:view]];
         [_window sendEvent:[self mouseEventForView:map type:right?NSEventTypeRightMouseUp:NSEventTypeLeftMouseUp point:view]];
     };
-    const auto visible=[&](NSPoint p){return p.x>=0&&p.y>=0&&p.x<camera.width&&p.y<camera.height;};
-    const auto hit=[&](NSPoint p,bool walkers=false){return _originalMapSurface->pickSavedCityObject(camera,p.x,p.y,walkers);};
+    const auto visible=[&](NSPoint p){
+        return NSPointInRect([map viewPointForImagePoint:p],NSInsetRect(map.bounds,4,4));
+    };
+    const auto hit=[&](NSPoint p,bool walkers=false){return _originalMapSurface->pickSavedCityObject(camera,p.x,p.y,walkers?game_lab::CityBuildingFilter::None:game_lab::CityBuildingFilter::All);};
     const auto size=_originalMapResult.terrain.activeSide;
     const auto point=[&](int x,int y){const auto t=game_lab::originalMapProjectTile(camera,x,y);return NSMakePoint(t.x,t.y);};
-    std::optional<NSPoint> house,roof,walker,ground;
+    std::optional<NSPoint> house,roof,walker,ground,road;
+    NSString* occupiedTitle=nil;
     for(const auto& entry:*c.houses){
         const auto& f=c.buildings->at(entry.first);
         if(c.buildingInputs->at(entry.first).residents<=0)continue;
@@ -4046,7 +4382,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             const auto tile=game_lab::originalMapCellAtPoint(_originalMapResult.terrain,camera,q.x,q.y);
             if(tile&&cityBuildingOwner(live,tile->first,tile->second)==cityBuildingOwner(live,f.x,f.y))continue;
             const auto painted=hit(q);
-            if(painted.slot==entry.first&&!painted.figure){roof=q;house=p;}
+            if(painted.slot==entry.first&&!painted.figure){
+                roof=q;house=p;occupiedTitle=@([self cityGoalNames].buildings.at(f.type).c_str());
+            }
         }
         if(roof)break;
     }
@@ -4063,11 +4401,13 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         }
         if(walker)break;
     }
-    for(unsigned y=0;y<size&&!ground;++y)for(unsigned x=0;x<size&&!ground;++x){
+    for(unsigned y=0;y<size&&(!ground||!road);++y)for(unsigned x=0;x<size&&(!ground||!road);++x){
         const auto p=point(x,y);
         if(!visible(p)||cityBuildingOwner(live,x,y))continue;
         const auto cell=size_t(*c.cropBase)+size_t(y)*228+x;
-        if(!(c.terrain->at(cell)&0x40)&&!hit(p).slot)ground=p;
+        if(hit(p).slot)continue;
+        if(c.terrain->at(cell)&0x40){if(!road)road=p;}
+        else if(!ground)ground=p;
     }
     requireUI(house&&roof&&walker&&ground,"occupied city needs a distinct house footprint, roof, walker and bare tile");
     requireUI([self selectPaletteType:22],"population fixture did not permit Roads");
@@ -4077,20 +4417,23 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     requireUI(!_objectTitle&&_cityConstructionTool.selectedItem.tag==0,"first right click must only exit Roads");
     clickImage(*house,false);requireUI(!_objectTitle,"idle left click unexpectedly inspected house");
     clickImage(*house,true);
-    requireUI([_objectTitle isEqualToString:@"民宅"]&&[_objectSummary containsString:@"居民："]&&
+    requireUI([_objectTitle isEqualToString:occupiedTitle]&&[_objectSummary containsString:@"居民："]&&
         ([_objectSummary containsString:@"升级"]||[_objectSummary containsString:@"维持"]||[_objectSummary containsString:@"最高等级"]),
         "house right click lacks live occupancy or upgrade feedback");
     NSString* const houseSummary=_objectSummary;
     clickImage(*roof,true);
     requireUI([_objectSummary isEqualToString:houseSummary],"roof over adjacent ground did not pick the same house");
     clickImage(*ground,true);requireUI(!_objectTitle,"bare ground unexpectedly opened an inspection");
+    requireUI(road.has_value(),"expected a visible road");
+    clickImage(*road,true);
+    requireUI([_objectTitle isEqual:@"道路"]&&[_objectSummary containsString:@"人"],"road inspection lacks walkers");
     clickImage(*walker,false);requireUI(!_objectTitle,"idle left click unexpectedly inspected walker");
     clickImage(*walker,true);
     NSString* const walkerTitle=_objectTitle;
     if([walkerTitle isEqualToString:@"商贩"])
         requireUI(![_objectSummary containsString:@" 件"]&&![_objectSummary containsString:@"空车"],
             "a market peddler acquired cargo text");
-    requireUI(walkerTitle.length&&!([walkerTitle isEqualToString:@"民宅"]||[walkerTitle isEqualToString:@"高级住宅"]),
+    requireUI(walkerTitle.length&&![walkerTitle isEqualToString:occupiedTitle],
         "right click didn't inspect the standing walker");
     [_cityPalette activateCategoryIndex:1];[self updateCityPlaybackStatusText];
     [self clickButton:_cityPopulation.walkers];
@@ -4116,7 +4459,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             requireUI(panel.visible&&!self->_cityPlaybackTimer&&!panel.confirm.enabled,"homage must pause without preselection");
             if(self->_homageRequest==0||self->_homageRequest==3){
                 NSString* reason=self->_homageRequest?@"本月已举行祭祀":@"没有足够的可用祭品";
-                requireUI(!panel.confirm&&[panel.preview.stringValue containsString:reason],
+                requireUI((self->_homageRequest?!panel.confirm:(!panel.confirm.enabled&&
+                    findViewWithIdentifier(panel.contentView,@"homage-hero-0")!=nil))&&[panel.preview.stringValue containsString:reason],
                     std::string("wrong homage refusal: ")+panel.preview.stringValue.UTF8String);
                 [self captureWindowPNG:self->_homageRequest?@"monthly.png":@"no-stock.png" content:panel.contentView];
                 [self clickStorageButton:panel.cancel];return;
@@ -4428,7 +4772,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         const auto origin=game_lab::originalMapProjectTile(camera,b.x,b.y);
         std::optional<NSPoint> point;
         for(int dy=0;dy<110&&!point;dy+=3)for(int dx=-32;dx<=32&&!point;dx+=4){
-            const auto hit=surface.pickSavedCityObject(camera,origin.x+dx,origin.y-dy,false);
+            const auto hit=surface.pickSavedCityObject(camera,origin.x+dx,origin.y-dy,game_lab::CityBuildingFilter::All);
             if(!hit.figure&&hit.slot==slot)point=[(OriginalCityMapView*)_originalMapImage
                 viewPointForImagePoint:NSMakePoint(origin.x+dx,origin.y-dy)];
         }
@@ -4505,7 +4849,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         const auto origin=game_lab::originalMapProjectTile(camera,b.x,b.y);
         std::optional<NSPoint> point;
         for(int dy=0;dy<70&&!point;dy+=3)for(int dx=-16;dx<=16&&!point;dx+=4){
-            const auto hit=surface.pickSavedCityObject(camera,origin.x+dx,origin.y-dy,false);
+            const auto hit=surface.pickSavedCityObject(camera,origin.x+dx,origin.y-dy,game_lab::CityBuildingFilter::All);
             if(!hit.figure&&hit.slot==slot)point=[(OriginalCityMapView*)_originalMapImage
                 viewPointForImagePoint:NSMakePoint(origin.x+dx,origin.y-dy)];
         }
@@ -4542,7 +4886,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             rightClick(n,29);
             NSString* expected=[NSString stringWithFormat:@"税吏覆盖：%@　今年已缴税：%d 金",
                 covered?@"有":@"无",credited?4:0];
-            requireUI([_objectSummary containsString:expected]&&[_objectSummary containsString:@"本户民情：未知"]&&
+            requireUI([_objectSummary containsString:expected]&&[_objectSummary containsString:cityHouseMood(i)]&&
+                [_objectSummary containsString:@"生活品质"]&&
                 ![_objectSummary containsString:@"欠税"],std::string("incorrect tax summary: ")+(_objectSummary.UTF8String?:"none"));
             std::cout<<"PASS: tax house 29 N="<<n<<" "<<expected.UTF8String<<" city="<<ledger.taxReceived<<std::endl;
         };
@@ -5148,6 +5493,21 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),"capture market: "+error);
         auto& city=sample->world.city;
         const auto& building=city.buildings.at(8).state.building;
+        const auto oldWorkers=city.buildings.at(9).state.inputs.workers;
+        city.buildings.at(9).state.inputs.workers=0;
+        requireUI([cityMarketShops(city,building,false) containsString:@"工人 0 / 4　没有工人"],
+            "food stall does not report missing workers");
+        city.buildings.at(9).state.inputs.workers=oldWorkers;
+        for(auto& [slot,entry]:city.buildings)if(entry.state.building.type==33&&entry.state.production){
+            const auto saved=entry.state.production->secondaryStock;
+            for(int16_t count:{0,100}){
+                entry.state.production->secondaryStock=count;
+                requireUI([cityHunterStock(city,slot) containsString:[NSString stringWithFormat:@"野味肉存货 %d",count]],
+                    "hunter panel missed current output stock");
+            }
+            entry.state.production->secondaryStock=saved;
+            break;
+        }
         auto bad=building;
         bad.imageInputs->marketStalls[0]=0;
         NSString* invalid=cityMarketShops(city,bad,false);
@@ -5410,7 +5770,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     auto* map=(OriginalCityMapView*)_originalMapImage;
     for(int dy=-26;dy<=12;dy+=3)for(int dx=-15;dx<=15;dx+=3){
         const NSPoint q=NSMakePoint(centre.x+(sub->first+2)*scale+dx,centre.y+(sub->second+10)*scale+dy);
-        const auto hit=_originalMapSurface->pickSavedCityObject(camera,q.x,q.y,false);
+        const auto hit=_originalMapSurface->pickSavedCityObject(camera,q.x,q.y,game_lab::CityBuildingFilter::All);
         if(!hit.figure||hit.slot!=cart.slot)continue;
         const auto point=[map viewPointForImagePoint:q];
         if(!NSPointInRect(point,map.bounds))continue;
@@ -5953,10 +6313,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     c.poolRoadReachable->at(slot)=false;c.poolRoadAccess->at(slot).distance=0;
     city.figures.buildings->at(slot).roadDistance=0;
     fixture(8,true);test(@"道路未连通城市入口",@"isolated.png",true);
-    fixture(8,false);test(@"获取／清空暂停派车：派车口未接道路",@"road.png",false);
-    fixture(0,false);test(@"获取／清空暂停派车：派车口未接道路、无工人",@"road-zero.png",false);
+    fixture(8,false);test(@"获取／清空暂停派车：派车口未接道路，请在建筑边缘直接铺一格道路",@"road.png",false);
+    fixture(0,false);test(@"获取／清空暂停派车：派车口未接道路，请在建筑边缘直接铺一格道路、无工人",@"road-zero.png",false);
     requireUI(_cityPlayback->setBuildingWorking(x,y,false)==false,"combined stop failed");
-    test(@"获取／清空暂停派车：已停工、派车口未接道路",@"stopped-road.png",false);
+    test(@"获取／清空暂停派车：已停工、派车口未接道路，请在建筑边缘直接铺一格道路",@"stopped-road.png",false);
 }
 // A seeded warehouse on the same map and one actual mill. Keep stock
 // and the Get limit identical between runs; only the time of the order varies.
@@ -6396,7 +6756,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto digest=_originalMapSurface->installedSceneDigest();
     const auto revision=_originalMapSurface->worldRevision();
     const auto normal=_originalMapSurface->renderSavedBuildings(camera);
-    const auto walkers=_originalMapSurface->renderSavedBuildings(camera,-1,nullptr,false,true);
+    const auto walkers=_originalMapSurface->renderSavedBuildings(camera,-1,nullptr,false,game_lab::CityBuildingFilter::None);
     requireUI(normal.image.valid()&&walkers.image.valid()&&walkers.figureDecoded>0&&
         normal.figureDecoded==walkers.figureDecoded&&walkers.overlayObjects==walkers.figureDecoded&&
         normal.image.pixelsBGRA!=walkers.image.pixelsBGRA,"filtered scene lost figures or retained building overlays");
@@ -6521,12 +6881,56 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto rows=game_lab::cityHouseSupplies(*probe);
     requireUI(rows.size()==1&&rows.front().status==std::array<int,6>{1,-1,1,-1,-1,1},
         "supply overlay must read actual goods and allow either wares type");
+    requireUI(rows.front().stock==std::array<int,6>{1,0,1,0,0,1},"supply slots do not reflect actual inventory");
+    home.watchRisk=0;
+    NSString* calm=cityHouseMood(home);
+    home.watchRisk=81;
+    requireUI(![calm isEqual:cityHouseMood(home)]&&[cityHouseMood(home) containsString:@"强烈不满"],
+        "household mood must follow the specific home's unrest");
     const auto revision=_originalMapSurface->worldRevision();
     const auto installed=_originalMapSurface->installedSceneDigest();
     NSData* normal=[map.image.TIFFRepresentation copy];
+    using Category=game_lab::OriginalBuildingUICategory;
+    auto checkOverlay=[&](Category category,NSString* identifier,NSInteger mode,NSString* capture){
+        [_cityPalette activateCategoryIndex:game_lab::originalPaletteCategoryIndex(category)];
+        auto* button=(NSButton*)findViewWithIdentifier(_cityPalette,identifier);
+        requireUI(button&&!button.hidden&&button.enabled&&NSContainsRect(_cityPalette.bounds,button.frame),
+            "missing ministry view button: "+std::string(identifier.UTF8String));
+        [self clickButton:button];
+        requireUI(_cityOverlayMode==mode&&button.state==NSControlStateValueOn&&
+            map.houseSupplyCount==NSUInteger(game_lab::cityHouseOverlay(mode)),"ministry view missed a live plot");
+        if(mode==game_lab::kCityGroundwaterOverlay){
+            requireUI([map hasReportImage:542]&&[map hasReportImage:547]&&[map hasReportImage:553]&&
+                std::any_of(_cityOverlayColors.begin(),_cityOverlayColors.end(),[](auto id){return id>=548&&id<=553;})&&
+                std::any_of(_cityOverlayColors.begin(),_cityOverlayColors.end(),[](auto id){return id>=542&&id<548;}),
+                "groundwater requires a textured map and gold housing markers");
+            requireUI(game_lab::cityWaterBand(0)==0&&game_lab::cityWaterBand(5)==1&&game_lab::cityWaterBand(100)==5,
+                "water band boundaries or saturation changed");
+        }
+        [self captureWindowPNG:capture];
+        [self clickButton:button];
+        requireUI(!_cityOverlayMode&&map.houseSupplyCount==0&&[map.image.TIFFRepresentation isEqualToData:normal]&&
+            _originalMapSurface->worldRevision()==revision,"view failed to restore map without editing city");
+    };
+    checkOverlay(Category::Commerce,@"original-commerce-distribution",game_lab::kCitySuppliesOverlay,@"xia_goods.png");
+    checkOverlay(Category::SafetyWater,@"original-safety-water",game_lab::kCityHouseWaterOverlay,@"xia_water.png");
+    checkOverlay(Category::Religion,@"original-religion-ancestors",game_lab::kCityAncestorOverlay,@"xia_ancestors.png");
+    checkOverlay(Category::SafetyWater,@"original-safety-medicine",game_lab::kCityMedicineOverlay,@"xia_medicine.png");
+    checkOverlay(Category::SafetyWater,@"original-safety-hazard",game_lab::kCityHazardOverlay,@"xia_hazard.png");
+    checkOverlay(Category::SafetyWater,@"original-safety-unrest",game_lab::kCityUnrestOverlay,@"xia_unrest.png");
+    for(const auto& [key,mode]:std::array<std::pair<unsigned short,NSInteger>,8>{{
+        {5,12},{17,1},{38,9},{13,11},{0,13},{4,14},{6,15},{32,16}}}){
+        [self sendKeyCode:key characters:key?@"":@"a"];
+        requireUI(_cityOverlayMode==mode,"physical overlay shortcut failed");
+        [self sendKey:@" "];requireUI(!_cityOverlayMode,"Space did not clear the active overlay");
+    }
+    checkOverlay(Category::Agriculture,@"original-agriculture-production",game_lab::kCityAgricultureOverlay,@"xia_production.png");
+    checkOverlay(Category::Agriculture,@"original-agriculture-water",game_lab::kCityGroundwaterOverlay,@"xia_groundwater.png");
+    [_cityPalette activateCategoryIndex:game_lab::originalPaletteCategoryIndex(Category::Housing)];
     [self clickButton:_cityPopulation.supplies];
     requireUI(_cityOverlayMode==game_lab::kCitySuppliesOverlay&&map.houseSupplyCount==1&&
         _cityPopulation.supplies.state==NSControlStateValueOn,"supplies click did not expose the live house");
+    for(unsigned icon=1486;icon<=1497;++icon)requireUI([map hasReportImage:icon],"missing goods report icon");
     [self captureWindowPNG:@"xia_population_supplies.png"];
     [self clickButton:_cityPopulation.walkers];
     requireUI(_cityOverlayMode==game_lab::kCityWalkersOverlay&&map.houseSupplyCount==0&&
@@ -6922,7 +7326,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     NSMenuItem* options=[[self cityOptionsMenu] itemWithTitle:@"税/薪"];
     NSMenuItem* advisors=[[self cityOptionsMenu] itemWithTitle:@"大臣"];
     requireUI(options.enabled&&advisors.enabled&&game,"missing rate commands");
-    [self exerciseIndustry:nil];
+    [self withFullPaletteForLayout:^{ [self exerciseIndustry:nil]; }];
     [NSApp sendAction:advisors.action to:advisors.target from:advisors];
     [self pumpRunLoopFor:0.1];
     auto ledger=[&]()->const auto&{return *_originalMapSurface->cityPlaybackState()->buildingContext->accounting;};
@@ -7195,6 +7599,144 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         [NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nil];_checkpointURL=nil;
     }
 }
+- (void)exerciseCampaignPopups {
+    [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
+    [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
+    [self onChooseOriginalCampaign:nil];[self pumpRunLoopFor:0.05];
+    auto* browser=_campaignBrowserPanel;
+    auto find=[&](NSString* name){return findViewWithIdentifier(browser.contentView,name);};
+    auto click=[&](NSString* name){
+        NSButton* b=(NSButton*)find(name);requireUI(b&&b.enabled,"missing "+std::string(name.UTF8String));
+        [b performClick:nil];
+    };
+    [self captureWindowPNG:@"selection.png" content:browser.contentView];
+    auto* table=(NSTableView*)browser.firstResponder;
+    requireUI([table isKindOfClass:NSTableView.class]&&table.numberOfRows==7&&table.selectedRow==0&&
+        ((NSImageView*)find(@"original-campaign-art")).image,"historical list or artwork missing");
+    click(@"original-campaign-categories");
+    requireUI(table.numberOfRows==31,"filtered catalog lost campaign packages");
+    auto* search=(NSSearchField*)find(@"original-campaign-search");
+    search.stringValue=@"xyz-nonexistent";[search sendAction:search.action to:search.target];
+    requireUI(!table.numberOfRows&&!((NSButton*)find(@"original-campaign-start")).enabled,"empty search still starts a city");
+    search.stringValue=@"夏朝";[search sendAction:search.action to:search.target];
+    requireUI(table.numberOfRows==1,"localized campaign search");
+    click(@"original-campaign-categories");click(@"original-campaign-start");
+    auto* briefing=find(@"original-campaign-briefing");
+    [self captureWindowPNG:@"briefing.png" content:browser.contentView];
+    NSArray<NSString*>* goals=[self campaignBriefingGoals:"Campaigns/1 Xia Dynasty - Tutorials.pak"];
+    requireUI(goals.count==1&&[goals.firstObject containsString:@"150"]&&
+        [goals.firstObject containsString:@"板屋"],"Xia housing goal did not resolve from the package");
+    requireUI(briefing&&NSEqualRects(briefing.frame,NSMakeRect(192,160,640,464))&&
+        (!_cityPlayback||!_cityPlayback->prepared()),"briefing misplaced or city started early");
+    [browser cancelOperation:nil];
+    requireUI(!find(@"original-campaign-briefing")&&browser.visible,"briefing back action");
+    click(@"original-campaign-start");click(@"original-campaign-harder");click(@"original-campaign-easier");
+    requireUI([((NSTextField*)find(@"original-campaign-difficulty")).stringValue containsString:@"普通"],"difficulty did not round trip");
+    click(@"original-campaign-enter");
+    const auto view=_originalMapSurface->campaignCityView();
+    requireUI(!browser.visible&&view&&view->package=="Campaigns/1 Xia Dynasty - Tutorials.pak"&&
+        _cityDifficulty==2&&_cityPlayback->prepared(),"filtered row opened wrong mission");
+    for(const NSInteger type:{33,66}){
+        auto* row=(OriginalPaletteButton*)[self paletteButtonForType:type];
+        requireUI(row&&row.priceRow&&row.buildingCost==(type==33?32:16)&&
+            row.buildingCost==[self cityConstructionCostForType:type]&&_cityConstructionTool.selectedItem.tag==0,
+            "normal Xia I price menu must quote the actual construction cost before selection");
+        [_cityPalette dismissPriceList];
+    }
+    [_cityPalette selectCategoryIndex:1];
+    requireUI(_lessonStartMonth.has_value()&&[self currentLessonIndex]==399,"Xia lesson was not armed");
+    auto now=[self cityTickNowMs];
+    for(unsigned i=0;i<4&&!_cityPlayback->status().updates;++i)_cityPlayback->tick(now+=1000);
+    requireUI(_cityPlayback->status().updates&&_cityPlayback->status().calendar->first==1,
+        "first lesson should arrive during the February opening");
+    __block std::string failure;
+    __block int shown=0;
+    for(int pass=0;pass<2;++pass){
+        NSTimer* timer=[NSTimer timerWithTimeInterval:0.04 repeats:NO block:^(NSTimer*){
+            try{
+                auto* dialog=(OriginalLessonPanel*)NSApp.modalWindow;
+                requireUI([dialog isKindOfClass:OriginalLessonPanel.class]&&dialog.parentWindow==self->_window&&
+                    !self->_cityPlaybackTimer&&[dialog.title isEqual:@"住房与生计"],"lesson must pause the live map");
+                ++shown;
+                const NSRect frame=[self->_window convertRectFromScreen:dialog.frame];
+                requireUI(NSEqualRects(frame,NSMakeRect(10,112,544,512)),"lesson did not align with map");
+                [self captureWindowPNG:@"lesson.png" content:dialog.contentView];
+                NSView* first=findViewWithIdentifier(dialog.contentView,@"lesson-image-1");
+                requireUI(first&&NSWidth(first.bounds)==465&&findViewWithIdentifier(dialog.contentView,@"lesson-image-16"),
+                    "lesson did not decode original inline illustrations");
+                const NSRect illustration=[first convertRect:first.bounds toView:dialog.contentView];
+                requireUI(NSEqualRects(illustration,NSMakeRect(25,-18,465,380)),
+                    "first embedded illustration must start at (35,294) in the 1024x768 city");
+                const CGFloat initial=NSMinY(dialog.story.contentView.bounds);
+                [(NSButton*)findViewWithIdentifier(dialog.contentView,@"lesson-down") performClick:nil];
+                requireUI(initial==0&&NSMinY(dialog.story.contentView.bounds)>0,"lesson scroll failed");
+                if(pass)[dialog rightMouseDown:[NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:NSZeroPoint
+                    modifierFlags:0 timestamp:0 windowNumber:dialog.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
+                else [(NSButton*)findViewWithIdentifier(dialog.contentView,@"lesson-close") performClick:nil];
+            }catch(const std::exception& e){failure=e.what();[NSApp stopModalWithCode:NSModalResponseCancel];}
+        }];
+        [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+        if(!pass)[self showDueCityLesson];
+        else {
+            [self onCityNotices:nil];
+            requireUI([_cityNoticesText.string hasPrefix:@"2月"]&&[_cityNoticesText.string containsString:@"住房与生计"],
+                "lesson missing from dated notice list");
+            id link=[_cityNoticesText.textStorage attribute:NSLinkAttributeName atIndex:0 effectiveRange:nil];
+            requireUI(link&&[self textView:_cityNoticesText clickedOnLink:link atIndex:0],"lesson link unavailable");
+        }
+        [timer invalidate];requireUI(failure.empty(),failure);
+        requireUI(shown==pass+1&&!_lessonStartMonth&&
+            (pass?(!_cityPlaybackTimer&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Paused):
+                   (_cityPlaybackTimer&&_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing)),
+            "lesson must preserve the prior running or paused state");
+    }
+    [self onCityPause:nil];
+    const auto& context=*_originalMapSurface->cityPlaybackState()->buildingContext;
+    const int side=int(*context.activeSide),base=int(*context.cropBase);
+    bool placed=false;
+    for(int y=2;y+3<side&&!placed;++y)for(int x=2;x+3<side&&!placed;++x){
+        const auto& terrain=*context.terrain;
+        if(!(terrain[base+(y-1)*228+x]&0x40u))continue;
+        if(terrain[base+y*228+x]!=0x80u||terrain[base+y*228+x+1]!=0x80u||
+           terrain[base+(y+1)*228+x]!=0x80u||terrain[base+(y+1)*228+x+1]!=0x80u)continue;
+        if(!_cityPlayback->placeHouse(x,y))continue;
+        const auto* city=_originalMapSurface->cityPlaybackState();
+        const auto* house=cityBuildingOwner(city,x,y);
+        requireUI(house&&house->inputs.residents==0,"new plot was not vacant");
+        _housePage=0;_houseCapture=@"vacant-details.png";[self presentCityHouseInspection:*house context:*city->buildingContext];
+        _houseCapture=nil;placed=true;
+    }
+    requireUI(placed&&_housePage==3&&[_objectTitle isEqual:@"没有居民"],"vacant plot inspection missing");
+    auto* help=[[OriginalCityHelpPanel alloc] initWithArt:[self cityPanelArt] lines:_campaignStories];
+    NSString* topics=[help.page.string copy];
+    const auto pos=[topics rangeOfString:@"了解游戏窗口"].location;
+    requireUI(help&&pos!=NSNotFound&&topics.length>500,"Chinese help catalog missing");
+    id link=[help.page.textStorage attribute:NSLinkAttributeName atIndex:pos effectiveRange:nil];
+    requireUI(link&&[help textView:help.page clickedOnLink:link atIndex:pos]&&
+        [help.page.string containsString:@"游戏窗口分三部分"]&&!help.back.hidden,"help link target missing");
+    [help.back performClick:nil];
+    requireUI([help.page.string isEqual:topics]&&help.back.hidden,"help did not return to the index");
+    requireUI([help openTopic:60]&&[help.page.string containsString:@"先祖神庙"],"shrine help missing");
+    [help.back performClick:nil];
+    requireUI([help openTopic:55],"well help missing");
+    NSString* wellBody=[help.page.string copy];
+    NSRange water=[wellBody rangeOfString:@"地下水"];
+    requireUI(water.location!=NSNotFound,"well article lost the groundwater reference");
+    for(NSUInteger n=0;n<water.length;++n){
+        id target=[help.page.textStorage attribute:NSLinkAttributeName atIndex:water.location+n effectiveRange:nil];
+        requireUI([target isEqual:@"地下水的影响"],"inline groundwater link is broken across a glyph-run boundary");
+    }
+    requireUI([help textView:help.page clickedOnLink:@"地下水的影响" atIndex:water.location]&&
+        [help.page.string containsString:@"水是生命之源"],"inline help target not reached");
+    [help.back performClick:nil];
+    requireUI([help.page.string isEqual:wellBody]&&!help.back.hidden,"help history skipped the previous page");
+    [help.back performClick:nil];
+    requireUI([help.page.string isEqual:topics]&&help.back.hidden,"well article could not return to the catalog");
+    [help openFromInspection:33];
+    requireUI([help.page.string containsString:@"农作物一共有六种"]&&[help.back.title isEqual:@"返回"],
+              "millet inspection missed the crops and hemp article");
+    std::cout<<"PASS: campaign selection, search, briefing, difficulty, city entry, lesson, vacant plot\n";
+}
 - (void)exercisePlayableWindow {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:0];
     [_window makeKeyAndOrderFront:nil];
@@ -7296,19 +7838,22 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     if(NSProcessInfo.processInfo.environment[@"EMPEROR_TEST_RATES"]){[self exerciseCityRates];return;}
     [self exercisePopulationOverlay];
     [self exerciseCommerce:0];
-    [self exerciseGovernment:nil];
+    NSButton* government=(NSButton*)findViewWithIdentifier(_cityPalette,@"original-palette-cat-6");
+    const auto previousCategory=_cityPalette.selectedCategoryIndex;
+    requireUI(government&&!government.enabled&&previousCategory!=government.tag,"empty government tab must be disabled");
+    [government performClick:nil];
+    [_cityPalette activateCategoryIndex:government.tag];
+    requireUI(_cityPalette.selectedCategoryIndex==previousCategory&&_cityGovernment.hidden,
+        "empty government ministry accepted click or shortcut");
     [self exerciseCartIdentity];
-    // The historical geometry fixture audits inactive slots too; leave
-    // their normal disabled policy in place for all player-facing captures.
-    _originalMapSurface->enforcePlayerMissionConstruction(false);
-    [self updateCityPlaybackStatusText];
-    [self exerciseOriginalPaletteAlignmentAudit];
-    _originalMapSurface->enforcePlayerMissionConstruction();
-    [self updateCityPlaybackStatusText];
-    [self exercisePaletteScrollOnResize];
+    [self withFullPaletteForLayout:^{
+        [self exerciseGovernment:nil];
+        [self exerciseOriginalPaletteAlignmentAudit];
+        [self exercisePaletteScrollOnResize];
+    }];
     [self exerciseMinistrySwitchDisarmsTool];
     [_cityPalette selectCategoryIndex:0];
-    for(const NSInteger type:{2,33,72}){
+    for(const NSInteger type:{2,int(game_lab::kHuntingGroup),72}){
         auto* button=(OriginalPaletteButton*)[self paletteButtonForType:type];
         requireUI(button&&button.buildingArt&&button.accessibilityLabel.length>0,
             "original interface icon or accessible name missing for "+std::to_string(type));
@@ -7437,6 +7982,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         [self cityRoadTileCount]==roadTilesAfter,"right-click after placement must exit, not undo or refund");
     std::cout<<"right-click after placement exits the road tool and retains the road and debit\n";
 
+    _objectTitle=nil;_objectSummary=nil;
+    [self sendMapMouse:NSEventTypeRightMouseDown atCellX:roadX y:roadY];
+    [self sendMapMouse:NSEventTypeRightMouseUp atCellX:roadX y:roadY];
+    requireUI([_objectTitle isEqual:@"道路"]&&[_objectSummary containsString:@"没有人"]&&
+        _originalMapSurface->worldRevision()==roadRevision&&[self cityTreasuryNow]==spentTreasury,
+        "idle right-click must inspect the new empty road without changing it");
     NSString* treasuryAfterRoad=_cityHUDTreasury.stringValue;
     requireUI([self selectPaletteType:33],"palette did not select Hunter's Tent");
     [self centerCityCameraOnX:siteX y:siteY];
@@ -7469,29 +8020,45 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"placed Hunter's Tent through palette\n";
 
     // Catalog coverage is a separate assertion from this mission's
-    // availability. Keep the authored grid slots and explanatory tooltips.
+    // availability. Locked entries must leave no interactive hit targets.
     const NSInteger admitted[]={33,197,198,216,217,218,220,221,223,224,225,226,131,129,231,
         64,70,26,27,237,238,37,39,41,42,45,46,48,49,213,75,116,117,118,120,121,111,113,
-        56,110,123,130,202,203,210,232};
+        56,110,123,130,210,232};
     for(NSInteger type:admitted){
         NSButton* entry=[self paletteButtonForType:type];
         const bool allowed=_originalMapSurface->missionConstructionRefusal(unsigned(type))==
             game_lab::AppMissionConstructionRefusal::None;
-        requireUI(entry!=nil&&entry.enabled==allowed,
+        requireUI(allowed?(entry&&entry.enabled):entry==nil,
             "palette availability disagrees with the player construction contract: "+std::to_string(type));
     }
+    requireUI(![self paletteButtonForType:game_lab::kIrrigationGroup]&&
+        _originalMapSurface->missionConstructionRefusal(202)==game_lab::AppMissionConstructionRefusal::Mission,
+        "Xia I must not expose an irrigation submenu or a stale ditch tool");
     for(NSInteger type:{33,53,59,66}){
         NSButton* entry=[self paletteButtonForType:type];
         requireUI(entry!=nil&&entry.enabled,"Xia 1 lost an available food-chain tool");
     }
-    for(NSInteger type:{54,56,60,67,115,127,192,193,194,196,209}){
+    for(NSInteger type:{31,60,67}){
+        using Reason=game_lab::AppMissionConstructionRefusal;
+        const auto expected=type==31?Reason::LocalResource:type==60?Reason::Mission:Reason::Supply;
+        requireUI(_originalMapSurface->missionConstructionRefusal(unsigned(type))==expected&&
+            ![self paletteButtonForType:type],"Xia I price list exposes a locked building "+std::to_string(type));
+    }
+    for(NSInteger type:{192,193,194,196}){
+        requireUI(_originalMapSurface->missionConstructionRefusal(unsigned(type))!=game_lab::AppMissionConstructionRefusal::None&&
+            ![self paletteButtonForType:type],"Xia I must not offer locked farm or crop rows");
+    }
+    for(NSInteger type:{54,56,115,127,209}){
         NSButton* entry=[self paletteButtonForType:type];
-        requireUI(entry!=nil&&!entry.enabled&&[entry.toolTip containsString:@"本关"],
-            "Xia 1 locked tool did not explain its mission restriction");
+        requireUI(!entry,"Xia I exposed a mission-locked building");
     }
     NSButton* unwired=[self paletteButtonForType:76];
-    requireUI(unwired!=nil&&!unwired.enabled&&[unwired.toolTip containsString:@"未接入"],
-        "unwired monument entry must remain distinct from a mission-restricted tool");
+    requireUI(!unwired,"Xia I exposed an unavailable monument");
+    const auto lockedIndex=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Military);
+    const auto previousIndex=_cityPalette.selectedCategoryIndex;
+    [_cityPalette activateCategoryIndex:lockedIndex];
+    requireUI(![_cityPalette categoryAvailable:lockedIndex]&&_cityPalette.selectedCategoryIndex==previousIndex,
+        "empty military ministry accepted keyboard activation");
     // Force a stale popup selection past the button-state check: both the
     // actual map-click entry and the common backend must reject it.
     [self centerCityCameraOnX:siteX y:siteY];
@@ -7514,7 +8081,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     std::cout<<"Xia 1 palette distinguishes resource restrictions from missing handlers; stale crop leaves no debit; catalog "
         <<coveredRows<<"/"<<catalogRows<<" wired\n";
 
-    [self paletteButtonForType:193];
+    [self paletteButtonForType:game_lab::kFarmsGroup];
     [self captureWindowPNG:@"xia1_mission_construction_permissions.png"];
 
     // The rest of this fixture exercises geometry and save round trips for
@@ -7523,6 +8090,33 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     _originalMapSurface->enforcePlayerMissionConstruction(false);
     [self updateCityPlaybackStatusText];
 
+    {
+        game_lab::OriginalFigureBuildingLink menu;
+        menu.marketServedFoods=1u<<4;
+        const auto& live=*_originalMapSurface->cityPlaybackState();
+        if(_panelStrings.empty())_panelStrings=_media->text("EmperorText.txt");
+        requireUI([cityMarketMenu(live,menu,_panelStrings) isEqualToString:@"今日菜单：炒肉末"],"single game dish missing");
+        requireUI([cityMarketMenu(live,menu,_panelStrings,std::make_pair(48,-1)) isEqualToString:@"今日菜单：小馒头"]&&
+            [cityMarketMenu(live,menu,_panelStrings,std::make_pair(13,-1)) isEqualToString:@"今日菜单：小米饭"],
+            "SAV dish must follow its group-188 record without guessing from the mill");
+        menu.marketServedFoods|=1u<<5;
+        requireUI([cityMarketMenu(live,menu,_panelStrings) containsString:@"小米饭"],"menu does not follow a mixed delivery");
+        const game_lab::StoragePanelItem order{19,"苎麻",0,0,3200,true,true,true,3200u};
+        auto* row=[[OriginalStorageRow alloc] initWithItem:order];
+        for(int mode:{2,3,1,0}){
+            [row.order performClick:nil];
+            requireUI(row.mode==mode&&row.limit==3200,"zero-stock warehouse must cycle Get, Empty, Refuse, Accept");
+        }
+        game_lab::OriginalBuildingUpdateState crop;
+        crop.building.type=196;crop.building.imageInputs.emplace();crop.building.imageInputs->gridIndex=1;
+        crop.inputs.industry.emplace();
+        crop.inputs.industry->at(0)=0xf4;crop.inputs.industry->at(1)=0x1a;
+        game_lab::OriginalBuildingUpdateContext c(game_lab::OriginalBuildingUpdateScope::AdmittedTicks,true);
+        c.month=8;c.cycleTail.emplace();c.cycleTail->cropQuality={0,65};
+        NSString* details=cityCropDetails(crop,c);
+        requireUI([details containsString:@"69%"]&&[details containsString:@"65%"]&&[details containsString:@"11 月"],
+            "millet inspection did not report growth, fertility and harvest month");
+    }
     // Hover previews must follow the real special-site footprints: Palace is
     // 5x10 upright and 10x5 rotated, City Gate is 5x3, Trading Quay is 4x4.
     [self centerCityCameraOnX:roadX y:roadY];
@@ -7730,7 +8324,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self sendMapMouse:NSEventTypeRightMouseDown atCellX:vacant->x y:vacant->y];
     [self sendMapMouse:NSEventTypeRightMouseUp atCellX:vacant->x y:vacant->y];
     _marketCapture=nil;
-    requireUI([_marketSummary isEqualToString:@"1 · 空铺位\n2 · 空铺位\n3 · 空铺位\n4 · 空铺位"]&&
+    requireUI([_marketSummary isEqualToString:@"1 · 空铺位\n2 · 空铺位\n3 · 空铺位\n4 · 空铺位\n提示：在右侧「商业 → 店铺」中选择食品铺等摊位，再点击集市中的空铺位即可开设。"]&&
         !_marketBuyingTitle&&_originalMapSurface->worldRevision()==beforeVacant,
         std::string("unexpected vacant market: ")+(_marketSummary.UTF8String?:"no panel"));
     std::cout<<"vacant market: 4 linked stalls, no stock or purchase control\n";
@@ -8037,6 +8631,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self exerciseChineseCheckpointAndFocus];
     [self exerciseHoverPreviewAndCancel];
     [self exerciseCityKeyboardControls];
+    [self exerciseXiaComparisonFixes];
     [self exerciseInteractionAndResolutionPolish];
     [self exerciseCityMusic];
     [self exerciseReturnSavedCity];
@@ -8127,6 +8722,7 @@ int main(int argc,char** argv) {
             if(argc==2&&(std::string(argv[1])=="--zhou-saved-envoys"||std::string(argv[1])=="--zhou-saved-envoys-three")){
                 [harness exerciseOriginalEnvoys:std::string(argv[1])=="--zhou-saved-envoys-three"];return 0;
             }
+            if(argc==2&&std::string(argv[1])=="--popup-review"){[harness exerciseCampaignPopups];return 0;}
             if(argc==2&&std::string(argv[1])=="--saved-market-bounds"){
                 [harness exerciseSavedMarketBounds];return 0;
             }

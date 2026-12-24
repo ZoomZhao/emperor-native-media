@@ -1287,9 +1287,78 @@ int missionConstructionTest(const game_lab::ResourceRoot& root){
     const OriginalMapSource src{OriginalMapSourceKind::PakCity,xiaTutorials,xiaTutorials,mission->mapPart,0};
     auto player=AppCityPlayback::fromCampaignOpening(surface,src,2,prefs,2,session,error);
     need(bool(player),error.c_str());
+    const auto originalSpeed=player->speedPercent();
+    need(player->setSpeedPercent(100)&&player->status().intervalMs==2&&
+         player->setSpeedPercent(90)&&player->status().intervalMs==22&&
+         !player->setSpeedPercent(0)&&player->speedPercent()==90,"use the DATA1024 speed table and bounds");
+    const auto speedSave=player->appWorld(error);
+    need(speedSave&&speedSave->world.policy.preferences.speed==90&&player->setSpeedPercent(originalSpeed),
+         "save the selected speed without modifying Emperor.inf");
+    {
+        AppMapSurface trial(root);trial.enforcePlayerMissionConstruction();
+        AppCitySessionState session;session.crtRandom=1;
+        auto pending=*speedSave;
+        auto& controller=pending.world.continuation.controller;
+        controller.refusal="test_pending_step";
+        controller.refusedUpdate=pending.world.continuation.updates+1;
+        auto test=AppCityPlayback::fromAppWorld(trial,pending,0,&session,error);
+        need(test&&test->status().refusal=="test_pending_step","preserve an outstanding refusal on load");
+        need(test->placeHouse(55,70),"place a house for a same-frame demolition");
+        const auto oldSlot=trial.cityPlaybackState()->buildings.begin()->first;
+        need(test->clearTrees(55,70),"clear the new house");
+        const auto& cleared=*trial.cityPlaybackState();
+        need(!cleared.buildings.at(oldSlot).state.inputs.alive&&!cleared.figures.buildings->at(oldSlot).alive&&
+             !cleared.postFigureRegistry.at(oldSlot).live0x04,"retire the building across the simulation before stepping");
+        {
+            auto demolished=test->appWorld(error);need(bool(demolished),error.c_str());
+            auto bytes=encodeOriginalAppWorld(*demolished,error);need(bool(bytes),error.c_str());
+            auto loaded=decodeOriginalAppWorld(*bytes,error);need(bool(loaded),error.c_str());
+            const auto& city=loaded->world.city;
+            need(!city.buildings.at(oldSlot).state.inputs.enabled&&
+                 !city.figures.buildings->at(oldSlot).destinationEnabled&&
+                 !city.buildingContext->buildingInputs->at(oldSlot).enabled,
+                 "a paused demolition can be saved immediately without a replacement or a tick");
+        }
+        need(test->placeAncestralShrine(55,70)&&test->step(0),"replace the house on the same frame then update");
+        need(!test->status().refusedUpdate&&test->status().refusal.empty(),"a successful update clears the old refusal");
+        const auto& placed=*trial.cityPlaybackState();
+        const auto& ctx=*placed.buildingContext;
+        const auto slot=ctx.terrainOwners->at(*ctx.cropBase+70*228+55);
+        need(slot&&placed.buildings.at(slot).state.building.type==214&&placed.figures.buildings->at(slot).alive,
+             "replacement shrine remains the live owner on the next frame");
+        auto saved=test->appWorld(error);need(bool(saved),error.c_str());
+        auto& previous=saved->world.continuation.controller;
+        previous.refusedUpdate=saved->world.continuation.updates;
+        previous.refusal="test_recovered_step";
+        test=AppCityPlayback::fromAppWorld(trial,*saved,0,&session,error);
+        need(test&&!test->status().refusedUpdate&&test->status().refusal.empty()&&test->step(0),
+             "an older campaign save can resume past a stale refusal on a completed frame");
+        need(trial.cityPlaybackState()->buildingContext->normalizedHouseGoods,
+             "campaign reload uses the consumption service's household goods layout");
+    }
+    for(int order=0;order<3;++order){
+        AppMapSurface trial(root);trial.enforcePlayerMissionConstruction();
+        AppCitySessionState trialSession;trialSession.crtRandom=1;
+        auto test=AppCityPlayback::fromAppWorld(trial,*speedSave,0,&trialSession,error);
+        need(test&&test->speedPercent()==90&&test->status().intervalMs==22,"restore selected speed");
+        if(order==0)need(test->placeRoad(57,71),"shrine road before construction");
+        need(test->placeAncestralShrine(55,70)&&test->placeRoad(57,72),"shrine and corner road");
+        if(order==1)need(test->placeRoad(57,71),"shrine road after construction");
+        const auto& c=*trial.cityPlaybackState()->buildingContext;
+        const auto& f=c.buildings->begin()->second;
+        const auto& exit=c.poolHookRoadAccess->at(f.slot);
+        need(f.type==214&&exit.selected==(order!=2)&&c.poolRoadSelected->at(f.slot)==exit.selected&&
+             (!exit.selected||(exit.x==57&&exit.y==71)),"direct roads enable priest dispatch in either build order, corners do not");
+    }
     const auto denied=[&](unsigned t){return surface.missionConstructionRefusal(t);};
     for(unsigned t:{33u,53u,59u,66u})need(denied(t)==R::None,"Xia 1 hunting and food chain must stay selectable");
     for(unsigned t:{192u,193u,194u,196u})need(denied(t)==R::LocalResource,"Xia 1 farm tools require later local resources");
+    need(denied(202)==R::Mission&&denied(203)==R::Mission,"Xia I locks both irrigation tools");
+    const auto& opening=*surface.cityPlaybackState()->buildingContext;
+    for(unsigned r=1;r<=27;++r){
+        need(bool(opening.warehouseResourceFlags->at(r))==(r==4),"Xia I commerce lists only game meat");
+        if(r<=9)need(bool(opening.warehouseFoodFlags->at(r))==(r==4),"Xia I mill lists only game meat");
+    }
     need(denied(67)==R::Supply&&denied(60)==R::Mission&&denied(115)==R::Mission&&denied(54)==R::Mission&&
         denied(127)==R::Mission&&denied(56)==R::Mission&&denied(58)==R::Mission,
         "Xia 1 marks later gardens, warehouses, watchtowers, trade and grand market unavailable");
@@ -1414,6 +1483,34 @@ void checkXiaFarmRoads(const game_lab::ResourceRoot& root,const game_lab::Origin
         need(before==exits(),"normal city updates keep the farm exits");
         return before;
     };
+    {
+        AppMapSurface surface(root);surface.enforcePlayerMissionConstruction();
+        AppCitySessionState session;session.crtRandom=1;
+        std::string error;
+        auto player=AppCityPlayback::fromAppWorld(surface,world,0,&session,error);need(bool(player),error.c_str());
+        need(player->placeWarehouse(59,70),"open Xia II warehouse before second mill");
+        const auto& c=*surface.cityPlaybackState()->buildingContext;
+        for(unsigned r=1;r<=27;++r){
+            need(bool(c.warehouseResourceFlags->at(r))==(r==4||r==5||r==19),"Xia II warehouse must not unlock foreign offers");
+            if(r<=9)need(bool(c.warehouseFoodFlags->at(r))==(r==4||r==5),"Xia II lists meat and millet");
+        }
+        bool placed=false;
+        for(unsigned y=43;y<=72&&!placed;++y)for(unsigned x=42;x<=72&&!placed;++x)
+            if(c.terrain->at(*c.cropBase+228*y+x)==128)placed=player->placeMill(x,y);
+        need(placed,"place new Xia II mill after warehouse");
+        const auto& city=*surface.cityPlaybackState();
+        unsigned mills=0;
+        for(const auto& [slot,mill]:*city.figures.buildings){
+            if(mill.type!=53||!mill.storagePolicy||mill.alive==0)continue;
+            const auto& policy=city.figures.goods->policies.at(*mill.storagePolicy);
+            const bool inherited=mill.x==59&&mill.y==53;
+            for(unsigned r=1;r<=9;++r)
+                need(policy.limit[r]==(inherited?3200:1600)&&policy.accept[r]==(r==4||(!inherited&&r==5)?2:1),
+                     "Xia II splits new mill capacity between local foods and preserves inherited orders");
+            ++mills;
+        }
+        need(mills==2,"check both Xia II mills");
+    }
     run(false,false);
     const auto reference=run(true,true);
     need(reference==run(false,true),"farm before road matches road before farm");
@@ -1421,7 +1518,7 @@ void checkXiaFarmRoads(const game_lab::ResourceRoot& root,const game_lab::Origin
 }
 
 // Extended, opt-in continuation of the earned Xia city. Only construction
-// and the stall's work switch are inputs; never write the simulation state.
+// and player-issued mill and stall orders are inputs. Never write the simulation state.
 int xiaMillet(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player){
     using namespace game_lab;
     need(player.status().updates==7344,"Xia II starts from the earned Xia I checkpoint");
@@ -1430,6 +1527,10 @@ int xiaMillet(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& player
     const auto goal=goals->front();
     need(goal.kind==OriginalScenarioGoal::Kind::Housing&&goal.selector==6&&goal.target==250&&!goal.current,
          "Xia II starts before the level-six housing goal");
+    // The Xia II lesson (磨坊设置) asks the player to order millet before
+    // harvest. The existing mill carries its meat-only Xia I order forward.
+    need(player.configureCityStorageIntake(59,53,{{4,2,800},{5,2,800}}),
+         "Xia II player orders game and millet at the inherited mill");
     need(player.placeFoodFarm(55,48)&&player.placeHempFarm(55,70)&&player.placeWarehouse(59,70)&&
          player.placeLinenStall(61,63)&&player.placeInspectorTower(59,73),"Xia II player farms, storage and linen stall");
     for(unsigned x=52;x<=57;++x)
@@ -2252,6 +2353,9 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                     {44,64},{44,65},{45,64},{50,48},{51,48},{59,52},{60,52},{55,64},{52,64},{54,65},
                     {55,65},{46,67},{45,66},{45,68},{46,68}})
                 need(player->placeGarden(x,y),"legal neighborhood gardens");
+            // Xia I only offered meat. Opening the Hemudu route makes rice
+            // available, but it does not rewrite the inherited mill orders.
+            need(player->configureCityStorageIntake(59,53,6,2,800),"order imported rice for the inherited mill");
             need(player->setMarketFoodBounds(8,3,3),"three-food market");
             bool merchant=false,stationCart=false,stored=false,warehouseCart=false,input=false,produced=false;
             int paid=0,previousCash=*ctx().treasury,previousQuota=0;
@@ -2599,6 +2703,16 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     need(player->placeInspectorTower(50,63)&&player->placeInspectorTower(47,51),"build Xia inspector towers");
     need(player->placeAncestralShrine(47,55)&&player->placeAncestralShrine(59,58),"build Xia ancestral shrines");
     need(player->placeMarket(59,63)&&player->placeFoodStall(59,63)&&player->placeMill(59,53),"build the Xia food market and mill");
+    {
+        const auto& city=*surface.cityPlaybackState();
+        const auto& links=*city.figures.buildings;
+        const auto mill=std::find_if(links.begin(),links.end(),[](const auto& e){return e.second.type==53;});
+        need(mill!=links.end()&&mill->second.storagePolicy,"new Xia I mill has storage orders");
+        const auto& policy=city.figures.goods->policies.at(*mill->second.storagePolicy);
+        for(unsigned r=1;r<=9;++r)
+            need(policy.limit[r]==3200&&policy.accept[r]==(r==4?2:1),"Xia I mill matches the original meat-only order");
+        need(!player->configureCityStorageIntake(59,53,5,2,800),"cannot order millet before Xia II");
+    }
     need(surface.placeBuildingByType(33,47,53)&&surface.placeBuildingByType(33,47,57)&&
         surface.placeBuildingByType(33,50,68),"build Xia hunter tents");
     const std::pair<uint16_t,uint16_t> houses[]={{47,47},{47,49},{50,52},{50,54},{50,56},{50,58},{50,60},
@@ -2608,6 +2722,63 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
     const auto& city=*surface.cityPlaybackState();
     need(city.buildingContext&&city.buildingContext->populationTotal.value_or(0)>0&&!city.goalCompletionObserved,
         "the Xia checkpoint contains a growing city before victory");
+    // This layout loses the disconnected plot at (47,47) before the
+    // first move-in. Removing it must not suppress later tier changes
+    // on the occupied plots or remove the markers on the remaining ones.
+    const auto snapshot=player->appWorld(error);need(bool(snapshot),error.c_str());
+    const auto& scene=snapshot->world.scene;
+    unsigned vacant=0,occupied=0,removed=0;
+    for(const auto& [slot,entry]:city.buildings){
+        const auto& b=entry.state;
+        if(!originalBuildingIsHouse(b.building.type))continue;
+        const auto selected=scene.selections.find(slot);
+        if(b.inputs.alive!=1&&b.inputs.alive!=3){
+            need(selected==scene.selections.end(),"removed house retained a map placement");
+            ++removed;continue;
+        }
+        need(selected!=scene.selections.end()&&selected->second.footprint.type==b.building.type,
+            "live house missing or stale after another plot was removed");
+        const auto id=selected->second.binding.physicalId;
+        const auto cell=*city.buildingContext->cropBase+(b.building.y+1)*228+b.building.x;
+        need((scene.shown.surface.image.at(cell)&0x3fffu)+201==id,"house tile disagrees with placement");
+        if(b.inputs.residents>0){
+            need(id==1509||id==1510,"first occupants still shown as a vacant plot");
+            ++occupied;
+        }else{
+            need(id==1508,"unoccupied plot lost its marker");
+            ++vacant;
+        }
+    }
+    need(removed&&vacant&&occupied,"Xia I must exercise all three plot states");
+    // A demolished plot leaves a single reusable slot. A market can use
+    // that slot for its parent and allocate each stall independently.
+    const auto next=originalBuildingNextSlot(*city.buildingContext);
+    need(next&&next->second,"abandoned Xia plot available for reuse");
+    AppMapSurface trial(root);trial.enforcePlayerMissionConstruction();
+    AppCitySessionState trialSession;trialSession.crtRandom=1;
+    auto branch=AppCityPlayback::fromAppWorld(trial,*snapshot,0,&trialSession,error);
+    need(bool(branch),error.c_str());
+    bool built=false;
+    for(uint16_t y=74;y<=85&&!built;++y)for(uint16_t x=42;x<65&&!built;++x){
+        const auto& c=*trial.cityPlaybackState()->buildingContext;
+        bool empty=true;
+        for(unsigned dy=0;dy<4;++dy)for(unsigned dx=0;dx<7;++dx)
+            if(c.terrain->at(*c.cropBase+(y+dy)*228+x+dx)!=0x80)empty=false;
+        if(!empty)continue;
+        const auto cash=*c.treasury;
+        need(branch->placeMarket(x,y,1)&&branch->placeFoodStall(x,y),"market after demolition");
+        const auto& result=*trial.cityPlaybackState()->buildingContext;
+        const auto& market=result.buildings->at(next->first);
+        const auto stall=market.imageInputs->marketStalls.at(0);
+        need(market.type==59&&stall!=next->first+1&&result.buildings->at(stall).type==66&&
+             result.buildingInputs->at(stall).parentSlot==next->first&&cash-*result.treasury==56,
+             "nonconsecutive stall ownership and cost");
+        const auto saved=branch->appWorld(error);need(bool(saved),error.c_str());
+        auto reopened=AppCityPlayback::fromAppWorld(trial,*saved,0,&trialSession,error);
+        need(bool(reopened),error.c_str());stepCampaign(*reopened);
+        built=true;
+    }
+    need(built,"find a clear site for the replacement market");
     saveAndReload(*player,filename,"--non-qin-playthrough-child");
     return 0;
 }
@@ -3674,6 +3845,19 @@ void winXiaSix(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& playe
                      <<" treasury="<<*ctx().treasury<<" p21="<<ctx().previousYearProduction[21]
                      <<" G0="<<city().activeGoals->at(0).current<<"/"<<city().activeGoals->at(0).target
                      <<" G1="<<city().activeGoals->at(1).current<<"/"<<city().activeGoals->at(1).target<<std::endl;
+            if(player.status().updates==103632&&*ctx().populationTotal<1500){
+                // When the city nears its housing capacity before the next
+                // annual production check, fill spare lots on the served roads.
+                unsigned lots=0;
+                for(int y=35;y<=93&&lots<12;++y)for(int x=31;x<=76&&lots<12;++x){
+                    if(!isRoadAdj(x,y,2))continue;
+                    bool vacant=true;
+                    for(int dx=0;dx<2;++dx)for(int dy=0;dy<2;++dy)
+                        if(ctx().terrain->at(size_t(base+(y+dy)*228+x+dx))!=0x80)vacant=false;
+                    if(vacant&&player.placeHouse(uint16_t(x),uint16_t(y)))++lots;
+                }
+                std::cout<<"Xia VI additional roadside homes "<<lots<<std::endl;
+            }
         }
     }
     need(surface.pendingCampaignChoice()==AppCampaignChoice::Proceed&&city().goalCompletionObserved&&

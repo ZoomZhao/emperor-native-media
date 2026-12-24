@@ -29,7 +29,8 @@ UNCOVERED = {
     'OriginalBuildingUpdateContext::DisasterServices': 'fireNotices fireNoticeCooldown destroyedSlotUnreservedHypothesis',
     'OriginalCombinedState': 'activeGoals goalCompletionObserved canalWork resourceRedraws palaceWork bankruptcyObserved',
     'OriginalFigureBuildingLink': (
-        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers quarryCartCount nextBuilding taxService'),
+        'stallSupplier traderPriceBonus marketFoodPolicy marketFoodGrade canalPartWorker canalConstruction canalCampWorkers quarryCartCount nextBuilding taxService '
+        'marketPendingFoods marketServedFoods'),
     'OriginalFigureStoragePolicy': 'tradeCursor',
     'OriginalFigureUpdateContext': (
         'tradeBridge wellRankedReturn traderStationGoodsHypothesis canalWorkDuration stallFoodPickupEmptyHypothesis '
@@ -71,6 +72,9 @@ UNCOVERED = {
 # process state; the pass scratch pointers are reset when a pass commits,
 # and v2 refuses a world in which they are still set.
 V2_TRANSIENT = {
+    # The menu observes ingredient IDs on live pickup/delivery only. Neither
+    # the simulation nor old checkpoint readers require this UI history.
+    'OriginalFigureBuildingLink': ['marketPendingFoods', 'marketServedFoods'],
     # The live locator starts empty on load, even if a popup count was saved.
     'OriginalBuildingUpdateContext': ['farmerClockSample', 'genericMonumentStages', 'lastFireLocation', 'fireLocationSerial'],
     'OriginalFigureUpdateContext': ['marketClockSample', 'harvestProductionDelta', 'quarryExtractions', 'treeExtractions',

@@ -285,7 +285,7 @@ void AppMedia::startMusic() {
     }
     if (!player) { setStatus(PlaybackState::DecodeFailure, "无法解码音乐资源"); return; }
     player->setLoops(-1);
-    player->setGain(policy_.gain());
+    player->setGain(channelGain(AudioChannel::Music));
     const uint64_t ticket = ++nextTicket_;
     musicTicket_ = ticket;
     player->setListener(this, ticket);
@@ -303,11 +303,21 @@ void AppMedia::toggleMusic() {
         return;
     }
     if (!music_) { startMusic(); return; }
-    music_->setGain(policy_.gain());
+    music_->setGain(channelGain(AudioChannel::Music));
     playCurrent(music_, musicTicket_, "音乐正在播放", "音乐播放未启动");
 }
 void AppMedia::playSfx(const std::string& relative) {
-    if (!sfxEnabled_) return;
+    playSfxAt(relative,nullptr);
+}
+void AppMedia::previewSfx(const std::string& relative,ChannelVolume preview) {
+    preview.percent=std::clamp(preview.percent,0,100);
+    playSfxAt(relative,&preview);
+}
+void AppMedia::playSfxAt(const std::string& relative,const ChannelVolume* preview) {
+    const auto channel=relative.rfind("Audio/Voice/",0)==0 ? AudioChannel::Voice :
+        relative.rfind("Audio/Ambient/",0)==0 ? AudioChannel::Ambient : AudioChannel::Effects;
+    const auto& setting=preview?*preview:mix_[size_t(channel)];
+    if (!setting.enabled || !setting.percent) return;
     if (!policy_.permitsPlayback()) {
         retireAllSfx(); // Failed replacement must not leave a previous sound playing.
         setStatus(PlaybackState::Muted, "请取消静音并设置音量，再播放音效");
@@ -329,7 +339,8 @@ void AppMedia::playSfx(const std::string& relative) {
     sfxTickets_[slot] = 0;
     retirePlayer(sfxPool_[slot]);
     player->setLoops(0);
-    player->setGain(policy_.gain());
+    sfxChannels_[slot]=channel;
+    player->setGain(policy_.gain()*(double(setting.percent)/100.0));
     const uint64_t ticket = ++nextTicket_;
     sfxTickets_[slot] = ticket;
     player->setListener(this, ticket);
@@ -374,10 +385,24 @@ void AppMedia::playCurrent(std::unique_ptr<AudioPlayback>& player, uint64_t& cur
     }
     collectRetiredPlayers();
 }
+double AppMedia::channelGain(AudioChannel channel) const {
+    const auto& setting=mix_.at(size_t(channel));
+    return setting.enabled ? policy_.gain()*(double(setting.percent)/100.0) : 0.0;
+}
+void AppMedia::setAudioMix(AudioMix mix) {
+    for(auto& channel:mix)channel.percent=std::clamp(channel.percent,0,100);
+    mix_=mix;
+    applyPolicy();
+    collectRetiredPlayers();
+}
 void AppMedia::applyPolicy() {
-    if (music_) music_->setGain(policy_.gain());
-    for (auto& sfx : sfxPool_) {
-        if (sfx) sfx->setGain(policy_.gain());
+    if (music_) music_->setGain(channelGain(AudioChannel::Music));
+    for (size_t i=0;i<sfxPool_.size();++i) {
+        if (!sfxPool_[i]) continue;
+        if(!mix_[size_t(sfxChannels_[i])].enabled){
+            sfxTickets_[i]=0;
+            retirePlayer(sfxPool_[i]);
+        }else sfxPool_[i]->setGain(channelGain(sfxChannels_[i]));
     }
     if (!policy_.permitsPlayback()) {
         if (music_) music_->pause();
@@ -392,11 +417,9 @@ void AppMedia::setMuted(bool muted) {
         setStatus(PlaybackState::Paused, "已取消静音；点击播放以启动音频");
 }
 void AppMedia::setSfxEnabled(bool enabled) {
-    sfxEnabled_ = enabled;
-    if (!sfxEnabled_) {
-        retireAllSfx();
-        collectRetiredPlayers();
-    }
+    auto mix=mix_;
+    mix[size_t(AudioChannel::Effects)].enabled=enabled;
+    setAudioMix(mix);
 }
 void AppMedia::setVolume(double volume) {
     policy_.setVolume(volume);

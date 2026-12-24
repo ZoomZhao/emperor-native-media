@@ -365,9 +365,53 @@ constexpr double kOriginalSelectorSlotW=54.0;
 constexpr double kOriginalSelectorSlotH=53.0;
 constexpr size_t kOriginalSelectorColumns=3;
 // Navigation, not construction types. Manual p.43 places this original
-// irrigation parent in the upper-right Agriculture slot.
+// irrigation parent in the upper-right Agriculture slot; manual p.56 places
+// the Markets (1536) and Shops (1539) submenus in Commerce slots 1 and 2.
+inline NSString* cityMinistryKey(NSInteger index){
+    if(index>=1&&index<=9)return @(index).stringValue;
+    return index==10?@"0":index==11?@"-":nil;
+}
 constexpr NSInteger kIrrigationGroup=-202;
 constexpr NSInteger kIrrigationBack=-203;
+constexpr NSInteger kFarmsGroup=-193;
+constexpr NSInteger kFieldsGroup=-194;
+constexpr NSInteger kShedsGroup=-237;
+constexpr NSInteger kTreesGroup=-26;
+constexpr NSInteger kHuntingGroup=-33;
+constexpr NSInteger kMarketsGroup=-59;
+constexpr NSInteger kShopsGroup=-66;
+constexpr NSInteger kCommerceBack=-60;
+inline NSInteger originalPalettePriceGroup(NSInteger type){
+    if(type==192||type==193)return kFarmsGroup;
+    if(type>=194&&type<=199)return kFieldsGroup;
+    if(type>=237&&type<=239)return kShedsGroup;
+    if(type>=26&&type<=28)return kTreesGroup;
+    if(type==31||type==33)return kHuntingGroup;
+    if(type==59||type==60)return kMarketsGroup;
+    if(type>=64&&type<=70)return kShopsGroup;
+    return 0;
+}
+inline bool originalPaletteNavigationType(NSInteger type) {
+    return type==kIrrigationGroup||type==kIrrigationBack||
+           type==kFarmsGroup||type==kFieldsGroup||type==kShedsGroup||type==kTreesGroup||
+           type==kHuntingGroup||type==kMarketsGroup||type==kShopsGroup||type==kCommerceBack;
+}
+
+inline const std::vector<OriginalPaletteEntry>& originalPriceChoices(NSInteger group){
+    static const std::vector<OriginalPaletteEntry> farms{{193,"粮食农舍"},{192,"麻农舍"},{kCommerceBack,"返回"}};
+    static const std::vector<OriginalPaletteEntry> fields{{195,"小麦田"},{196,"粟子田"},{197,"稻田"},{198,"白菜田"},{199,"大豆田"},{194,"麻田"},{kCommerceBack,"返回"}};
+    static const std::vector<OriginalPaletteEntry> sheds{{237,"制茶棚"},{238,"采漆棚"},{239,"养蚕棚"},{kCommerceBack,"返回"}};
+    static const std::vector<OriginalPaletteEntry> trees{{26,"茶树"},{27,"漆树"},{28,"桑树"},{kCommerceBack,"返回"}};
+    if(group==kFarmsGroup)return farms;
+    if(group==kFieldsGroup)return fields;
+    if(group==kShedsGroup)return sheds;
+    if(group==kTreesGroup)return trees;
+    static const std::vector<OriginalPaletteEntry> hunting{{33,"猎人帐篷"},{31,"渔码头"},{kCommerceBack,"返回"}};
+    static const std::vector<OriginalPaletteEntry> markets{{59,"普通市场"},{60,"大市场"},{kCommerceBack,"返回"}};
+    static const std::vector<OriginalPaletteEntry> shops{{66,"食品铺"},{67,"麻布铺"},{65,"陶瓷铺"},
+        {70,"茶叶铺"},{69,"丝绸铺"},{64,"青铜铺"},{68,"漆器铺"},{kCommerceBack,"返回"}};
+    return group==kHuntingGroup?hunting:group==kMarketsGroup?markets:shops;
+}
 
 // Only categories with proven associations reorder their tools. The physical
 // six-slot cabinet is common to all ministries, independent of those pins.
@@ -406,11 +450,15 @@ inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
     // Manual p.98: Residential Walls is the lower-middle main Aesthetics tool, not a submenu slot.
     static const std::vector<OriginalPaletteSlotPin> pins={
         {2,0,1491},{11,1,1494},{72,0,1551},{207,1,1554},{208,2,1557},{124,3,1560},{127,4,1563},
-        {33,5,1512},{123,3,1575},{210,4,1578},{231,4,1638},{kIrrigationGroup,2,1503},
+        // Manual p.43. The selector represents the whole group, even
+        // when only one crop grows in the current scenario.
+        {kFarmsGroup,0,1497},{kFieldsGroup,1,1500},{kShedsGroup,3,1506},{kTreesGroup,4,1509},
+        {kHuntingGroup,5,1512},{123,3,1575},{210,4,1578},{231,4,1638},{kIrrigationGroup,2,1503},
         // Match named, single-action entries only. E.g. Smelters, Shops,
         // Mounted Forts and Fortifications are not individual buildings.
         {35,0,1515},{37,5,1530},                            // Industry p.50
-        {53,0,1533},{54,3,1542},{58,4,1545},{56,5,1548},   // Commerce p.56
+        {53,0,1533},{kMarketsGroup,1,1536},{kShopsGroup,2,1539},
+        {54,3,1542},{58,4,1545},{56,5,1548},   // Commerce p.56
         {209,0,1566},{125,1,1569},{110,2,1572},             // Government p.68
         {211,0,1584},{212,1,1587},{213,2,1590},{75,3,1593},// Entertainment p.102
         {214,0,1596},{219,3,1605},                          // Religion p.79
@@ -467,11 +515,8 @@ inline std::vector<OriginalPaletteEntry> originalPaletteApplySlotPins(
     }
     return out;
 }
-// The palette mirrors the complete DATA1024 building catalog so every menu
-// category the original game exposes is discoverable. Entries without a port
-// placement handler stay visible but are disabled and labelled as not wired;
-// the "拆除" entry is tool 23, which demolishes buildings, roads, gardens,
-// roadblocks and ruins and also clears trees.
+// Keep the complete catalog and authored slots. The active mission
+// filters each leaf, including the children of grouped price lists.
 inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategories() {
     static const std::vector<OriginalPaletteCategory> categories=[]{
         struct Group {const char* name;const char* shortName;OriginalBuildingUICategory category;};
@@ -496,10 +541,21 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
             if(group.category==OriginalBuildingUICategory::Infrastructure)
                 palette.entries.push_back({23,"拆除"});
             for(const auto& row:originalBuildingCatalogRows())
-                if(row.uiCategory==group.category&&row.type!=202&&row.type!=203)
+                if(row.uiCategory==group.category&&row.type!=202&&row.type!=203&&
+                   !originalPalettePriceGroup(row.type))
                     palette.entries.push_back({NSInteger(row.type),row.nameZh});
-            if(group.category==OriginalBuildingUICategory::Agriculture)
+            if(group.category==OriginalBuildingUICategory::Agriculture){
+                palette.entries.push_back({kFarmsGroup,"农舍"});
+                palette.entries.push_back({kFieldsGroup,"种植地"});
                 palette.entries.push_back({kIrrigationGroup,"灌溉"});
+                palette.entries.push_back({kShedsGroup,"加工棚"});
+                palette.entries.push_back({kTreesGroup,"果树"});
+                palette.entries.push_back({kHuntingGroup,"渔猎"});
+            }
+            if(group.category==OriginalBuildingUICategory::Commerce){
+                palette.entries.push_back({kMarketsGroup,"集市"});
+                palette.entries.push_back({kShopsGroup,"店铺"});
+            }
             if(originalPaletteHasSlotPins(group.category))
                 palette.entries=originalPaletteApplySlotPins(palette.entries);
             if(!palette.entries.empty())out.push_back(std::move(palette));
@@ -525,6 +581,7 @@ inline NSInteger originalPaletteCategoryIndex(OriginalBuildingUICategory categor
 // Gold price kept for callers/tests; shown in the tooltip, never as an inline
 // badge on the carved plate. Negative means no price is known.
 @property(nonatomic) NSInteger buildingCost;
+@property(nonatomic) BOOL priceRow;
 @property(nonatomic,strong) NSImage* buildingArt;
 @property(nonatomic,strong) NSImage* buildingHoverArt;
 @property(nonatomic,readonly) BOOL hovered;
@@ -588,6 +645,24 @@ inline NSInteger originalPaletteCategoryIndex(OriginalBuildingUICategory categor
     const BOOL selected=self.state==NSControlStateValueOn;
     const BOOL pressed=_pressed&&active;
     const BOOL lit=active&&(_hovered||pressed||selected);
+    if(self.priceRow){
+        // HYPOTHESIS(xia-price-row-art): text and price follow the observed
+        // map-side chooser. The border, insets and hover colours are native.
+        [(lit?[NSColor colorWithSRGBRed:.43 green:.21 blue:.09 alpha:1]:
+              [NSColor colorWithSRGBRed:.19 green:.11 blue:.065 alpha:.99]) setFill];
+        NSRectFill(bounds);
+        NSColor* ink=active?[NSColor colorWithSRGBRed:1 green:.9 blue:.62 alpha:1]:NSColor.lightGrayColor;
+        [[ink colorWithAlphaComponent:.58] setStroke];NSFrameRect(NSInsetRect(bounds,.5,.5));
+        NSDictionary* attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:14 weight:NSFontWeightMedium],
+            NSForegroundColorAttributeName:ink};
+        [self.title drawAtPoint:NSMakePoint(12,round((NSHeight(bounds)-[self.title sizeWithAttributes:attrs].height)/2)) withAttributes:attrs];
+        if(self.buildingCost>=0){
+            NSString* price=@(self.buildingCost).stringValue;
+            NSSize size=[price sizeWithAttributes:attrs];
+            [price drawAtPoint:NSMakePoint(NSWidth(bounds)-12-size.width,round((NSHeight(bounds)-size.height)/2)) withAttributes:attrs];
+        }
+        return;
+    }
     // The well also keeps this face with its placement ghost on the
     // map. A pointer-down event is not the same as a selected tool.
     if(active&&!pressed&&(_hovered||selected)&&self.buildingHoverArt){
@@ -800,6 +875,8 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
     std::vector<NSButton*> _buttons;
     NSInteger _selectedCategory;
     BOOL _irrigationOpen;
+    NSInteger _openGroup;
+    NSView* _priceList;
     CGFloat _lastWidth,_lastViewportHeight;
     NSImage* (^_categoryIconProvider)(NSInteger categoryIndex, NSInteger state);
     ImperialChromeButton* _headingButton;
@@ -812,6 +889,8 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 }
 @property(nonatomic,copy) void (^onSelect)(NSInteger type);
 @property(nonatomic,copy) void (^onUserCategoryChange)(void);
+@property(nonatomic,readonly) NSView* priceList;
+- (BOOL)dismissPriceList;
 @property(nonatomic,copy) void (^onTabContextHelp)(NSInteger categoryIndex, NSView* anchor);
 @property(nonatomic,copy) void (^onToolContextHelp)(NSInteger toolType, NSView* anchor);
 @property(nonatomic,copy) NSInteger (^costProvider)(NSInteger type);
@@ -820,6 +899,8 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 // Entries without a wired placement handler stay visible but disabled, so a
 // click can never look like a silent failure.
 @property(nonatomic,copy) BOOL (^supportProvider)(NSInteger type);
+@property(nonatomic,copy) NSArray<NSString*>* (^worshipProvider)(void);
+- (BOOL)categoryAvailable:(NSInteger)index;
 @property(nonatomic,copy) NSString* (^missionRefusalProvider)(NSInteger type);
 // Original China_Interface ministry icon for a category tab, selected by
 // OriginalPaletteIconState. Nil keeps the text-only fallback when the user has
@@ -829,7 +910,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 // It shares the same backing block as categoryIconProvider.
 @property(nonatomic,copy) NSImage* (^categoryIconProviderForState)(NSInteger categoryIndex, NSInteger state);
 @property(nonatomic) NSInteger activeType;
-// Active ministry/category tab. DATA1024 hotkeys 1-9, 0 and - select 0..10.
+// Active ministry/category tab. DATA1024 hotkeys 1-9, 0 and - select 1..11.
 @property(nonatomic) NSInteger selectedCategoryIndex;
 // DATA1024's active ministry heading sits above the building grid and opens the
 // Advisors panel when clicked.
@@ -848,6 +929,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 @property(nonatomic,strong) NSImage* cabinetArt;
 @property(nonatomic,strong) NSImage* selectorBacking;
 @property(nonatomic,strong) NSTextField* constructionReadout;
+@property(nonatomic,copy) NSDictionary<NSNumber*,NSArray<ImperialChromeButton*>*>* ministryOverlays;
 @property(nonatomic,strong) NSView* populationPanel;
 @property(nonatomic,strong) NSView* agriculturePanel;
 @property(nonatomic,strong) NSView* industryPanel;
@@ -861,6 +943,8 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 - (void)selectCategoryIndex:(NSInteger)index;
 - (void)activateCategoryIndex:(NSInteger)index;
 - (BOOL)showingIrrigationTools;
+- (BOOL)showingMarketsSubmenu;
+- (BOOL)showingShopsSubmenu;
 - (NSInteger)selectedCategoryIndex;
 - (void)refreshCategoryIcons;
 - (void)refreshHeading;
@@ -899,7 +983,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         tab.bezelStyle=NSBezelStyleSmallSquare;
         tab.accessibilityIdentifier=[NSString stringWithFormat:@"original-palette-cat-%ld",(long)i];
         tab.accessibilityLabel=[NSString stringWithUTF8String:category.name];
-        NSString* hotkey=i<9?[NSString stringWithFormat:@"%zu",i+1]:i==9?@"0":i==10?@"-":nil;
+        NSString* hotkey=game_lab::cityMinistryKey(NSInteger(i));
         NSString* categoryName=[NSString stringWithUTF8String:category.name];
         tab.toolTip=hotkey?[NSString stringWithFormat:@"%@（快捷键 %@）",categoryName,hotkey]
                           :categoryName;
@@ -934,17 +1018,17 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _ministryInfoView.hidden=YES;
     _ministryInfoView.accessibilityIdentifier=@"original-city-ministry-info";
     _ministryInfoTitle=[NSTextField labelWithString:@""];
-    _ministryInfoTitle.frame=NSMakeRect(10,168,140,22);
+    _ministryInfoTitle.frame=NSMakeRect(10,155,140,22);
     _ministryInfoTitle.alignment=NSTextAlignmentCenter;
     _ministryInfoTitle.font=[NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold];
     _ministryInfoTitle.textColor=[NSColor colorWithCalibratedRed:1.0 green:0.86 blue:0.49 alpha:1.0];
     [_ministryInfoView addSubview:_ministryInfoTitle];
-    NSView* infoRule=[[NSView alloc] initWithFrame:NSMakeRect(18,160,124,1)];
+    NSView* infoRule=[[NSView alloc] initWithFrame:NSMakeRect(18,149,124,1)];
     infoRule.wantsLayer=YES;
     infoRule.layer.backgroundColor=[[NSColor colorWithCalibratedRed:0.80 green:0.62 blue:0.30 alpha:0.42] CGColor];
     [_ministryInfoView addSubview:infoRule];
     _ministryInfoBody=[NSTextField wrappingLabelWithString:@""];
-    _ministryInfoBody.frame=NSMakeRect(12,72,136,80);
+    _ministryInfoBody.frame=NSMakeRect(12,61,136,80);
     _ministryInfoBody.alignment=NSTextAlignmentCenter;
     _ministryInfoBody.font=[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular];
     _ministryInfoBody.textColor=[NSColor colorWithCalibratedRed:0.95 green:0.90 blue:0.78 alpha:0.92];
@@ -962,6 +1046,22 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     [self refresh];
     return self;
 }
+- (BOOL)entryAvailable:(NSInteger)type {
+    if(type==game_lab::kCommerceBack||type==game_lab::kIrrigationBack)return YES;
+    if(type==game_lab::kIrrigationGroup)return [self entryAvailable:202]||[self entryAvailable:203];
+    if(game_lab::originalPaletteNavigationType(type)){
+        for(const auto& child:game_lab::originalPriceChoices(type))
+            if(!game_lab::originalPaletteNavigationType(child.type)&&[self entryAvailable:child.type])return YES;
+        return NO;
+    }
+    return (!_supportProvider||_supportProvider(type))&&(!_missionRefusalProvider||!_missionRefusalProvider(type));
+}
+- (BOOL)categoryAvailable:(NSInteger)index {
+    const auto& all=game_lab::originalBuildPaletteCategories();
+    if(index<0||size_t(index)>=all.size())return NO;
+    for(const auto& entry:all[size_t(index)].entries)if(entry.name&&[self entryAvailable:entry.type])return YES;
+    return NO;
+}
 - (void)updateMinistrySubpanels {
     const NSInteger housing=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Housing);
     const NSInteger agriculture=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Agriculture);
@@ -969,6 +1069,9 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     const NSInteger commerce=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Commerce);
     const NSInteger government=game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Government);
     const BOOL idle=(_activeType==0);
+    for(NSNumber* category in _ministryOverlays)
+        for(NSButton* button in _ministryOverlays[category])
+            button.hidden=!idle||_selectedCategory!=category.integerValue;
     _populationPanel.hidden=!idle||_selectedCategory!=housing;
     _agriculturePanel.hidden=!idle||_selectedCategory!=agriculture;
     _industryPanel.hidden=!idle||_selectedCategory!=industry;
@@ -994,8 +1097,16 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
             desc=@"兴办乐舞百戏，\n满足居民文娱需求，\n促进民居升级。";
             break;
         case game_lab::OriginalBuildingUICategory::Religion:
+            if(_worshipProvider){
+                NSArray<NSString*>* lines=_worshipProvider();
+                if(lines.count==3){
+                    _ministryInfoTitle.stringValue=lines[0];_ministryInfoBody.stringValue=lines[1];
+                    _ministryInfoCount.stringValue=lines[2];_ministryInfoView.hidden=NO;
+                    return;
+                }
+            }
             subtitle=@"祭祀 · 庙宇 · 儒学";
-            desc=@"奉祀祖先与诸神，\n点击上方标题可举行祭祀，\n广布教化仁德。";
+            desc=@"点击上方标题可举行祭祀。";
             break;
         case game_lab::OriginalBuildingUICategory::Military:
             subtitle=@"兵营 · 城防 · 兵器";
@@ -1016,7 +1127,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     size_t available=0;
     for(const auto& e:cat.entries){
         if(!e.name)continue;
-        if(e.type==game_lab::kIrrigationGroup||e.type==game_lab::kIrrigationBack)continue;
+        if(game_lab::originalPaletteNavigationType(e.type))continue;
         const BOOL supported=!_supportProvider||_supportProvider(e.type);
         NSString* refusal=supported&&_missionRefusalProvider?_missionRefusalProvider(e.type):nil;
         if(supported&&!refusal)++available;
@@ -1031,8 +1142,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     if(categories.empty()){_headingButton.title=@"营造";_headingButton.hoverHint=nil;return;}
     const NSInteger selected=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,_selectedCategory));
     const auto& category=categories[size_t(selected)];
-    NSString* hotkey=selected<9?[NSString stringWithFormat:@"%ld",(long)selected+1]
-        :selected==9?@"0":selected==10?@"-":nil;
+    NSString* hotkey=game_lab::cityMinistryKey(selected);
     NSString* categoryName=[NSString stringWithUTF8String:category.name];
     // Stable title; hints live in the tooltip, not in the visible header.
     _headingButton.title=category.uiCategory==game_lab::OriginalBuildingUICategory::Infrastructure?@"":categoryName;
@@ -1106,7 +1216,9 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     const auto& categories=game_lab::originalBuildPaletteCategories();
     if(categories.empty()){_selectedCategory=0;[self updateTabStates];return;}
     const NSInteger clamped=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,index));
-    if(clamped==_selectedCategory&&!_buttons.empty()){[self updateTabStates];[self refreshHeading];return;}
+    if(![self categoryAvailable:clamped])return;
+    [self dismissPriceList];
+    if(clamped==_selectedCategory&&!_buttons.empty()&&!_irrigationOpen){[self updateTabStates];[self refreshHeading];return;}
     _selectedCategory=clamped;_irrigationOpen=NO;
     [self updateMinistrySubpanels];
     self.needsLayout=YES;
@@ -1119,6 +1231,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
 - (void)updateTabStates {
     for(size_t i=0;i<_tabButtons.size();++i){
         NSButton* tab=_tabButtons[i];
+        tab.enabled=[self categoryAvailable:NSInteger(i)];
         tab.state=NSInteger(i)==_selectedCategory?NSControlStateValueOn:NSControlStateValueOff;
         tab.needsDisplay=YES;
     }
@@ -1155,7 +1268,8 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     [self updateMinistrySubpanels];
     for(size_t i=0;i<_buttons.size();++i){
         NSButton* button=_buttons[i];
-        button.state=(activeType&&button.tag==activeType)?NSControlStateValueOn:NSControlStateValueOff;
+        const BOOL parent=button.tag<0&&button.tag==game_lab::originalPalettePriceGroup(activeType);
+        button.state=(activeType&&(button.tag==activeType||parent))?NSControlStateValueOn:NSControlStateValueOff;
     }
 }
 - (void)activateCategoryIndex:(NSInteger)index {
@@ -1169,15 +1283,65 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     [self activateCategoryIndex:button.tag];
 }
 - (BOOL)showingIrrigationTools {return _irrigationOpen;}
+- (BOOL)showingMarketsSubmenu {return _openGroup==game_lab::kMarketsGroup;}
+- (BOOL)showingShopsSubmenu {return _openGroup==game_lab::kShopsGroup;}
+- (NSView*)priceList {return _priceList;}
+- (BOOL)dismissPriceList {
+    if(!_priceList)return NO;
+    [_priceList removeFromSuperview];_priceList=nil;_openGroup=0;
+    return YES;
+}
+- (void)showPriceListFor:(NSButton*)parent {
+    if(!self.superview)return;
+    const auto& children=game_lab::originalPriceChoices(parent.tag);
+    NSMutableArray<OriginalPaletteButton*>* rows=[NSMutableArray array];
+    for(const auto& choice:children){
+        const NSInteger type=choice.type;
+        const BOOL back=type==game_lab::kCommerceBack;
+        if(![self entryAvailable:type])continue;
+        auto* row=[[OriginalPaletteButton alloc] initWithFrame:NSZeroRect];
+        row.priceRow=YES;row.title=[NSString stringWithUTF8String:choice.name];
+        row.buildingCost=!back&&_costProvider?_costProvider(type):-1;
+        row.enabled=back||!_supportProvider||_supportProvider(type);
+        row.target=self;row.action=@selector(buttonSelected:);row.tag=type;
+        row.accessibilityIdentifier=[NSString stringWithFormat:@"original-palette-%ld",(long)type];
+        row.accessibilityLabel=row.buildingCost<0?row.title:[NSString stringWithFormat:@"%@ %ld 金",row.title,(long)row.buildingCost];
+        row.toolTip=row.accessibilityLabel;
+        __weak OriginalBuildPaletteView* weakSelf=self;
+        __weak OriginalPaletteButton* anchor=row;
+        row.onContextHelp=^{
+            OriginalBuildPaletteView* owner=weakSelf;
+            if(owner&&owner.onToolContextHelp&&anchor)owner.onToolContextHelp(type,anchor);
+        };
+        [rows addObject:row];
+    }
+    if(rows.count<=1)return;
+    _openGroup=parent.tag;
+    constexpr CGFloat width=186,pitch=28;
+    const CGFloat h=pitch*rows.count;
+    const auto anchor=[parent convertRect:parent.bounds toView:self.superview];
+    const CGFloat bottom=std::clamp(round(NSMidY(anchor)-h+pitch*.5),4.,std::max(4.,NSHeight(self.superview.bounds)-h-4));
+    _priceList=[[NSView alloc] initWithFrame:NSMakeRect(NSMinX(self.frame)-width-3,bottom,width,h)];
+    _priceList.accessibilityIdentifier=@"original-building-price-list";
+    _priceList.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;
+    for(NSUInteger i=0;i<rows.count;++i){
+        rows[i].frame=NSMakeRect(0,h-(i+1)*pitch,width,pitch);
+        [_priceList addSubview:rows[i]];
+    }
+    [self.superview addSubview:_priceList positioned:NSWindowAbove relativeTo:nil];
+}
 - (void)buttonSelected:(NSButton*)button {
-    if(!button.enabled)return;
-    if(button.tag==game_lab::kIrrigationGroup||button.tag==game_lab::kIrrigationBack){
-        _irrigationOpen=button.tag==game_lab::kIrrigationGroup;
+    if(!button.enabled||![self entryAvailable:button.tag])return;
+    const BOOL repeated=_openGroup&&button.tag==_openGroup;
+    [self dismissPriceList];
+    if(repeated||button.tag==game_lab::kCommerceBack)return;
+    if(game_lab::originalPaletteNavigationType(button.tag)){
         if(_onUserCategoryChange)_onUserCategoryChange();
         else self.activeType=0;
-        [self refresh];
-        if(_rows&&_scroll&&_rows.frame.size.height>_scroll.contentView.bounds.size.height+1.0)
-            [_scroll flashScrollers];
+        if(button.tag==game_lab::kIrrigationGroup||button.tag==game_lab::kIrrigationBack){
+            _irrigationOpen=button.tag==game_lab::kIrrigationGroup;
+            [self refresh];
+        }else [self showPriceListFor:button];
         return;
     }
     self.activeType=button.tag;
@@ -1197,10 +1361,26 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _buttons.clear();
     const auto& categories=game_lab::originalBuildPaletteCategories();
     if(categories.empty()){_rows.frame=NSMakeRect(0,0,std::max(1.0,_scroll.frame.size.width),1);return;}
-    const NSInteger selected=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,_selectedCategory));
+    NSInteger selected=std::max<NSInteger>(0,std::min<NSInteger>(NSInteger(categories.size())-1,_selectedCategory));
+    [self updateTabStates];
+    if(![self categoryAvailable:selected]){
+        for(size_t i=1;i<categories.size();++i)if([self categoryAvailable:NSInteger(i)]){
+            _selectedCategory=selected=NSInteger(i);_irrigationOpen=NO;[self dismissPriceList];
+            [self updateTabStates];[self refreshHeading];break;
+        }
+    }
     const auto& category=categories[size_t(selected)];
     static const std::vector<game_lab::OriginalPaletteEntry> irrigation{
         {202,"灌溉渠"},{203,"水泵"},{game_lab::kIrrigationBack,"返回"}};
+    const auto groupAvailable=[&](const auto& children){
+        return std::any_of(children.begin(),children.end(),[&](const auto& child){
+            return !game_lab::originalPaletteNavigationType(child.type)&&
+                (!_supportProvider||_supportProvider(child.type))&&
+                (!_missionRefusalProvider||!_missionRefusalProvider(child.type));
+        });
+    };
+    if(_irrigationOpen&&!groupAvailable(irrigation))_irrigationOpen=NO;
+    if(_openGroup&&![self entryAvailable:_openGroup])[self dismissPriceList];
     const auto& entries=_irrigationOpen?irrigation:category.entries;
     const NSRect gridFrame=[self selectorGridFrame];
     if(!NSEqualRects(_scroll.frame,gridFrame)){
@@ -1223,7 +1403,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     __weak OriginalBuildPaletteView* weakSelf=self;
     for(size_t i=0;i<entries.size();++i){
         const auto& entry=entries[i];
-        if(!entry.name)continue;
+        if(!entry.name||![self entryAvailable:entry.type])continue;
         const size_t row=i/columns,column=i%columns;
         OriginalPaletteButton* button=[[OriginalPaletteButton alloc] initWithFrame:
             NSMakeRect(column*cellWidth,height-double(row)*rowHeight-slotH,cellWidth,slotH)];
@@ -1233,9 +1413,12 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
         button.tag=entry.type;
         button.accessibilityIdentifier=[NSString stringWithFormat:@"original-palette-%ld",(long)entry.type];
         button.accessibilityLabel=[NSString stringWithUTF8String:entry.name];
-        const bool navigation=entry.type==game_lab::kIrrigationGroup||entry.type==game_lab::kIrrigationBack;
+        const bool navigation=game_lab::originalPaletteNavigationType(entry.type);
         NSInteger cost=!navigation&&_costProvider?_costProvider(entry.type):-1;
-        const BOOL supported=navigation||!_supportProvider||_supportProvider(entry.type);
+        const bool isCommerceGroup=entry.type==game_lab::kMarketsGroup||entry.type==game_lab::kShopsGroup;
+        const bool priceGroup=navigation&&entry.type!=game_lab::kIrrigationGroup&&entry.type!=game_lab::kIrrigationBack;
+        const BOOL available=!priceGroup||groupAvailable(game_lab::originalPriceChoices(entry.type));
+        const BOOL supported=navigation?available:(!_supportProvider||_supportProvider(entry.type));
         NSString* missionRefusal=!navigation&&supported&&_missionRefusalProvider?_missionRefusalProvider(entry.type):nil;
         button.enabled=supported&&!missionRefusal;
         button.buildingCost=cost;
@@ -1244,7 +1427,14 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
             button.buildingHoverArt=_buildingHoverArtProvider(entry.type);
         NSString* entryName=[NSString stringWithUTF8String:entry.name];
         const bool monumentCategory=category.name&&std::string(category.name)=="纪念物";
-        button.toolTip=navigation?entryName:!supported
+        button.toolTip=entry.type==game_lab::kHuntingGroup?@"渔猎 · 点击查看建筑与费用":isCommerceGroup
+            ?(available
+                ?(entry.type==game_lab::kMarketsGroup
+                    ?@"集市 · 点击展开：普通市场、大市场"
+                    :@"店铺 · 点击展开：在集市空铺位开设食品铺等摊位")
+                :[NSString stringWithFormat:@"%@ · 本关不可建造",entryName])
+            :priceGroup?[entryName stringByAppendingString:available?@" · 点击查看建筑与费用":@" · 本关不可建造"]
+            :navigation?entryName:!supported
             ?(monumentCategory
                 ?[NSString stringWithFormat:@"%@ · 玩家可建纪念物暂未接入放置（10 座奇观已禁用）；战役预置纪念物正常显示",entryName]
                 :[NSString stringWithFormat:@"%@ · 暂未接入放置；战役预置建筑正常显示",entryName])
@@ -1305,7 +1495,10 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _tabWidth=tabWidth;
     const CGFloat body=MAX(1.0,height-kPaletteHeaderBand);
     NSRect heading=[self headingFrame];
-    if(_selectedCategory==game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Housing)&&_populationPanel){
+    for(NSArray<NSButton*>* group in _ministryOverlays.allValues)
+        for(NSUInteger i=0;i<group.count;++i)group[i].frame=NSMakeRect(59,height-55-20*i,154,18);
+    if(_ministryOverlays[@(_selectedCategory)].count||
+       (_selectedCategory==game_lab::originalPaletteCategoryIndex(game_lab::OriginalBuildingUICategory::Housing)&&_populationPanel)){
         // Keep the caption below the roof; give the first overlay its own row.
         heading.origin.y+=2;heading.size.height-=2;
     }
@@ -1315,6 +1508,7 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     _industryPanel.frame=NSMakeRect(57,height-301,160,224);
     _commercePanel.frame=NSMakeRect(57,height-301,160,224);
     _governmentPanel.frame=NSMakeRect(57,height-301,160,224);
+    // Keep the lower edge clear of the tool grid, even with four overlay buttons.
     _ministryInfoView.frame=NSMakeRect(57,height-301,160,224);
     _tabs.frame=NSMakeRect(0,0,tabWidth,body);
     const CGFloat offsetFromTop=std::max<CGFloat>(0.0,

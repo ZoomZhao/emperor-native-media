@@ -129,6 +129,7 @@ void marketPickupOddRoomTest(){
      higher.goods->warehouse[7]=100;
      need(originalFigureMarketFoodPickup(higherBuyer,higher)==OriginalMarketPickup::Completed&&
           higherBuyer.marketPickupAmounts[0]==300&&higher.figures.at(3).subtype==3&&
+          higher.buildings->at(32).marketPendingFoods==((1<<4)|(1<<5)|(1<<7))&&
           higher.goods->warehouse[4]==300&&higher.goods->warehouse[5]==300&&higher.goods->warehouse[7]==0,
           "third food above the grade-three threshold supplies an equal 100-unit share");}
     {auto single=c;auto oneBuyer=buyer;
@@ -137,6 +138,7 @@ void marketPickupOddRoomTest(){
      single.goods->warehouse[5]=100;single.marketClockReads=std::vector<uint32_t>{1};
      need(originalFigureMarketFoodPickup(oneBuyer,single)==OriginalMarketPickup::Completed&&
           oneBuyer.marketPickupAmounts[0]==100&&single.goods->warehouse[5]==0&&
+          single.buildings->at(32).marketPendingFoods==(1<<5)&&!single.buildings->at(32).marketServedFoods&&
           single.buildings->at(31).storage->at(0).amount==0&&single.allocationCount==1&&single.figures.at(1).subtype==1,
           "single 100-unit millet stock produces one food companion");}
     {auto two=c;auto buyer2=buyer;two.buildings->at(32).marketStorage->at(0).amount=0;
@@ -4145,6 +4147,27 @@ void combinedAuthored(){
                 need(originalFigureRemoveArrivedWorker(cart,struck)&&!cart.alive&&
                     granary.incomingFigures==1&&granary.incomingAmount==100,
                     "struck loaded fish cart releases its granary reservation exactly once");}
+            for(int link=0;link<3;++link){
+                auto searching=returned;auto& dock=searching.buildings->at(8);dock.type=31;
+                dock.primaryFigure=link==1?7:0;dock.secondaryFigures[1]=link==2?7:77;
+                auto& granary=searching.buildings->at(10);granary.type=53;
+                granary.incomingFigures=2;granary.incomingAmount=200;
+                auto cart=empty;cart.action=4;cart.subtype=2;cart.amount=100;cart.delivery=0;
+                searching.figures[7]=cart;
+                need(originalFigureRemoveArrivedWorker(cart,searching)&&!cart.alive&&
+                     dock.primaryFigure==0&&dock.secondaryFigures[1]==(link==2?0:77)&&
+                     granary.incomingFigures==2&&granary.incomingAmount==200,
+                     "a struck fish cart without a destination releases only a matching quay link");
+            }
+            for(int link=0;link<3;++link){
+                auto reused=returned;auto& school=reused.buildings->at(8);
+                school.type=211;school.alive=3;school.primaryFigure=link==1?7:11;school.secondaryFigures[1]=link==2?7:77;
+                auto cart=empty;cart.action=6;cart.subtype=4;cart.amount=100;cart.delivery=0;cart.age=4278;
+                reused.figures[7]=cart;
+                need(originalFigureRemoveArrivedWorker(cart,reused)&&!cart.alive&&
+                     school.primaryFigure==(link==1?0:11)&&school.secondaryFigures[1]==(link==2?0:77),
+                     "replaced hunter retires its searching cart without touching new school links");
+            }
             auto academyReturned=returned;
             academyReturned.buildings->at(10).type=219;
             academyReturned.buildings->at(10).incomingFigures=2;
@@ -4925,8 +4948,12 @@ void storageCartRoundTrip(unsigned type,unsigned resource,GetCase scenario){
         const unsigned cap=scenario==GetCase::Limit?100:last?800:400;
         need(!originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,2,cap,false)&&
              !originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,2,0,true)&&
-             !originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,cap,true)&&
-             policy.accept[resource]!=2,"Get requires playable mode and a nonzero limit; Empty stays guarded");
+             !originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,cap,false)&&
+             policy.accept[resource]!=2,"Get requires a nonzero limit; Get and Empty require playable mode");
+        need(originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,3,cap,true)&&
+             policy.accept[resource]==3&&records[0].mode[resource]==3&&policy.limit[resource]==int(cap)&&
+             home.storage->front().amount==0&&c.allocatedFigures.empty(),
+             "empty store accepts a standing Empty order without creating stock or dispatching");
         need(originalPlayerStorageIntakeSet(*c.goods,records,0,4,c,home,resource,2,cap,true)&&
              policy.accept[resource]==2&&records[0].mode[resource]==2&&policy.limit[resource]==int(cap),
              "player Get publishes a matching order, limit and goods record");
@@ -7345,6 +7372,27 @@ void authored(){
                 accepted.buildings->at(9).storage->front().amount==100&&accepted.buildings->at(9).incomingFigures==0&&
                 accepted.buildings->at(9).incomingAmount==0,
                 "Mill arrival at sixth call accepts food,debits both original-cargo reservation words and returns carrier home");
+            // A cart can reach the previous occupant's entrance after a fire
+            // freed the warehouse slot, even with a new warehouse pending.
+            for(const int state:{0,3,1}){
+                auto cart=delivery;cart.alive=1;cart.action=7;cart.subtype=19;cart.counter=0;
+                cart.progress=19;cart.route=18;cart.routeLength=cart.routeCursor=1;
+                cart.direction=6;cart.previousDirection=6;cart.x=cart.destinationX=57;cart.y=cart.destinationY=44;
+                auto c=millContext;c.services.emplace();c.services->directions.assign(500000,0);
+                c.services->routeOwners[18]=int16_t(cart.slot);c.modelSpeeds[19]=6;
+                c.figures[cart.slot]=cart;
+                auto& farm=(*c.buildings)[8];farm.alive=1;farm.type=192;farm.primaryFigure=cart.slot;
+                auto& warehouse=c.buildings->at(9);warehouse.type=54;warehouse.alive=uint8_t(state);
+                warehouse.destinationEnabled=true;
+                const auto arrival=originalGoodsFirstUpdate(cart,millRefs,&c,0x40);
+                need(arrival.state&&arrival.state->alive==1&&arrival.state->direction==8&&
+                    arrival.state->route==0&&arrival.services&&!arrival.services->routeOwners[18]&&
+                    arrival.state->action==(state==1?10:6)&&arrival.state->delivery==(state==1?9:0)&&
+                    arrival.state->amount==100&&arrival.state->counter==0&&
+                    arrival.buildings&&arrival.buildings->at(9).storage->front().amount==0&&
+                    arrival.buildings->at(9).incomingFigures==1&&arrival.buildings->at(9).incomingAmount==100,
+                    "arriving hemp cart retains cargo and retries only a non-live warehouse");
+            }
             {auto waiting=delivery;waiting.action=6;waiting.counter=7;waiting.alive=1;waiting.leaderLink=0;
                 auto waitContext=millContext;waitContext.figures[waiting.slot]=waiting;
                 auto& owner=(*waitContext.buildings)[8];owner.type=36;owner.alive=4;
@@ -7700,6 +7748,16 @@ void authored(){
             need(farmArrival.state&&farmArrival.state->alive==1&&farmArrival.state->secondaryImage==0&&
                 !farmArrival.linkedWrites.count(1998)&&!farmArrival.linkedWrites.count(victim.slot),
                 "category-1 farmer first in the cell prevents impact without looking for the later pheasant");
+            auto priestCell=farmCell;
+            priestCell.figures.at(1998).type=35;
+            priestCell.models[35].fill(0);priestCell.models[35][0]=1;
+            const auto priestArrival=originalFigureFirstUpdate(struck,shotRefs,&priestCell,0);
+            need(priestArrival.state&&priestArrival.state->alive==1&&priestArrival.state->secondaryImage==0&&
+                !priestArrival.linkedWrites.count(1998)&&!priestArrival.linkedWrites.count(victim.slot),
+                "a priest first on the cell prevents an impact on a later pheasant");
+            priestCell.models[35][0]=6;
+            need(!originalFigureFirstUpdate(struck,shotRefs,&priestCell,0).state,
+                "an unexpected priest category is not assumed to be neutral");
             farmCell.models[26][0]=6;
             need(!originalFigureFirstUpdate(struck,shotRefs,&farmCell,0).state,
                 "unexpected farmer model category is not treated as neutral");
@@ -8054,10 +8112,20 @@ void authored(){
             const auto ranked=originalFigureRankedRoadTarget(b,blockedRoad);
             need(ranked&&*ranked&&(**ranked).first==6&&(**ranked).second==5,
                  "ranked road search uses the unchanged roadblock cell offset");
+            // 5188B0 -> 42D480 -> 7ABA38+D0. Every residential tier
+            // uses the same road probe, including a house just upgraded to 6.
+            for(uint16_t type=2;type<=17;++type){
+                house.type=type;(*roads.buildings)[10]=house;
+                const auto target=originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0);
+                need(target.state&&target.state->action==7&&target.state->destinationX==6&&target.state->destinationY==5,
+                     "all residential tiers leave the saved owner road offset intact");
+            }
             house.type=6;(*roads.buildings)[10]=house;
-            need(!originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state,"strict road search refuses an unbound type-6 house virtual");
-            roads.house6RoadVirtualHypothesis=true;
-            need(originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state.has_value(),"labelled type-6 house road hypothesis allows the query");}
+            need(originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state.has_value(),
+                 "watchman departs beside a type-6 house with no hypothesis set");
+            house.type=0xffff;(*roads.buildings)[10]=house;
+            need(!originalFigureFirstUpdate(waitingWatch,refs,&roads,0xc0).state,
+                 "strict road search refuses an unknown building virtual");}
         context.figures[watch.slot]=watch;
         const auto wrapped=originalFigureFirstUpdate(watch,refs,&context,0xc0);
         need(wrapped.state&&wrapped.state->frame==0&&wrapped.state->progress==3,
@@ -8090,6 +8158,31 @@ void authored(){
             need(originalFigureCanRunVirtual(struck)&&originalFigureFirstUpdate(struck,refs,&context,0xc0).state,
                 "dead musician completes its death image before delegated-count cleanup");
             context.figures[school.slot]=school;}
+        for(bool announcer:{false,true}){
+            auto offRoad=context;
+            auto exiting=school;
+            auto& venue=offRoad.buildings->at(9);
+            if(announcer){
+                exiting.type=36;venue.type=71;venue.size=2;venue.primaryFigure=int16_t(exiting.slot);
+                offRoad.models[36]={};offRoad.models[36][15]=50;
+                offRoad.figures[exiting.slot]=exiting;
+            }
+            offRoad.terrain.assign(51984,0x88);
+            const auto result=originalFigureFirstUpdate(exiting,refs,&offRoad,0x88);
+            need(result.state&&result.state->alive==2&&result.state->action==6&&
+                 result.state->hidden==1&&!result.state->counter&&!result.state->frame,
+                 "a school or market walker with no road retires at the end of its countdown");
+            if(announcer){
+                auto retired=*result.state;
+                offRoad.cellHeads.assign(51984,0);offRoad.cellHeads.at(retired.cell)=uint16_t(retired.slot);
+                offRoad.figures[retired.slot]=retired;
+                need(originalFigureRemoveArrivedWorker(retired,offRoad)&&!venue.primaryFigure,
+                     "a stranded announcer releases its venue walker slot");
+            }
+            offRoad.terrain.clear();
+            need(!originalFigureFirstUpdate(exiting,refs,&offRoad,0x88).state,
+                 "missing terrain does not prove a walker is stranded");
+        }
         const auto departed=originalFigureFirstUpdate(school,refs,&context,0xc0);
         need(departed.state&&departed.state->action==7&&departed.state->counter==0&&departed.state->hidden==1&&
             departed.state->freeRemainingX==0&&departed.state->freeRemainingY==0&&departed.state->destinationX==5,
@@ -9298,7 +9391,11 @@ void authored(){
             sprite.uncompressedLength=12800;sprite.tileSize=2;sprite.animationSpriteCount=0;
             OriginalBuildingPlacement p;p.footprint.slot=8;p.footprint.type=2;p.footprint.x=5;p.footprint.y=6;p.footprint.size=2;
             p.footprint.imageInputs.emplace();p.footprint.imageInputs->randomByte=1;
-            p.components=*bindOriginalBuildingComponents(p.footprint,"DATA/China_General.sg3",general);p.binding=p.components.front().binding;
+            general.imageIndex[0x47a&511]=299;general.sprites[298]=sprite;
+            const auto vacant=bindOriginalBuildingComponents(p.footprint,"DATA/China_General.sg3",general);
+            need(vacant&&vacant->size()==1&&vacant->front().binding.physicalId==299,
+                 "a vacant lot begins on its flag before the first resident arrives");
+            p.components=*vacant;p.binding=p.components.front().binding;
             OriginalBuildingScene scene;scene.accepted=true;scene.surface.terrain.assign(51984,0);scene.surface.image.assign(51984,77);scene.placed={p};
             auto initial=context;initial.terrain=scene.surface.terrain;initial.figures[2]=worker;
             for(size_t slot=0;slot<2000;++slot)if(!initial.figures.count(slot)){OriginalFigure f;f.slot=slot;initial.figures.emplace(slot,f);}

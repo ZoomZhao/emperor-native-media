@@ -42,10 +42,9 @@ inline bool originalPlayerStorageIntakeSet(OriginalFigureGoodsServices& goods,
     std::vector<OriginalBuildingGoodsRecord>& records,size_t index,size_t slot,
     const OriginalBuildingUpdateContext& context,const OriginalFigureBuildingLink& link,
     unsigned resource,uint8_t mode,unsigned limit,bool playable=false){
-    if(mode>3||(mode==3&&(!link.storage||
-       std::none_of(link.storage->begin(),link.storage->end(),[&](const auto& bay){
-           return bay.resource==resource&&bay.amount;
-       })))||(mode>=2&&((mode==2&&!limit)||link.storagePolicy!=index||
+    // Zero stock is a valid standing Empty order. The dispatch hook
+    // requires a non-empty matching bay before it can allocate a cart.
+    if(mode>3||(mode>=2&&((mode==2&&!limit)||link.storagePolicy!=index||
        !originalPlayerStorageCanGet(context,goods,playable,link,resource)))||
        limit>3200||!originalPlayerStationLimitValid(limit)||
        !originalPlayerStorageLists(context,link,resource)||

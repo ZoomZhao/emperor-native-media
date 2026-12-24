@@ -53,6 +53,14 @@ public:
     static std::unique_ptr<AppCityPlayback> fromSavedCityContinuation(AppMapSurface&,const std::string& campaignRelativePath,
         unsigned targetMission,const std::string& sourceCheckpointPath,uint64_t hostNow,AppCitySessionState&,std::string& error);
     static bool admissionIntervalMs(int32_t speed, unsigned& out);
+    int32_t speedPercent() const { return preferences_.speed; }
+    bool setSpeedPercent(int32_t speed) {
+        unsigned interval=0;
+        if(!prepared_||speed<10||speed>100||speed%10||!admissionIntervalMs(speed,interval))return false;
+        preferences_.speed=speed;
+        intervalMs_=status_.intervalMs=interval;
+        return true;
+    }
     bool prepared() const { return prepared_; }
     const AppCityPlaybackStatus& status() const { return status_; }
     bool placeLaborersCamp(uint16_t x,uint16_t y) { return prepared_ && surface_.placeLaborersCamp(x,y); }
@@ -200,11 +208,16 @@ public:
     static std::unique_ptr<AppCityPlayback> fromAppWorld(AppMapSurface&,const OriginalAppWorld&,uint64_t hostNow,AppCitySessionState*,std::string&);
     std::optional<OriginalWorldSnapshot> worldSnapshot(std::string& error)const{
         if(!prepared_){error="world_controller_not_prepared";return std::nullopt;}auto value=surface_.worldSnapshot(error);
-        if(value)value->continuation.controller={status_.refusedUpdate,status_.decodeFailures,status_.refusal,status_.error,status_.premise};return value;
+        if(value){
+            value->policy.preferences.speed=preferences_.speed;
+            value->continuation.controller={status_.refusedUpdate,status_.decodeFailures,status_.refusal,status_.error,status_.premise};
+        }
+        return value;
     }
     std::optional<OriginalAppWorld> appWorld(std::string& error)const{
         if(!prepared_){error="world_controller_not_prepared";return std::nullopt;}auto value=surface_.appWorld(error);
         if(value){
+            value->world.policy.preferences.speed=preferences_.speed;
             value->world.continuation.controller={status_.refusedUpdate,status_.decodeFailures,status_.refusal,status_.error,status_.premise};
             value->pendingFireNotices=pendingFireNotices_;
         }

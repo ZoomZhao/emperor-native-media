@@ -5,6 +5,7 @@
 #include "../original_building_update.hpp"
 #include "original_advisors_panel.hpp"
 #include "original_build_palette.hpp"
+#include "original_campaign_story.hpp"
 
 namespace game_lab {
 // Read names from the user's Chinese text tables, not advisor resource IDs.
@@ -53,15 +54,17 @@ struct MissionGoalNames {
 // Keep the popup in the game window, including full screen. The backdrop
 // intercepts map clicks while the rows display live monthly counters.
 @interface OriginalMissionGoalsView : NSView
+@property(nonatomic,strong) CityPanelArt* art;
 @property(nonatomic,readonly) ImperialChromeButton* backButton;
 @property(nonatomic,readonly) NSString* report;
 - (void)showTitle:(NSString*)title goals:(const std::vector<game_lab::OriginalScenarioGoal>*)goals
-    names:(const game_lab::MissionGoalNames&)names preview:(BOOL)preview;
+    names:(const game_lab::MissionGoalNames&)names preview:(BOOL)preview briefing:(NSString*)briefing;
 @end
 
 @implementation OriginalMissionGoalsView {
     OriginalAdvisorBackdropView* _frameView;
     NSScrollView* _scroll;
+    CampaignStoryView* _briefing;
     NSArray<NSString*>* _rowNames;
 }
 - (BOOL)acceptsFirstResponder {return YES;}
@@ -97,8 +100,13 @@ struct MissionGoalNames {
     }
     return self;
 }
+- (void)setArt:(CityPanelArt*)art {
+    _art=art;
+    _frameView.art=art;
+    [_frameView setNeedsDisplay:YES];
+}
 - (void)showTitle:(NSString*)title goals:(const std::vector<game_lab::OriginalScenarioGoal>*)goals
-    names:(const game_lab::MissionGoalNames&)names preview:(BOOL)preview {
+    names:(const game_lab::MissionGoalNames&)names preview:(BOOL)preview briefing:(NSString*)briefing {
     const size_t count=goals?goals->size():0;
     NSString* empty=!goals?@"暂时无法读取本城的任务目标。":@"本关没有指定目标，可自由建设。";
     NSString* note=preview?@"开始本关后显示进度":@"进度按月更新，胜利以任务结算为准";
@@ -110,16 +118,21 @@ struct MissionGoalNames {
         [labels addObject:name];
         [report appendFormat:@"\n%@  %@ / %d",name,preview?@"—":@(g.current).stringValue,g.target];
     }
+    if(briefing.length&&count)[report appendFormat:@"\n%@",briefing];
     if([_report isEqualToString:report])return;
     const BOOL keepPosition=_scroll&&[_rowNames isEqualToArray:labels]&&self.window!=nil;
     const CGFloat priorY=keepPosition?NSMinY(_scroll.documentVisibleRect):0;
-    _rowNames=[labels copy];_scroll=nil;
+    const CGFloat storyY=keepPosition&&_briefing?NSMinY(_briefing.documentVisibleRect):0;
+    _rowNames=[labels copy];_scroll=nil;_briefing=nil;
     _report=[report copy];
     [_frameView removeFromSuperview];
-    const CGFloat rowHeight=58,visibleRows=std::clamp<size_t>(count,1,6),height=164+visibleRows*rowHeight;
+    const CGFloat rowHeight=58,visibleRows=std::clamp<size_t>(count,1,briefing.length?3:6);
+    const CGFloat storyHeight=briefing.length&&count?226:0;
+    const CGFloat height=164+visibleRows*rowHeight+storyHeight;
     const CGFloat w=560;
     _frameView=[[OriginalAdvisorBackdropView alloc] initWithFrame:NSMakeRect(
         floor(NSMidX(self.bounds)-w/2),floor(NSMidY(self.bounds)-height/2),w,height)];
+    _frameView.art=self.art;
     _frameView.autoresizingMask=NSViewMinXMargin|NSViewMaxXMargin|NSViewMinYMargin|NSViewMaxYMargin;
     [self addSubview:_frameView];[_frameView addSubview:_backButton];
     auto text=[](NSView* parent,NSString* value,NSRect rect,NSFont* font,NSColor* color,NSTextAlignment alignment){
@@ -147,7 +160,16 @@ struct MissionGoalNames {
     text(_frameView,@"胜利条件",NSMakeRect(36,height-88,240,20),OriginalAdvisorFont(12.0,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentLeft);
     text(_frameView,@"当前进度",NSMakeRect(288,height-88,116,20),OriginalAdvisorFont(12.0,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentRight);
     text(_frameView,@"目标要求",NSMakeRect(406,height-88,116,20),OriginalAdvisorFont(12.0,YES),OriginalAdvisorGoldTextColor(),NSTextAlignmentRight);
-    NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,66,w-48,rowHeight*visibleRows)];
+    if(storyHeight){
+        NSView* well=OriginalAdvisorMakeCardWell(NSMakeRect(24,66,w-48,storyHeight-8),.72);
+        [_frameView addSubview:well];
+        _briefing=[[CampaignStoryView alloc] initWithFrame:NSInsetRect(well.bounds,10,8)];
+        _briefing.accessibilityIdentifier=@"original-goal-briefing";
+        [well addSubview:_briefing];
+        [_briefing display:briefing ink:OriginalAdvisorIvoryColor() picture:nil help:nil];
+        [_briefing.documentView scrollPoint:NSMakePoint(0,storyY)];
+    }
+    NSScrollView* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(24,66+storyHeight,w-48,rowHeight*visibleRows)];
     _scroll=scroll;
     scroll.drawsBackground=NO;
     scroll.borderType=NSNoBorder;

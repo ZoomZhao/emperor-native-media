@@ -168,7 +168,8 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
         return f.size==2&&originalFootprintWidth(f)==2&&originalFootprintHeight(f)==2?
             std::optional<OriginalBuildingBaseSelection>{{stall->image,0,2,"China_StorNDist.bmp"}}:std::nullopt;
     switch(f.type){
-    case 0x2:case 0x3:case 0x4:case 0x5:case 0x6:case 0x7:case 0x8:case 0x9:case 0xa:{
+    case 0x2:out={0x47a,0,2,"China_Housing.bmp"};break;
+    case 0x3:case 0x4:case 0x5:case 0x6:case 0x7:case 0x8:case 0x9:case 0xa:{
         if(!f.imageInputs||!f.imageInputs->randomByte)return std::nullopt;
         const auto& i=*f.imageInputs;
         if(f.type==4&&i.word20<0)return std::nullopt;
@@ -177,7 +178,7 @@ inline std::optional<OriginalBuildingBaseSelection> originalBuildingBaseSelectio
         // HYPOTHESIS(retained-empty-hut-image): an empty type-4 house uses
         // the same byte3C gate during annual population loss as other houses.
         // Compare the original selector immediately after the last resident dies.
-        out.code=(f.type==2||(!i.houseByte3c&&!i.word20))?0x471:uint16_t(0x471+f.type-3);
+        out.code=(!i.houseByte3c&&!i.word20)?0x471:uint16_t(0x471+f.type-3);
         out.variant=*i.randomByte&1u;out.side=2;out.bitmap="China_Housing.bmp";break;}
     // 519F30's +204 distinguishes elite housing. 518E97 selects the
     // 85410C row, and 518EA4 skips the random variant for vacant type 11.

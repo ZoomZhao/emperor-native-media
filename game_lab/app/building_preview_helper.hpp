@@ -363,7 +363,32 @@ inline BuildingPreviewPlacement evaluateBuildingPlacement(const OriginalMapTerra
             // originalPlayerDemolishCell clears owners, roads, gardens, trees; walls and ditches are owned or flagged.
             if(owned||(f&(1u|8u|0x20u|0x40u|0x800u|0x4000u)))allow();else block("无可拆除");
         }else if(type==buildingPreviewRoadType){
-            if(dry)allow();else if(f==0xc0u&&!owned)allow(true);else block(blockedReason(f,owned));
+            if(t.x==0||t.y==0||t.x+1>=int(terrain.activeSide)||t.y+1>=int(terrain.activeSide))block("超出地图边界");
+            else if(!owned&&(f==0xc0u||f==0x800640u))allow(true);
+            else if(!owned&&f==0x800600u)allow();
+            else if(dry){
+                if(g.state&&g.state->gBEBF3A.size()==51984){
+                    const size_t cell=g.index(t.x,t.y);
+                    const int height=int8_t(g.state->gBEBF3A[cell]);
+                    bool hasObstacle=false,hasElevationDiff=false,sawRamp=false,flatNearRampOk=true;
+                    for(int ndy=-1;ndy<=1;++ndy)for(int ndx=-1;ndx<=1;++ndx){
+                        if(!ndx&&!ndy)continue;
+                        const size_t n=size_t(int64_t(cell)+228*ndy+ndx);
+                        const uint32_t nf=g.flags()[n];
+                        const bool ramp=(nf&0x800600u)==0x800600u;
+                        const bool cliff=(nf&0x200u)!=0;
+                        const bool obs=(nf&0x94800u)!=0;
+                        const bool elevDiff=g.state->gBEBF3A[n]!=uint8_t(height);
+                        if(obs)hasObstacle=true;
+                        if(elevDiff)hasElevationDiff=true;
+                        if(ramp)sawRamp=true;
+                        if((obs||elevDiff)&&!ramp&&!cliff)flatNearRampOk=false;
+                    }
+                    if((!hasObstacle&&!hasElevationDiff)||(sawRamp&&flatNearRampOk))allow();
+                    else if(hasObstacle)block("附近有障碍");
+                    else block("地形起伏受阻");
+                }else allow();
+            }else block(blockedReason(f,owned));
         }else if(buildingPreviewWallType(type)){
             if(dry)allow();else if((f&0x4000u)&&!(f&4u))allow(true);else block(blockedReason(f,owned));
         }else if(type==buildingPreviewDitchType){
@@ -526,15 +551,25 @@ inline std::pair<double,double> anchor(const OriginalMapCamera& camera,int x,int
     return {p.x,p.y};
 }
 }
-// Premultiplied BGRA colours.
-inline constexpr uint32_t buildingPreviewBlockedColor=0xE0B01010u; // solid red diamond
-inline constexpr uint32_t buildingPreviewValidColor=0x40103C10u;   // faint green diamond
-inline constexpr uint32_t buildingPreviewWarningColor=0x807B5B09u; // gold/yellow; still legal to build
+// HYPOTHESIS(placement-tint): the DATA1024 4EF692 draw uses a 565
+// green mask. Keep the original art visible and tint the footprint
+// uniformly over its floor. Verify alpha and the one-pixel seam against
+// a paused preview at the same camera scale. All colours premultiplied.
+inline constexpr uint32_t buildingPreviewBlockedColor=0x96960000u;
+inline constexpr uint32_t buildingPreviewBlockedBorderColor=0x48480000u;
+inline constexpr uint32_t buildingPreviewValidColor=0x84008400u;
+inline constexpr uint32_t buildingPreviewValidBorderColor=0x48004800u;
+inline constexpr uint32_t buildingPreviewWarningColor=0x90909000u;
+inline constexpr uint32_t buildingPreviewWarningBorderColor=0x48484800u;
 inline uint32_t buildingPreviewLegalColor(const BuildingPreviewPlacement& p){
     return p.allValid&&p.fengShuiWarning?buildingPreviewWarningColor:buildingPreviewValidColor;
 }
+inline uint32_t buildingPreviewBorderColor(const BuildingPreviewPlacement& p,TilePreviewState state){
+    if(state==TilePreviewState::Blocked)return buildingPreviewBlockedBorderColor;
+    return p.allValid&&p.fengShuiWarning?buildingPreviewWarningBorderColor:buildingPreviewValidBorderColor;
+}
 inline uint32_t buildingPreviewGhostTint(const BuildingPreviewPlacement& p){
-    return !p.allValid?0xFFC02020u:p.fengShuiWarning?0xFFF2C620u:0xFF20C020u;
+    return !p.allValid?0xFFFF0000u:p.fengShuiWarning?0xFFFFFF00u:0xFF00FF00u;
 }
 // Fills the flat cell diamond of (x,y) with `color`.
 inline void paintBuildingPreviewDiamond(DecodedImage& target,const OriginalMapCamera& camera,int x,int y,uint32_t color){
@@ -546,6 +581,21 @@ inline void paintBuildingPreviewDiamond(DecodedImage& target,const OriginalMapCa
     const int y0=std::max(0,int(std::floor(cy-hh))),y1=std::min(int(target.height),int(std::ceil(cy+hh)));
     for(int py=y0;py<y1;++py)for(int px=x0;px<x1;++px){
         if(std::abs(px+.5-cx)/hw+std::abs(py+.5-cy)/hh>1.0)continue;
+        auto& d=target.pixelsBGRA[size_t(py)*target.width+size_t(px)];d=building_preview_detail::over(color,d);
+    }
+}
+// Draws a crisp isometric diamond outline for (x,y) with `color`.
+inline void paintBuildingPreviewDiamondBorder(DecodedImage& target,const OriginalMapCamera& camera,int x,int y,uint32_t color,double edgeFraction=0.05){
+    if(!target.valid()||target.width!=camera.width||target.height!=camera.height)return;
+    const double s=originalMapEffectiveScale(camera);if(!(s>0))return;
+    const auto [cx,cy]=building_preview_detail::anchor(camera,x,y);
+    const double hw=39*s,hh=20*s;
+    const double inner=std::clamp(1.0-edgeFraction,0.0,1.0);
+    const int x0=std::max(0,int(std::floor(cx-hw))),x1=std::min(int(target.width),int(std::ceil(cx+hw)));
+    const int y0=std::max(0,int(std::floor(cy-hh))),y1=std::min(int(target.height),int(std::ceil(cy+hh)));
+    for(int py=y0;py<y1;++py)for(int px=x0;px<x1;++px){
+        const double dist=std::abs(px+.5-cx)/hw+std::abs(py+.5-cy)/hh;
+        if(dist>1.0||dist<inner)continue;
         auto& d=target.pixelsBGRA[size_t(py)*target.width+size_t(px)];d=building_preview_detail::over(color,d);
     }
 }
@@ -590,16 +640,17 @@ inline void blendBuildingPreviewSprite(DecodedImage& target,const OriginalMapCam
         }
     }
 }
-// Ghost plus per-cell markers: red diamonds on blocked cells, a faint green
-// diamond under valid ones. Pass sprite=nullptr for diamonds only (demolish).
+// Composite the building first so its opaque floor cannot cover the
+// placement colours. Both the AppKit view and pixel tests use this path.
 inline void paintBuildingPreview(DecodedImage& target,const OriginalMapCamera& camera,const BuildingPreviewPlacement& placement,
         const BuildingPreviewSprite* sprite){
-    for(const auto& t:placement.tiles)if(t.state==TilePreviewState::Valid)
-        paintBuildingPreviewDiamond(target,camera,t.x,t.y,buildingPreviewLegalColor(placement));
-    if(sprite)blendBuildingPreviewSprite(target,camera,*sprite,placement.originX,placement.originY,170,
-        buildingPreviewGhostTint(placement),0.25f);
-    for(const auto& t:placement.tiles)if(t.state==TilePreviewState::Blocked)
-        paintBuildingPreviewDiamond(target,camera,t.x,t.y,buildingPreviewBlockedColor);
+    if(sprite)blendBuildingPreviewSprite(target,camera,*sprite,placement.originX,placement.originY,
+        placement.allValid?168:120,buildingPreviewGhostTint(placement),placement.allValid?.10f:.04f);
+    for(const auto& t:placement.tiles){
+        const auto color=t.state==TilePreviewState::Blocked?buildingPreviewBlockedColor:buildingPreviewLegalColor(placement);
+        paintBuildingPreviewDiamond(target,camera,t.x,t.y,color);
+        paintBuildingPreviewDiamondBorder(target,camera,t.x,t.y,buildingPreviewBorderColor(placement,t.state));
+    }
 }
 
 } // namespace game_lab
