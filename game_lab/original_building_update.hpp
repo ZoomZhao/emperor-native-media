@@ -406,7 +406,6 @@ struct OriginalBuildingRoadInputs {
     std::optional<std::array<uint16_t,4000>> ownerTypes;
     // 48D910 delegates a market stall's road substitution to its parent.
     std::map<size_t,std::array<uint32_t,2>> stallMarketEntrances;
-    bool savedRuinRoadIdentity=false;
     //4BAF40 calls owner+D0 with(incoming origin,&relative candidate).
     //Unresolved owner handling refuses; explicit complete outcomes are a
     //caller service, never a blanket claim that every owner is traversable.
@@ -474,9 +473,6 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingRoadAccess(
                 //Individually cited+D0=426D80;415700 walls and7E reject.
                 if(type==126||type==231||type==89||type==90||type==91||type==104||type==105||type==106||type==232)continue;
                 resolved=type==6||originalRoadOwnerKeepsOffset(type)||originalBuildingCommonServices(type)||type==226;}
-            // HYPOTHESIS(saved-ruin-road-identity): use the same unchanged
-            // neighbor probe already used for newly created ruins.
-            if(c.savedRuinRoadIdentity&&c.ownerTypes&&owner<4000&&c.ownerTypes->at(owner)==161)resolved=true;
             if(!resolved){const auto p=std::find_if(c.ownerProbes.begin(),c.ownerProbes.end(),[&](const auto& p){return p.owner==owner&&p.origin==unsigned(origin)&&p.relative==relative;});
                 if(p==c.ownerProbes.end())return std::nullopt;if(p->rejected)continue;
                 relative=p->resolvedRelative;cell=origin+relative;if(cell<0||cell>=51984)return std::nullopt;}}
@@ -522,8 +518,8 @@ inline std::optional<OriginalBuildingRoadAccess> originalBuildingHouseRoadAccess
             }else if(!originalBuildingCommonServices(type)&&!originalDynastyExtra(type))switch(type){case 2:case 3:case 4:case 5:case 6:case 7:case 8:case 9:case 10:case 11:case 12:case 13:case 14:case 15:case 16:case 17:
                 case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:case 52:case 53:case 54:case 58:case 226:
             case 62:case 65:case 66:case 67:case 68:case 69:case 72:case 124:case 126:case 127:case 28:case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:case 239:
-            // Private garden 7AA5C0 uses the ordinary E4 and 190 callbacks.
-            case 94:case 119:case 122:case 125:case 207:case 208:case 209:case 211:case 212:case 214:case 215:case 219:case 231:case 233:break;case 161:if(c.savedRuinRoadIdentity)break;return std::nullopt;default:return std::nullopt;}}
+            // Garden 7AA5C0 and ruin 7B65E4 use E4=416A60 and 190=426D30.
+            case 94:case 119:case 122:case 125:case 207:case 208:case 209:case 211:case 212:case 214:case 215:case 219:case 231:case 233:case 161:break;default:return std::nullopt;}}
         if((c.terrain[size_t(cell)]&0x44)!=0x40)continue;
         const auto found=std::find(c.rankedNetworks.begin(),c.rankedNetworks.end(),c.networks[size_t(cell)]);
         const int rank=found==c.rankedNetworks.end()?11:int(found-c.rankedNetworks.begin());
@@ -1164,7 +1160,13 @@ inline bool originalBuildingBeginServiceRoam(OriginalFigure& f,OriginalBuildingU
     if(!c.terrain||!c.terrainOwners||!c.terrainRandom||!c.buildingLinks||!c.activeSide||!c.figureServices)return false;
     OriginalFigureUpdateContext roam;roam.terrain=*c.terrain;roam.buildingOwners=*c.terrainOwners;roam.randomByte=*c.terrainRandom;
     roam.buildings=c.buildingLinks;roam.activeSide=c.activeSide;roam.services=c.figureServices;
-    if(!originalFigureBeginRoam(f,roam))return false;c.figureServices=roam.services;i.direction=roam.buildings->at(size_t(f.owner)).roamDirection;return true;
+    // The caller has already rotated +38. A junction can use all four
+    // attempts without publishing a new direction (4E6AC7..4E6AD2).
+    auto owner=roam.buildings->find(size_t(f.owner));
+    if(owner==roam.buildings->end())return false;
+    owner->second.roamDirection=i.direction;
+    if(!originalFigureBeginRoam(f,roam))return false;
+    c.figureServices=roam.services;i.direction=owner->second.roamDirection;return true;
 }
 // 5F03F0: callers select the house and offender; this does not perform 5F02C0's scan.
 inline OriginalBuildingUpdateBlocker originalBuildingSpawnHouseOffender(size_t slot,unsigned type,OriginalBuildingUpdateContext& c){
@@ -1398,7 +1400,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingStallSupplier(OriginalBuild
                *parent.marketFoodGrade>=1&&*parent.marketFoodGrade<=*parent.marketFoodPolicy&&
                *parent.marketFoodPolicy<=3&&(*parent.marketFoodGrade>1||*parent.marketFoodPolicy<3)){
                 belowFoodFloor=std::any_of(c.buildingLinks->begin(),c.buildingLinks->end(),[&](const auto& row){
-                    return row.first!=size_t(g.owner)&&row.second.type==53&&(row.second.alive==1||row.second.alive==3);
+                    return row.first!=size_t(g.owner)&&originalPotentialFoodMill(row.second);
                 })||std::any_of(b.storage->begin(),b.storage->end(),[&](const auto& bay){
                     return bay.amount&&bay.resource>=1&&bay.resource<=9&&(bay.resource>=8||c.goods->unavailable[bay.resource]);
                 })||varieties<unsigned(*parent.marketFoodGrade);
@@ -5288,7 +5290,8 @@ inline std::optional<int16_t> originalBuildingSavedUnavailable(const std::vector
 //not date-qualified48ED00;608620 reads+50,48E680 deity2 accepts35/43.
 inline std::optional<bool> originalBuildingSavedProductionBoost(const std::vector<uint8_t>& data,uint16_t type,size_t* end=nullptr){
     if(type==33)return false; //48E680 has no Hunter entry in any deity row.
-    if((type!=35&&type!=36&&type!=38&&type!=43&&type!=44&&type!=47)||data.size()<3355||data.size()>8u*1024u*1024u)return std::nullopt;
+    if((type!=35&&type!=36&&type!=38&&type!=43&&type!=44&&type!=47&&!originalDynastyWorkshop(type))||
+       data.size()<3355||data.size()>8u*1024u*1024u)return std::nullopt;
     size_t at=3355;std::vector<std::string> cache(1);
     const auto take=[&](size_t n){if(at>data.size()||n>data.size()-at)return false;at+=n;return true;};
     const auto version=[&](unsigned v){return take(2)&&detail::u16(data.data()+at-2)==v;};

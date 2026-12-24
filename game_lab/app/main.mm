@@ -85,12 +85,24 @@
 @end
 
 
+// A saved TradingPartners goal contains its target alone. Read the same
+// live count as the monthly goal check without writing to the simulation.
+static auto cityGoalsForDisplay(const game_lab::OriginalCombinedState& city){
+    auto goals=city.activeGoals;
+    if(goals&&city.buildingContext)for(auto& goal:*goals){
+        if(goal.kind==game_lab::OriginalScenarioGoal::Kind::TradingPartners){
+            if(auto count=game_lab::originalBuildingCampaignGoalCurrent(*city.buildingContext,goal))goal.current=*count;
+        }
+    }
+    return goals;
+}
+
 static std::string cityMissionGoals(const std::vector<game_lab::OriginalScenarioGoal>& goals,bool showProgress,const game_lab::MissionGoalNames& names) {
     std::string report;
     for(const auto& goal:goals){
         report+=names.label(goal)+"  ";
-        if(showProgress)report+=std::to_string(goal.current)+" / ";
-        report+=std::to_string(goal.target)+"\n";
+        if(showProgress)report+=game_lab::missionGoalValue(goal.kind,goal.current)+" / ";
+        report+=game_lab::missionGoalValue(goal.kind,goal.target)+"\n";
     }
     return report;
 }
@@ -257,7 +269,7 @@ static constexpr CityConstructionItem cityConstructionItems[] = {
     {209,"行政城",4,nullptr,false,false,4,8},
     {125,"税务所",2,&game_lab::AppCityPlayback::placeTaxOffice,false},
     {40,"冶铁场",3,&game_lab::AppCityPlayback::placeIronworks,false},
-    {43,"陶器窑",2,&game_lab::AppCityPlayback::placeKiln,false},
+    {43,"瓷窑",2,&game_lab::AppCityPlayback::placeKiln,false},
     {44,"漆器作坊",2,&game_lab::AppCityPlayback::placeLacquerwareMaker,false},
     {47,"织坊",2,&game_lab::AppCityPlayback::placeWeaver,false},
     {65,"陶器铺",2,&game_lab::AppCityPlayback::placePotteryStall,false},
@@ -395,6 +407,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     // Construction ghost composited by the delegate at camera pixel resolution;
     // the rect is in image pixels with a top-left origin.
     NSImage* _previewImage;
+    BOOL _previewMask;
     NSImage* _pausedArt;
     NSRect _previewImageRect;
     BOOL _dragCancelled,_swallowRightUp;
@@ -437,7 +450,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 - (NSSize)hoverFootprint;
 - (void)clearHoverTile;
 - (void)clearEdgeScroll;
-- (void)setPreviewImage:(NSImage*)image imageRect:(NSRect)rect;
+- (void)setPreviewImage:(NSImage*)image imageRect:(NSRect)rect mask:(BOOL)mask;
 - (void)setPausedArt:(NSImage*)art;
 - (void)clearPreviewImage;
 - (BOOL)hasPreviewImage;
@@ -512,7 +525,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _hoverWidth=std::max<NSInteger>(1,w);_hoverHeight=std::max<NSInteger>(1,h);self.needsDisplay=YES;
 }
 - (void)clearHoverTile {_hoverTile.reset();_previewImage=nil;self.needsDisplay=YES;}
-- (void)setPreviewImage:(NSImage*)image imageRect:(NSRect)rect {_previewImage=image;_previewImageRect=rect;self.needsDisplay=YES;}
+- (void)setPreviewImage:(NSImage*)image imageRect:(NSRect)rect mask:(BOOL)mask {_previewMask=mask;_previewImage=image;_previewImageRect=rect;self.needsDisplay=YES;}
 - (void)clearPreviewImage {if(!_previewImage)return;_previewImage=nil;self.needsDisplay=YES;}
 - (BOOL)hasPreviewImage {return _previewImage!=nil;}
 - (BOOL)leftPressActive {return _pressed&&!_dragCancelled;}
@@ -556,6 +569,24 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     const NSRect r=_previewImageRect;
     const NSRect target=NSMakeRect(NSMinX(image)+NSMinX(r),
         self.isFlipped?NSMinY(image)+NSMinY(r):NSMaxY(image)-NSMinY(r)-NSHeight(r),NSWidth(r),NSHeight(r));
+    // Blocked cells tint the existing terrain and buildings. A source-over
+    // fill would flatten the details under each colored diamond.
+    if(_previewMask){
+        CGImageRef pixels=[_previewImage CGImageForProposedRect:nullptr context:nil hints:nil];
+        if(pixels){
+            CGContextRef context=NSGraphicsContext.currentContext.CGContext;
+            CGContextSaveGState(context);
+            CGContextSetBlendMode(context,kCGBlendModeMultiply);
+            CGContextSetInterpolationQuality(context,kCGInterpolationNone);
+            if(self.isFlipped){
+                CGContextTranslateCTM(context,0,NSMaxY(target)+NSMinY(target));
+                CGContextScaleCTM(context,1,-1);
+            }
+            CGContextDrawImage(context,NSRectToCGRect(target),pixels);
+            CGContextRestoreGState(context);
+            return;
+        }
+    }
     [_previewImage drawInRect:target fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
         fraction:1 respectFlipped:YES hints:@{NSImageHintInterpolation:@(NSImageInterpolationNone)}];
 }
@@ -1156,6 +1187,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 // Non-blocking in-window celebration / outcome banner card shown strictly below
 // the 40pt top bar so _cityProceedButton / _cityEnterButton remain clickable.
 @interface OriginalOutcomeBannerView : NSView
+@property(nonatomic,readonly) NSButton* primaryButton;
 @property(nonatomic,copy) void (^onPrimaryAction)(void);
 @property(nonatomic,copy) void (^onInspectCity)(void);
 - (void)configureTitle:(NSString*)title
@@ -1283,6 +1315,7 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
     _primaryButton.title=primaryTitle?:@"继续";
     [self setNeedsLayout:YES];
 }
+- (NSButton*)primaryButton {return _primaryButton;}
 - (void)handlePrimary:(id)sender {(void)sender;if(self.onPrimaryAction)self.onPrimaryAction();}
 - (void)handleInspect:(id)sender {(void)sender;if(self.onInspectCity)self.onInspectCity();}
 - (BOOL)acceptsFirstResponder {return !self.hidden;}
@@ -1408,10 +1441,27 @@ static bool cityConstructionSupportsDrag(NSInteger type) {
 // strip): warm brown lacquer with carved gold end caps. Hidden while idle and
 // never takes the mouse.
 @interface ImperialToastLabel : PassthroughOverlayLabel
+@property(nonatomic,strong) NSDictionary<NSNumber*,NSImage*>* pauseTiles;
 @end
 @implementation ImperialToastLabel
+- (void)drawPauseBanner:(NSRect)b {
+    [NSGraphicsContext saveGraphicsState];
+    if(self.isFlipped){
+        NSAffineTransform* t=[NSAffineTransform transform];
+        [t translateXBy:0 yBy:NSHeight(b)];[t scaleXBy:1 yBy:-1];[t concat];
+    }
+    drawCityPanelTiles(b,self.pauseTiles,false);
+    [NSGraphicsContext restoreGraphicsState];
+    NSDictionary* attr=@{NSFontAttributeName:self.font,NSForegroundColorAttributeName:self.textColor};
+    NSSize size=[self.stringValue sizeWithAttributes:attr];
+    [self.stringValue drawAtPoint:NSMakePoint(floor(NSMidX(b)-size.width/2),floor(NSMidY(b)-size.height/2)) withAttributes:attr];
+}
 - (void)drawRect:(NSRect)dirty {
     const NSRect b=self.bounds;
+    if(self.pauseTiles&&NSHeight(b)>=40){
+        [self drawPauseBanner:b];
+        return;
+    }
     const CGFloat cap=std::min<CGFloat>(28.0,NSWidth(b)*0.2);
     NSGradient* lacquer=[[NSGradient alloc] initWithStartingColor:
         [NSColor colorWithCalibratedRed:.42 green:.25 blue:.12 alpha:.96]
@@ -1473,6 +1523,7 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
         withAttributes:attrs];
 }
 @interface ImperialHudValue : NSTextField
+@property(nonatomic,strong) NSImage* valueIcon;
 @end
 @implementation ImperialHudValue
 - (void)drawRect:(NSRect)dirty {
@@ -1480,7 +1531,18 @@ static void drawCityHudRowText(NSString* text,NSRect bounds,
     // Compensate for the flipped text-field baseline independently of the
     // separately measured menu captions.
     const NSRect textBounds=self.isFlipped?NSOffsetRect(self.bounds,0,-1):self.bounds;
-    drawCityHudRowText(self.stringValue,textBounds,self.alignment,self.textColor?:NSColor.controlTextColor);
+    NSString* caption=self.stringValue;
+    NSRect line=textBounds;
+    if(_valueIcon&&NSWidth(line)>40){
+        const NSSize size=_valueIcon.size;
+        NSRect icon=NSMakeRect(0,floor(NSMidY(self.bounds)-size.height*.5),size.width,size.height);
+        [_valueIcon drawInRect:icon fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+                      fraction:1 respectFlipped:YES hints:nil];
+        line.origin.x+=size.width+1;line.size.width-=size.width+1;
+        const NSRange space=[caption rangeOfString:@" "];
+        if(space.location!=NSNotFound)caption=[caption substringFromIndex:NSMaxRange(space)];
+    }
+    drawCityHudRowText(caption,line,self.alignment,self.textColor?:NSColor.controlTextColor);
 }
 @end
 
@@ -1901,6 +1963,7 @@ static inline void styleImperialAlert(NSAlert* alert) {
     NSImage* _cityCompassArt;
     NSImage* _cityCompassDisabledArt;
     NSArray* _cityHUDZodiacFaces;
+    NSDictionary<NSNumber*,NSImage*>* _cityMarketIcons;
     ImperialArtView* _cityHudArtView;
     ImperialArtView* _cityHudEdgeArtView;
     ImperialArtView* _citySidebarUpperArtView;
@@ -4095,6 +4158,30 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     };
     _cityHUDTreasury=addHudValue(@"国库 —",@"original-city-hud-treasury");
     _cityHUDPopulation=addHudValue(@"人口 —",@"original-city-hud-population");
+    // The source labels remain intact for accessibility and the compact fallback.
+    if(_media){
+        const auto general=_media->sg3("DATA/China_General.sg3");
+        auto bind=[&](NSTextField* label,unsigned id,unsigned w,unsigned h){
+            if(general.sprites.size()<id)return;
+            const auto sprite=_media->sprite(general,id-1,"DATA/China_General.555");
+            const auto& img=sprite.image;
+            if(img.valid()&&img.width==w&&img.height==h)
+                ((ImperialHudValue*)label).valueIcon=imageFromPixels(w,h,img.pixelsBGRA);
+        };
+        bind(_cityHUDTreasury,1506,19,20);
+        bind(_cityHUDPopulation,1507,15,21);
+        NSMutableDictionary* icons=[NSMutableDictionary dictionary];
+        for(unsigned resource=1;resource<=28;++resource){
+            // The prepared food bowl is a separate record after the goods.
+            const unsigned id=resource==28?1348:1319+resource;
+            if(id>general.sprites.size())continue;
+            const auto decoded=_media->sprite(general,id-1,"DATA/China_General.555");
+            const auto& img=decoded.image;
+            if(img.valid()&&img.width==24&&img.height==20)
+                icons[@(resource)]=imageFromPixels(24,20,img.pixelsBGRA);
+        }
+        _cityMarketIcons=[icons copy];
+    }
     _cityHUDYearElement=addHudValue(@"",@"original-city-hud-year-element");
     _cityHUDYearAnimal=addHudValue(@"",@"original-city-hud-year-animal");
     _cityHUDYearSprite=[[ImperialArtView alloc] initWithFrame:NSZeroRect];
@@ -4134,7 +4221,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     [_cityHudView addSubview:_cityHUDSpeed];
 
     _cityProceedButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
-    _cityProceedButton.title=@"胜利 · 继续";_cityProceedButton.chromeFontSize=11.5;
+    _cityProceedButton.title=@"结算本关";_cityProceedButton.chromeFontSize=11.5;
     _cityProceedButton.target=self;_cityProceedButton.action=@selector(onCityProceed:);
     _cityEnterButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityEnterButton.title=@"进入下一座城市";_cityEnterButton.chromeFontSize=11.5;
@@ -4186,7 +4273,7 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
     _cityNativeButton=[[ImperialChromeButton alloc] initWithFrame:NSZeroRect];
     _cityNativeButton.title=@"新建原生 v6";_cityNativeButton.target=self;_cityNativeButton.action=@selector(onNativeSession:);
     _cityOverlayPicker=[[ImperialPopUpButton alloc] initWithFrame:NSMakeRect(0,0,120,22) pullsDown:NO];
-    [_cityOverlayPicker addItemsWithTitles:@[@"正常视图",@"水源",@"火灾风险",@"坍塌风险",@"环境美观",@"治安",@"健康",@"宗教",@"娱乐",@"住房供给",@"城市行人",@"居民用水",@"农业生产",@"祖先祭祀",@"草药针灸",@"建筑危险",@"城市动乱"]];
+    [_cityOverlayPicker addItemsWithTitles:@[@"正常视图",@"水源",@"火灾风险",@"坍塌风险",@"环境美观",@"治安",@"健康",@"宗教",@"娱乐",@"住房供给",@"城市行人",@"居民用水",@"农业生产",@"祖先祭祀",@"草药针灸",@"建筑危险",@"城市动乱",@"工业生产"]];
     _cityOverlayPicker.accessibilityIdentifier=@"original-city-overlay";
     _cityOverlayPicker.accessibilityLabel=@"地图覆盖层";
     _cityOverlayPicker.font=[NSFont systemFontOfSize:11];
@@ -4455,6 +4542,8 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         b.target=self;b.action=@selector(onPopulationOverlay:);[_cityPalette addSubview:b];return b;
     };
     _cityPalette.ministryOverlays=@{
+        @(game_lab::originalPaletteCategoryIndex(Category::Industry)):@[
+            overlayButton(game_lab::kCityIndustryOverlay,@"查看工业生产",@"original-industry-production",@"保留工业建筑，标示其他建筑占地")],
         @(game_lab::originalPaletteCategoryIndex(Category::Commerce)):@[
             overlayButton(game_lab::kCitySuppliesOverlay,@"查看商品分配",@"original-commerce-distribution",_cityPopulation.supplies.toolTip)],
         @(game_lab::originalPaletteCategoryIndex(Category::SafetyWater)):@[
@@ -4487,12 +4576,26 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         }
         if(tiles.count==49)_cityGovernment.tiles=_cityCommerce.tiles=_cityIndustry.tiles=_cityAgriculture.tiles=_cityPopulation.tiles=tiles;
         _cityPopulation.walkers.faceArt=_cityPopulation.supplies.faceArt=face(1379,154,18);
+        for(NSButton* control in @[_cityIndustry.down,_cityIndustry.up]){
+            auto* arrow=(ImperialChromeButton*)control;
+            const unsigned id=control==_cityIndustry.up?592:594;
+            if((arrow.faceArt=face(id,24,24))){
+                arrow.title=@"";arrow.faceArtHover=face(id+1,24,24);
+            }
+        }
         for(NSArray* group in _cityPalette.ministryOverlays.allValues)
             for(ImperialChromeButton* b in group)b.faceArt=_cityPopulation.supplies.faceArt;
     }
     _cityPalette.constructionReadout=_cityHoverLabel;
     [_cityPalette addSubview:_cityHoverLabel];
     _cityPalette.accessibilityIdentifier=@"original-city-palette";
+    _cityPalette.safetyProvider=^NSArray<NSString*>*{
+        EmperorAppDelegate* owner=weakSelf;
+        if(!owner||!owner->_originalMapSurface)return nil;
+        const auto* city=owner->_originalMapSurface->cityPlaybackState();
+        if(!city||!city->buildingContext)return nil;
+        return game_lab::citySafetyReport(*city->buildingContext);
+    };
     _cityPalette.worshipProvider=^NSArray<NSString*>*{
         EmperorAppDelegate* owner=weakSelf;
         if(!owner||!owner->_originalMapSurface)return nil;
@@ -4622,6 +4725,10 @@ static NSString* CampaignDisplayTitleForPackage(const std::string& relativePath)
         }
         if(toolType==game_lab::kIrrigationBack){
             [owner showCityContextHelpTitle:@"返回农林" body:@"返回农业与养殖部门工具列表。" forView:anchor];
+            return;
+        }
+        if(toolType==game_lab::kWorkshopGroup){
+            [owner showCityContextHelpTitle:@"作坊" body:@"查看本关可建的作坊和造价。瓷窑需要粘土，织坊需要生丝。" forView:anchor];
             return;
         }
         if(toolType==game_lab::kMarketsGroup){
@@ -6195,7 +6302,8 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
             }
         }
     }
-    const auto& goals=city?city->activeGoals:snapshot;
+    if(city)snapshot=cityGoalsForDisplay(*city);
+    const auto& goals=snapshot;
     NSString* briefing=nil;
     if(city&&_media){
         const auto active=_originalMapSurface->campaignCityView();
@@ -6234,7 +6342,7 @@ static NSString* SavedCityContinuationExplanation(const std::string& raw,NSStrin
     std::string progress;
     if(city&&city->activeGoals){
         progress="当前任务进度（N="+std::to_string(_cityPlayback->status().updates)+"）\n"+
-            cityMissionGoals(*city->activeGoals,true,[self cityGoalNames]);
+            cityMissionGoals(*cityGoalsForDisplay(*city),true,[self cityGoalNames]);
     }
     if(!_cityCampaignLabel.empty()){
         std::string report=_cityCampaignLabel+"\n"+(progress.empty()?"当前任务目标尚不可读取。":progress);
@@ -6870,6 +6978,12 @@ static std::string cityTradeRequestText(game_lab::AppTradeRequestAvailability ch
     if(!_cityPausedBadge||!_originalMapImage)return;
     const NSRect map=_originalMapImage.frame;
     NSString* text=_cityPausedBadge.stringValue?:@"";
+    if([text containsString:@"已暂停"]&&NSWidth(map)>=240){
+        const CGFloat width=16*std::min<CGFloat>(28,floor((NSWidth(map)-16)/16));
+        _cityPausedBadge.pauseTiles=[self cityPanelArt];
+        _cityPausedBadge.frame=NSMakeRect(round(NSMidX(map)-width/2),NSMaxY(map)-48,width,48);
+        return;
+    }
     const CGFloat textW=std::ceil([text sizeWithAttributes:
         @{NSFontAttributeName:_cityPausedBadge.font?:[NSFont systemFontOfSize:11]}].width);
     const CGFloat badgeW=std::min<CGFloat>(std::max<CGFloat>(120.0,textW+64.0),std::max<CGFloat>(120.0,NSWidth(map)-24.0));
@@ -6899,6 +7013,10 @@ static std::string cityTradeRequestText(game_lab::AppTradeRequestAvailability ch
         const NSPoint screenPoint=[_window convertPointToScreen:click];
         origin.x+=21;
         origin.y=screenPoint.y<NSMidY(anchor)?NSMaxY(anchor)-panelSize.height-2:NSMinY(anchor);
+    }
+    if(overMap&&[panel isKindOfClass:OriginalStoragePanel.class]&&
+       ((OriginalStoragePanel*)panel).warehouseLayout&&NSWidth(anchor)>=panelSize.width&&NSHeight(anchor)>=panelSize.height){
+        origin=NSMakePoint(NSMinX(anchor),NSMaxY(anchor)-panelSize.height);
     }
     if(overMap&&[panel isKindOfClass:OriginalLessonPanel.class]){
         origin.x=NSMinX(anchor)+10;
@@ -7108,8 +7226,8 @@ static NSString* citySavedFoodBounds(const game_lab::OriginalCombinedState& city
     const auto order=game_lab::savedMarketFoodOrder(city,slot);
     if(!order)return nil;
     NSArray<NSString*>* names=@[@"乏味的饭菜",@"家常的饭菜",@"鲜美的饭菜"];
-    return [NSString stringWithFormat:@"最低品质：%@（锁定）\n要求品质：%@%@",
-        names[order->minimum-1],names[order->desired-1],order->editableDesired?@"":@"（只读）"];
+    return [NSString stringWithFormat:@"最低品质：%@\n要求品质：%@",
+        names[order->minimum-1],names[order->desired-1]];
 }
 static NSString* cityHunterStock(const game_lab::OriginalCombinedState& city,size_t slot){
     const auto it=city.buildings.find(slot);
@@ -7313,6 +7431,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     };
     // High-contrast translucent red blocked cell, matching buildingPreviewBlockedColor.
     constexpr uint32_t blocked=game_lab::buildingPreviewBlockedColor;
+    bool mask=false;
     const auto paint=[&](const game_lab::BuildingPreviewPlacement& plot,const game_lab::BuildingPreviewSprite* sprite){
         for(const auto& t:plot.tiles)expandDiamond(t.x,t.y);
         if(sprite)expandSprite(*sprite,plot.originX,plot.originY);
@@ -7348,7 +7467,7 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
         for(const auto& plot:drag.plots){
             std::optional<game_lab::BuildingPreviewSprite> sprite;
             if(resolver&&type!=game_lab::buildingPreviewDemolishType)
-                sprite=path?resolver->resolvePathTile(type,plot.originX,plot.originY,terrain,*state,planned):resolver->resolve(type,rotation);
+                sprite=path?resolver->resolvePathTile(type,plot.originX,plot.originY,terrain,*state,planned):resolver->resolve(type,rotation,plot.originX,plot.originY);
             paint(plot,sprite?&*sprite:nullptr);
         }
         _cityPreviewDragCount=drag.chargedPlots;
@@ -7378,7 +7497,8 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
             for(auto& t:plot.tiles)t.state=game_lab::TilePreviewState::Blocked;
         std::optional<game_lab::BuildingPreviewSprite> sprite;
         if(resolver&&fp&&type!=game_lab::buildingPreviewDemolishType)
-            sprite=path?resolver->resolvePathTile(type,x,y,terrain,*state,{}):resolver->resolve(type,shop?0:rotation);
+            sprite=path?resolver->resolvePathTile(type,x,y,terrain,*state,{}):resolver->resolve(type,shop?0:rotation,x,y);
+        mask=!plot.allValid&&plot.tiles.size()>1;
         paint(plot,sprite?&*sprite:nullptr);
         if(!plot.allValid)_cityPreviewReason=plot.reason;
         else if(plot.fengShuiWarning)_cityPreviewReason="风水不佳，仍可建造";
@@ -7387,9 +7507,12 @@ static game_lab::BuildingPreviewPlacement cityShopPreview(const game_lab::Origin
     if(x1<=x0||y1<=y0){[view clearPreviewImage];return;}
     std::vector<uint32_t> crop(size_t(x1-x0)*(y1-y0));
     for(uint32_t y=y0;y<y1;++y)std::copy_n(layer.pixelsBGRA.begin()+size_t(y)*layer.width+x0,x1-x0,crop.begin()+size_t(y-y0)*(x1-x0));
+    if(mask)for(auto& pixel:crop){
+        if(pixel&0xff000000u)pixel=(pixel&0xff0000u)?0xffff0000u:0xff00ff00u;
+    }
     NSImage* image=imageFromPixels(x1-x0,y1-y0,crop);
     if(!image){[view clearPreviewImage];return;}
-    [view setPreviewImage:image imageRect:NSMakeRect(x0,y0,x1-x0,y1-y0)];
+    [view setPreviewImage:image imageRect:NSMakeRect(x0,y0,x1-x0,y1-y0) mask:mask];
 }
 // Left-drag with a stroke-capable tool previews the whole stroke; nothing is
 // built until the button is released. Returns YES once the stroke has left the
@@ -7794,7 +7917,20 @@ static NSString* cityHouseMood(const game_lab::OriginalBuildingUpdateInputs& i){
     const auto revision=_originalMapSurface->worldRevision();
     const auto* city=status.strictPremises||status.experiment?nullptr:_originalMapSurface->cityPlaybackState();
     auto* panel=[[OriginalHomagePanel alloc] initWithCity:city names:[self cityGoalNames]];
-    ((OriginalAdvisorBackdropView*)panel.contentView).art=[self cityPanelArt];
+    NSMutableDictionary* portraits=[NSMutableDictionary dictionary];
+    if(_media){
+        // China_Unloaded record 347 is Nu Wa in the Xia III hero picker.
+        // HYPOTHESIS(xia-hero-portraits): following entries use the text order.
+        const auto atlas=_media->sg3("DATA/China_Unloaded.sg3");
+        for(unsigned hero=0;hero<12&&346+hero<atlas.sprites.size();++hero){
+            const auto face=_media->sprite(atlas,346+hero,"DATA/China_Unloaded.555");
+            const auto& image=face.image;
+            if(image.valid()&&image.width==65&&image.height==110)
+                portraits[@(hero)]=imageFromPixels(65,110,image.pixelsBGRA);
+        }
+    }
+    [panel applyArt:[self cityPanelArt] portraits:portraits goods:_cityMarketIcons];
+    panel.onTopicHelp=^{[self showCityHelpTopic:107 sender:nil];};
     if([self presentCityCommandPanel:panel]==NSModalResponseOK&&panel.confirm.enabled){
         if(_originalMapSurface->worldRevision()==revision&&
            _originalMapSurface->offerHeroGoods(panel.hero,panel.resource,panel.quantity)){
@@ -7824,14 +7960,15 @@ static NSString* cityHouseMood(const game_lab::OriginalBuildingUpdateInputs& i){
         context->goodsRecords->at(*index).owner==int(target.building.slot);
     std::vector<game_lab::StoragePanelItem> items;
     NSString* summary=@"这个存档没有提供可读取的库存和指令。";
+    uint64_t total=0,capacity=0;
+    int staffing=-1;
     if(context&&policy&&link&&link->storage){
-        unsigned filledBays=0;uint64_t total=0,capacity=0;
+        unsigned filledBays=0;
         std::array<uint64_t,36> quant{};
         for(const auto& bay:*link->storage){
             filledBays+=bay.amount!=0;total+=bay.amount;capacity+=bay.capacity;
             if(bay.resource<quant.size())quant[bay.resource]+=bay.amount;
         }
-        int staffing=-1;
         if(context->employmentModel){
             const auto row=context->employmentModel->find(type);
             if(row!=context->employmentModel->end())staffing=row->second;
@@ -7856,6 +7993,11 @@ static NSString* cityHouseMood(const game_lab::OriginalBuildingUpdateInputs& i){
     NSArray* carts=game_lab::storageCartLines(city.figures,target.building.slot,link,[self cityGoalNames],!dispatch.length);
     auto* panel=[[OriginalStoragePanel alloc] initWithTitle:title summary:summary carts:carts dispatch:dispatch items:items];
     [panel applyPanelArt:[self cityPanelArt]];
+    if(type==54&&capacity&&!items.empty()){
+        panel.onTopicHelp=^{[self showCityHelpTopic:10 sender:nil];};
+        [panel showWarehouseWithUnits:total capacity:capacity workers:target.inputs.workers
+            needed:staffing stopped:target.inputs.laborDisabled art:[self cityPanelArt] icons:_cityMarketIcons];
+    }
     const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
     [self stopCityPlaybackTimer];
     if([self presentCityStoragePanel:panel]==NSModalResponseOK){
@@ -7897,10 +8039,7 @@ static NSString* cityHouseMood(const game_lab::OriginalBuildingUpdateInputs& i){
     }
     if(!tile)return;
     if(!owner)owner=cityBuildingOwner(city,int(tile->first),int(tile->second));
-    if(filter==game_lab::CityBuildingFilter::Agriculture&&owner){
-        const auto row=game_lab::originalBuildingCatalogFind(owner->building.type);
-        if(!row||row->uiCategory!=game_lab::OriginalBuildingUICategory::Agriculture)return;
-    }
+    if(owner&&!game_lab::cityReportShowsBuilding(filter,owner->building.type))return;
     if(!owner&&city->buildingContext&&city->buildingContext->cropBase){
         const size_t cell=*city->buildingContext->cropBase+tile->second*game_lab::OriginalMapTerrain::storageSide+tile->first;
         if(cell<city->figures.terrain.size()&&(city->figures.terrain[cell]&0x40)){
@@ -7961,7 +8100,7 @@ static NSString* cityHouseMood(const game_lab::OriginalBuildingUpdateInputs& i){
         const bool playing=_cityPlayback->status().state==game_lab::AppCityPlaybackState::Playing;
         [self stopCityPlaybackTimer];
         OriginalInspectionPanel* panel=[self makeInspection];
-        panel.messageText=market->building.type==60?@"大集市":@"集市";
+        panel.messageText=market->building.type==60?@"大市场":@"小市场";
         if(_panelStrings.empty()&&_media)_panelStrings=_media->text("EmperorText.txt");
         panel.informativeText=cityMarketShops(*city,market->building,buying==false,_panelStrings,_originalMapSurface->citySavedMenu(marketSlot));
         if([panel.informativeText containsString:@"空铺位"]){
@@ -7978,50 +8117,133 @@ static NSString* cityHouseMood(const game_lab::OriginalBuildingUpdateInputs& i){
         const auto minimum=_cityPlayback->marketFoodMinimum(marketSlot);
         const auto desired=_cityPlayback->marketFoodDesired(marketSlot);
         InspectionGrades *grades=nil,*upper=nil;
-        const bool savedOnly=!buying&&!minimum&&desired&&(*desired==1||*desired==3);
-        if(savedOnly||(minimum&&desired&&*minimum>=1&&*minimum<=3&&*desired>=1&&*desired<=3)){
-            panel.informativeText=[panel.informativeText stringByAppendingString:savedOnly?
-                @"\n原生版仅支持单磨坊野味肉和粟子，可选乏味或鲜美。":
-                @"\n限单座无调味料磨坊。最低品质不得高于要求品质。"];
+        if(minimum&&desired){
             upper=[[InspectionGrades alloc] initWithLabel:@"要求品质" value:*desired art:panel.art];
-            InspectionBoundsControlsView* controls=[[InspectionBoundsControlsView alloc] initWithFrame:NSMakeRect(0,0,416,savedOnly?32:92)];
+            InspectionBoundsControlsView* controls=[[InspectionBoundsControlsView alloc] initWithFrame:NSMakeRect(0,0,416,92)];
             auto addRow=[&](InspectionGrades* row,CGFloat y){
                 storageLabel(controls,row.accessibilityLabel,NSMakeRect(0,y+5,72,22),NSTextAlignmentLeft,14,YES);
                 row.frameOrigin=NSMakePoint(72,y);[controls addSubview:row];
             };
-            if(savedOnly){
-                ((NSButton*)upper.subviews[1]).enabled=NO;
-                addRow(upper,0);
-            }else{
-                grades=[[InspectionGrades alloc] initWithLabel:@"最低品质" value:*minimum art:panel.art];
-                addRow(grades,52);
-                addRow(upper,18);
-                __weak InspectionGrades* weakGrades=grades;
-                __weak InspectionGrades* weakUpper=upper;
-                __weak InspectionBoundsControlsView* weakControls=controls;
-                void (^refreshHint)(NSInteger)=^(NSInteger seg){
-                    (void)seg;
-                    if(!weakGrades||!weakUpper||!weakControls)return;
-                    weakControls.validationHint=weakGrades.selectedSegment>weakUpper.selectedSegment
-                        ?@"最低品质高于要求品质，无法应用":@"";
-                };
-                grades.onSelect=refreshHint;
-                upper.onSelect=refreshHint;
-                refreshHint(0);
-            }
+            grades=[[InspectionGrades alloc] initWithLabel:@"最低品质" value:*minimum art:panel.art];
+            addRow(grades,52);
+            addRow(upper,18);
+            __weak InspectionGrades* weakGrades=grades;
+            __weak InspectionGrades* weakUpper=upper;
+            __weak InspectionBoundsControlsView* weakControls=controls;
+            void (^refreshHint)(NSInteger)=^(NSInteger seg){
+                (void)seg;
+                if(!weakGrades||!weakUpper||!weakControls)return;
+                weakControls.validationHint=weakGrades.selectedSegment>weakUpper.selectedSegment
+                    ?@"最低品质高于要求品质，无法应用":@"";
+            };
+            grades.onSelect=refreshHint;
+            upper.onSelect=refreshHint;
+            refreshHint(0);
             panel.accessoryView=controls;
             [panel addButtonWithTitle:@"应用进货品质"].accessibilityIdentifier=@"market-food-bounds";
         }
+        // One line and one order per commodity, with totals across duplicate shops.
+        struct Row {unsigned resource,stock,workers;};
+        std::vector<Row> rows;int staffed=0,demand=0;
+        const auto& f=market->building;
+        const auto& links=city->figures.buildings;
+        if(links&&links->count(marketSlot)&&links->at(marketSlot).marketStorage&&city->buildingContext){
+            const auto& bays=*links->at(marketSlot).marketStorage;
+            const auto& model=city->buildingContext->employmentModel;
+            for(auto id:f.imageInputs->marketStalls){
+                if(!id||!city->buildings.count(id))continue;
+                const auto& child=city->buildings.at(id).state;
+                const auto d=game_lab::originalMarketStallDescriptor(child.building.type);
+                const auto& i=child.inputs;const auto bay=i.stallResourceIndex;
+                if(!d||i.parentSlot!=marketSlot||(i.alive!=1&&i.alive!=3)||!bay||*bay<0||
+                   size_t(*bay)>=bays.size()||bays[*bay].resource!=d->resource)continue;
+                auto it=std::find_if(rows.begin(),rows.end(),[&](const Row& r){return r.resource==d->resource;});
+                if(it==rows.end()){rows.push_back({d->resource,0,0});it=rows.end()-1;}
+                it->stock+=bays[*bay].amount;it->workers+=i.workers;staffed+=i.workers;
+                if(model&&model->count(child.building.type))demand+=model->at(child.building.type);
+            }
+        }
+        std::map<NSInteger,std::pair<unsigned,bool>> switches;
+        const auto entertainment=_originalMapSurface->marketEntertainment(marketSlot);
+        if(!rows.empty()&&![panel.informativeText containsString:@"库存未知"]){
+            auto* body=[[OriginalAdvisorBackdropView alloc] initWithFrame:NSMakeRect(0,0,464,496)];
+            body.art=panel.art;panel.marketBody=body;
+            auto rect=[&](CGFloat x,CGFloat y,CGFloat w,CGFloat h){return panelRect(body,x,y,w,h);};
+            auto label=[&](NSString* text,CGFloat x,CGFloat top,CGFloat width,NSColor* ink){
+                return panelLabel(body,text,rect(x,top,width,20),ink,13);
+            };
+            panelLabel(body,panel.messageText,rect(20,11,424,24),panelGold(),17);
+            label(@"存量",40,38,80,panelGold());label(@"店铺",122,38,122,panelGold());label(@"状态",282,38,144,panelGold());
+            unsigned top=60;
+            for(const auto& row:rows){
+                const unsigned r=row.resource;
+                const auto order=_originalMapSurface->marketBuying(marketSlot,r);
+                NSString* name=r==28?@"食物":r==19?@"苎麻":@([self cityGoalNames].commodity(r).c_str());
+                if(_cityMarketIcons[@(r)])panelImage(body,rect(44,top+5,24,20),_cityMarketIcons[@(r)]);
+                label(@(row.stock).stringValue,64,top+6,52,NSColor.whiteColor);
+                label(name,122,top+6,122,NSColor.whiteColor);
+                if(order){
+                    NSString* title=[NSString stringWithFormat:@"%@采购%@",*order?@"停止":@"恢复",name];
+                    InspectionAction* b=r==28?panel.buttons[1]:[panel addButtonWithTitle:title];
+                    if(r!=28){
+                        b.accessibilityIdentifier=[NSString stringWithFormat:@"market-buying-%u",r];
+                        switches[b.tag]={r,!*order};
+                    }
+                    b.statusCaption=!*order?@"不买":!row.workers?@"没有工人":row.stock?@"正在销售":@"等待进货";
+                    b.inactiveOrder=!*order||!row.workers;
+                    b.accessibilityLabel=[NSString stringWithFormat:@"%@，%@，%@",name,b.statusCaption,b.title];
+                    b.frame=rect(282,top,144,32);[body addSubview:b];
+                }else label(@"未知",282,top+6,144,NSColor.whiteColor);
+                top+=32;
+            }
+            if(upper){
+                panelField(body,panel.art,rect(16,254,432,144));
+                const auto& m=links->at(marketSlot);
+                NSString* quality=m.marketQuality?@(int(*m.marketQuality)).stringValue:@"—";
+                label([NSString stringWithFormat:@"食物信息    目前品质  %@ / 100",quality],26,260,412,panelGold());
+                panel.accessoryView.frameOrigin=rect(24,280,416,92).origin;[body addSubview:panel.accessoryView];
+                NSString* menu=@"";
+                for(NSString* line in [panel.informativeText componentsSeparatedByString:@"\n"])
+                    if([line hasPrefix:@"今日菜单"])menu=line;
+                label(menu,28,369,408,NSColor.whiteColor);
+                panel.buttons[2].frame=rect(238,447,150,32);[body addSubview:panel.buttons[2]];
+            }
+            if(entertainment){
+                InspectionAction* b=[panel addButtonWithTitle:*entertainment?@"娱乐区    开":@"娱乐区    关"];
+                b.accessibilityIdentifier=@"market-entertainment";switches[b.tag]={0,!*entertainment};
+                b.frame=rect(110,402,244,32);[body addSubview:b];
+            }
+            if(panel.art[@550])panelImage(body,rect(21,447,19,33),panel.art[@550]);
+            label([NSString stringWithFormat:@"%d 名工人（需要 %d）",staffed,demand],42,453,189,NSColor.whiteColor);
+            panel.buttons[0].frame=rect(424,453,24,24);[body addSubview:panel.buttons[0]];
+            InspectionAction* detail=[panel addButtonWithTitle:@"?"];
+            detail.accessibilityIdentifier=@"market-detail";
+            detail.accessibilityLabel=detail.toolTip=@"查看各铺位详情";
+            bindCityPanelButton(detail,panel.art,541);
+            detail.frame=rect(394,453,24,24);[body addSubview:detail];
+        }
         const auto answer=[self presentCityMarketSummary:panel];
-        if(upper&&((answer==NSAlertThirdButtonReturn&&grades)||(answer==NSAlertSecondButtonReturn&&savedOnly))){
-            const int value=savedOnly?1:int(grades.selectedSegment)+1,cap=int(upper.selectedSegment)+1;
+        if(panel.marketBody&&answer==NSAlertFirstButtonReturn+panel.buttons.lastObject.tag){
+            OriginalInspectionPanel* detail=[self makeInspection];
+            detail.messageText=@"各铺位详情";detail.informativeText=panel.informativeText;
+            [detail addButtonWithTitle:@"关闭"];[self presentCityMarketSummary:detail];
+        }else if(upper&&answer==NSAlertThirdButtonReturn&&grades){
+            const int value=int(grades.selectedSegment)+1,cap=int(upper.selectedSegment)+1;
             if(_originalMapSurface->worldRevision()==revision&&_cityPlayback->setMarketFoodBounds(marketSlot,value,cap)){
                 _cityPlaybackMessage="已设置本集市的进货品质。";
                 [self renderCityPlaybackFrame];
             }else{
-                _cityPlaybackMessage=value>cap?"最低品质不能高于要求品质，未修改。":"未修改。仅单座无调味料磨坊可设置非默认品质。";
+                _cityPlaybackMessage=value>cap?"最低品质不能高于要求品质，未修改。":"未修改。请检查磨坊调味料和订单状态。";
                 [self updateCityPlaybackStatusText];
             }
+        }else if(switches.count(answer-NSAlertFirstButtonReturn)){
+            const auto [resource,enabled]=switches.at(answer-NSAlertFirstButtonReturn);
+            const bool ok=_originalMapSurface->worldRevision()==revision&&
+                (resource?_originalMapSurface->setMarketBuying(marketSlot,resource,enabled):
+                          _originalMapSurface->setMarketEntertainment(marketSlot,enabled));
+            _cityPlaybackMessage=ok?(resource?(enabled?"已恢复采购。":"已停止采购，库存仍可出售。"):
+                (enabled?"娱乐区已开启。":"娱乐区已关闭。")):"无法修改本市场设置。";
+            if(ok)[self renderCityPlaybackFrame];else [self updateCityPlaybackStatusText];
         }else if(answer==NSAlertSecondButtonReturn&&buying){
             if(_originalMapSurface->worldRevision()==revision&&_cityPlayback->setMarketFoodBuying(marketSlot,!*buying)){
                 _cityPlaybackMessage=*buying?"本集市已停止采购食品，已有存货仍可出售。":"本集市已恢复采购食品。";
@@ -8065,6 +8287,59 @@ static NSString* cityHouseMood(const game_lab::OriginalBuildingUpdateInputs& i){
         [panel addButtonWithTitle:@"确定"];
         [panel addButtonWithTitle:working->working?@"停止工作":@"恢复工作"].accessibilityIdentifier=@"building-working";
         const auto revision=_originalMapSurface->worldRevision();
+        const bool service=working->type==72||working->type==124||working->type==207;
+        if(owner&&(working->type==35||working->type==43||working->type==211||service)){
+            const bool kiln=working->type==43,school=working->type==211;
+            const bool noRoad=(school||service)&&!cityTouchesRoad(*city,owner->building);
+            const auto& inputs=owner->inputs;
+            panel.workStaff=[NSString stringWithFormat:@"%d 雇工  （%d 需要）",working->workers,working->required];
+            panel.workRoad=!working->working?@"已停止工作":!working->workers?@"这个建筑物正在寻找工人。":
+                working->workers<working->required?@"工人不足。":@"工人已到齐。";
+            panel.workStatus=!working->working?@"工作设置：已停工":noRoad?@"该建筑需要道路连接。":
+                !working->workers&&inputs.distance<=0?@"此建筑物与工人住处相距太远。":
+                !working->workers?@"没有工人。":dispatch;
+            panel.workDescription=school?@"学生在这里学习演奏，音乐家会到附近的市场演出。":
+                kiln?@"工匠把粘土制成器皿，烧成瓷器后运往仓库。":@"工人从坑底挖出粘土，供瓷窑烧制瓷器。";
+            panel.workProgress=@"";
+            if(school||service){
+                if(service){
+                    if(working->type==207){
+                        panel.messageText=@"草药诊所";
+                        panel.workDescription=@"草药医生沿街出诊，帮助附近的居民预防疾病。";
+                    }else if(working->type==72){
+                        panel.workDescription=@"水夫沿道路为附近民宅送水。供水范围受水井位置和道路影响。";
+                    }else{
+                        panel.messageText=@"巡视塔";
+                        panel.workDescription=@"巡视员沿街检查建筑，降低起火和坍塌的危险。";
+                    }
+                }
+                panel.workMaterial=@"";
+                if(working->working){
+                    if(noRoad)panel.workMaterial=@"警告　这座建筑物需要连接到道路。";
+                    else if(!working->workers)panel.workMaterial=inputs.distance<=0?@"此建筑物与工人住处相距太远。":@"正在招募工人。";
+                    else if(school)panel.workMaterial=[dispatch containsString:@"已派出"]?@"音乐家已出发前往演出地点。":@"音乐家正在准备下一次演出。";
+                    else panel.workMaterial=dispatch;
+                    panel.workStatus=@"";
+                    if(working->workers&&working->workers<working->required){
+                        const int shortage=int(working->required)-int(working->workers);
+                        panel.workStatus=[NSString stringWithFormat:school?@"音乐学校还缺 %d 名教师，演出次数会减少。":@"还缺 %d 名工人，服务能力有限。",shortage];
+                        panel.workRoad=@"需要补充工人。";
+                    }
+                }
+            }else{
+                panel.workIcon=_cityMarketIcons[kiln?@25:@18];
+                const int cap=kiln?320:160;
+                const int progress=owner->production?game_lab::detail::i16(owner->production->industry.data()):-1;
+                panel.workMaterial=progress>=0&&progress<=cap?
+                    [NSString stringWithFormat:@"%@生产已完成  %d%%",kiln?@"瓷器":@"粘土",100*progress/cap]:@"生产进度未知";
+                if(kiln){
+                    panel.workProgress=inputs.stock>=0?[NSString stringWithFormat:@"存储粘土   %d 担",inputs.stock]:@"存储粘土未知";
+                    if(working->working&&working->workers&&inputs.stock<100)panel.workStatus=@"粘土不足，等待原料送达。";
+                }
+            }
+            panel.informativeText=[panel.informativeText stringByAppendingFormat:@"\n%@\n%@\n%@\n%@",panel.workMaterial,
+                panel.workProgress,panel.workStatus?:@"",panel.workDescription];
+        }
         if([self presentCityWorkSummary:panel]==NSAlertSecondButtonReturn)
             [self toggleCityWorkAtX:tile->first y:tile->second inspection:*working revision:revision];
         if(playing)[self startCityPlaybackTimer];
@@ -8507,13 +8782,13 @@ static NSString* cityTributeMessageKey(const game_lab::AppCityNotifications& not
             if(alive!=1&&alive!=3)continue;
             const auto& f=building.state.building;
             objects.push_back({f.x,f.y,std::max(1u,unsigned(game_lab::originalFootprintWidth(f))),
-                std::max(1u,unsigned(game_lab::originalFootprintHeight(f))),f.type==22});
+                std::max(1u,unsigned(game_lab::originalFootprintHeight(f))),f.type==22,game_lab::originalBuildingIsHouse(f.type)});
         }
         return objects;
     }
     if(_originalSaveBuildings)for(const auto& f:_originalSaveBuildings->footprints)
         objects.push_back({f.x,f.y,std::max(1u,unsigned(game_lab::originalFootprintWidth(f))),
-            std::max(1u,unsigned(game_lab::originalFootprintHeight(f))),f.type==22});
+            std::max(1u,unsigned(game_lab::originalFootprintHeight(f))),f.type==22,game_lab::originalBuildingIsHouse(f.type)});
     return objects;
 }
 - (void)refreshCityMinimap {
@@ -9098,7 +9373,7 @@ static NSString* cityTributeMessageKey(const game_lab::AppCityNotifications& not
     std::string goals;
     if(city&&city->activeGoals){
         goals=city->activeGoals->empty()?"本关没有指定目标。":"任务目标进度\n"+
-            cityMissionGoals(*city->activeGoals,true,[self cityGoalNames]);
+            cityMissionGoals(*cityGoalsForDisplay(*city),true,[self cityGoalNames]);
     }else if(!_cityCampaignLabel.empty()){
         goals="暂时无法读取本城的任务目标。";
     }else if([self selectedCampaignMission]){
@@ -9495,6 +9770,8 @@ static std::optional<game_lab::OriginalBuildingUICategory> selectedCityOverlayMi
             if(!game_lab::originalBuildingIsHouse(b.type)||(item.state.inputs.alive!=1&&item.state.inputs.alive!=3))continue;
             if(b.x<side&&b.y<side)_cityOverlayColors[size_t(b.y)*side+b.x]+=6;
         }
+    }else if(_cityOverlayMode==game_lab::kCityIndustryOverlay){
+        // The building filter restores the grey lots. No heat map above them.
     }else if(_cityOverlayMode==game_lab::kCityAgricultureOverlay){
         // HYPOTHESIS(xia-overlay-symbols): show other live lots in ochre.
         if(city)for(const auto& [slot,entry]:city->buildings){
@@ -9857,7 +10134,7 @@ static NSString* friendlyCityPlaybackRefusal(const std::string& raw) {
         if(_cityPlayback&&_cityPlayback->prepared()&&!waiting){
             const auto st=_cityPlayback->status().state;
             if(st!=game_lab::AppCityPlaybackState::Playing)
-                badgeText=@"⏸ 已暂停 (P)";
+                badgeText=@"游戏已暂停 （按 P 键继续）";
             else if(_citySpeedControl&&_citySpeedControl.selectedSegment==1)
                 badgeText=@"⏩ 2× (P 暂停)";
             else if(_citySpeedControl&&_citySpeedControl.selectedSegment>=2)
@@ -9907,7 +10184,7 @@ static NSString* friendlyCityPlaybackRefusal(const std::string& raw) {
                 :@"关卡已结算";
             NSString* primaryTitle=complete?@"返回主菜单"
                 :isFail?@"读取存档"
-                :choice==game_lab::AppCampaignChoice::Proceed?@"继续下一关"
+                :choice==game_lab::AppCampaignChoice::Proceed?_cityProceedButton.title
                 :@"进入下一座城市";
             NSString* summary=[NSString stringWithFormat:@"%@  ·  %@  ·  %@",
                 _cityHUDDate.stringValue?:@"日期 —",

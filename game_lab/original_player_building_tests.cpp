@@ -8,6 +8,31 @@ using namespace game_lab;
 static void need(bool b,const char* message){if(!b)throw std::runtime_error(message);}
 int main(){
     {
+        OriginalBuildingUpdateContext c(OriginalBuildingUpdateScope::AdmittedTicks,true);
+        c.cropBase=228;c.terrainOwners.emplace(51984,0);
+        c.buildings.emplace();c.buildingInputs.emplace();
+        OriginalBuildingFootprint house;
+        house.type=6;house.slot=10;house.x=50;house.y=48;house.size=2;
+        OriginalBuildingUpdateInputs old;old.alive=4;
+        for(unsigned i=0;i<4;++i){
+            auto& f=(*c.buildings)[20+i];f.type=161;f.slot=20+i;
+            f.x=house.x+i%2;f.y=house.y+i/2;f.size=1;
+            c.terrainOwners->at(*c.cropBase+228*f.y+f.x)=uint16_t(f.slot);
+            (*c.buildingInputs)[20+i].alive=i%2?1:3;
+        }
+        need(originalSavedCollapsedHouse(c,house,old),"all four ruins replace the pending house");
+        old.residents=1;
+        need(!originalSavedCollapsedHouse(c,house,old),"never retire an occupied home");
+        old.residents=0;c.buildingInputs->at(23).alive=4;
+        need(!originalSavedCollapsedHouse(c,house,old),"inactive ruins cannot prove removal");
+        c.buildingInputs->at(23).alive=1;
+        auto& corner=c.terrainOwners->at(*c.cropBase+228*(house.y+1)+house.x+1);
+        corner=21;
+        need(!originalSavedCollapsedHouse(c,house,old),"a duplicate owner cannot cover another cell");
+        corner=0;
+        need(!originalSavedCollapsedHouse(c,house,old),"incomplete footprint keeps the refusal");
+    }
+    {
         // Authored rectangular model with overlapping upper parts.
         std::string plan;
         for(int n=0;n<153;++n){
@@ -298,6 +323,7 @@ int main(){
     };
     {
         auto c=roadCity();(*c.buildingModels)[115]={5};
+        c.resourceGrowth->surface.randomByte.assign(51984,2);
         const auto art=[](uint8_t variant)->std::optional<uint32_t>{return 0x8100u+variant;};
         need(originalPlayerPlaceGarden(c,6,6,art),"isolated garden accepted");
         need(c.terrain->at(roadTarget)==0xa0&&c.resourceGrowth->surface.image[roadTarget]==0x8100&&
@@ -307,7 +333,38 @@ int main(){
         need(originalPlayerPlaceGarden(c,7,6,art)&&originalPlayerPlaceGarden(c,6,7,art),
              "adjacent single gardens accepted");
         const auto before=c;
-        need(!originalPlayerPlaceGarden(c,7,7,art)&&roadSame(c,before),"composite garden refuses atomically");
+        std::vector<size_t> patch;
+        need(!originalPlayerPlaceGarden(c,7,7,[](uint8_t)->std::optional<uint32_t>{return std::nullopt;},&patch)
+             &&patch.empty()&&roadSame(c,before),"unresolved composite art changes nothing");
+        need(originalPlayerPlaceGarden(c,7,7,art,&patch)&&patch.size()==4&&*c.treasury==80,
+             "the fourth garden costs only one cell");
+        const auto& ground=c.resourceGrowth->surface;
+        need(ground.image[roadTarget]==0x8105&&ground.image[roadTarget+229]==0x8105&&
+             ground.draw[roadTarget]==0&&ground.draw[roadTarget+228]==0x48&&
+             ground.subTile[roadTarget+229]==0x21,"2x2 uses origin terrain byte and lower left draw marker");
+        need(originalPlayerPlaceGarden(c,9,6,art,&patch)&&patch.size()==1,"nearby isolated plot allowed");
+        for(auto [x,y]:{std::pair{8,6},{8,7},{6,8},{7,8},{8,8}})
+            need(originalPlayerPlaceGarden(c,x,y,art,&patch),"grow the garden into a 3x3");
+        need(patch.size()==10&&*c.treasury==50&&ground.image[roadTarget+3]==0x8101,
+             "expansion preserves the extra single and charges once per cell");
+        for(int dy=0;dy<3;++dy)for(int dx=0;dx<3;++dx){
+            const auto at=roadTarget+dy*228+dx;
+            need(ground.image[at]==0x8107&&ground.subTile[at]==0x22&&ground.draw[at]==dy*8+dx+(dy==2&&!dx?64:0)&&
+                 c.irrigation->image[at]==ground.image[at]&&c.irrigation->subTile[at]==ground.subTile[at],
+                 "3x3 garden scene and irrigation use the full stamp");
+        }
+        need(!originalPlayerPlaceGarden(c,7,7,art)&&*c.treasury==50,"no debit on an occupied garden");
+        (*c.buildingModels)[23]={2};
+        const auto land=[](const OriginalTerrainState&,size_t)->std::optional<uint32_t>{return 0xc001;};
+        const auto road=[](const OriginalTerrainState&,size_t){return OriginalPlayerRoadArt{};};
+        const auto intact=c;
+        need(originalPlayerDemolishCell(c,6,8,land,road).refusal==OriginalPlayerDemolishRefusal::Ground&&
+             roadSame(c,intact),"no partial clearing when the remaining garden cannot be drawn");
+        need(originalPlayerDemolishCell(c,6,8,land,road,art).clearedCells==1&&*c.treasury==48&&
+             ground.image[roadTarget+456]==0xc001&&ground.draw[roadTarget+456]==0x40&&
+             ground.image[roadTarget]==0x8105&&ground.draw[roadTarget+228]==0x48&&
+             ground.image[roadTarget+457]==0x8101&&ground.draw[roadTarget+457]==0x40,
+             "clear the 3x3 draw origin and republish remaining 2x2 and single gardens");
         auto debt=roadCity();(*debt.buildingModels)[115]={5};debt.treasury=-2000;const auto debtBefore=debt;
         need(!originalPlayerPlaceGarden(debt,6,6,art)&&roadSame(debt,debtBefore),"garden debt floor refuses atomically");
     }

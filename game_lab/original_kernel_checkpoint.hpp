@@ -16,7 +16,7 @@ struct OriginalKernelCheckpoint {
     std::map<size_t,uint8_t> buildingPhases;
     std::map<size_t,OriginalMarketKnownBase> marketBases;
 };
-inline std::string originalKernelCheckpointIssue(const OriginalKernelCheckpoint& s,bool campaignPackage=false){
+inline std::string originalKernelCheckpointIssue(const OriginalKernelCheckpoint& s,bool campaignPackage=false,bool advanced=false){
     if(s.version!=1||!s.sourceRevision||!s.modelRevision)return "kernel_checkpoint_header";
     if(auto e=originalKernelAuthorityIssue(s.city);!e.empty())return e;
     std::set<int16_t> marketLeaders;
@@ -29,7 +29,15 @@ inline std::string originalKernelCheckpointIssue(const OriginalKernelCheckpoint&
             if(raw.sourceRevision!=s.sourceRevision||raw.figure.slot!=slot)return "kernel_checkpoint_market_source";
             if(auto e=originalMarketKnownBaseIssue(raw);!e.empty())return e;
             if(!originalMarketKnownBaseMatches(raw,f))return "kernel_checkpoint_market_mirror";
-        }else if(!campaignPackage)return "kernel_checkpoint_market_base_missing";
+        }else if(!campaignPackage){
+            // Figure7 supplies a nonzero wire offset for every decoded actor.
+            // Buyers and companions allocated after loading start with a fresh
+            // OriginalFigure, just like MAP actors. Never invent raw SAV bytes.
+            const auto shop=s.city.buildings.find(size_t(f.owner));
+            if(!advanced||f.recordOffset||f.runtimeClass!=OriginalFigureClass::Figure||
+               shop==s.city.buildings.end()||!originalMarketStallDescriptor(shop->second.state.building.type))
+                return "kernel_checkpoint_market_base_missing";
+        }
         // Reject proved reference corruption, retain unqualified transition states.
         for(int ref:{int(f.follower),int(f.leaderLink)})if(ref<0||ref>=2000)return "kernel_checkpoint_market_actor_reference";
         for(int ref:{int(f.owner),int(f.delivery)})if(ref<0||ref>=4000)return "kernel_checkpoint_market_building_reference";

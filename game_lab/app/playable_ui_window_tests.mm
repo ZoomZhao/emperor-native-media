@@ -419,14 +419,17 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             if([self->_marketCapture hasPrefix:@"saved-market-"]){
                 requireUI([panel.buttons[0].accessibilityLabel isEqualToString:@"关闭"],"saved market missing close");
                 const auto cap=self->_cityPlayback->marketFoodDesired(32);
-                if(!cap)requireUI(panel.buttons.count==1&&!panel.accessoryView,"unbound market exposed an editor");
-                else{
-                    requireUI(panel.buttons.count==2&&panel.accessoryView.subviews.count==2&&
-                        [panel.buttons[1].accessibilityIdentifier isEqualToString:@"market-food-bounds"],
-                        "saved order exposed a purchase switch or minimum editor");
-                    auto* row=(InspectionGrades*)panel.accessoryView.subviews[1];
+                {
+                    requireUI(cap&&panel.buttons.count>=3&&panel.accessoryView.subviews.count==4&&
+                        [panel.buttons[1].accessibilityIdentifier isEqualToString:@"market-food-buying"]&&
+                        [panel.buttons[2].accessibilityIdentifier isEqualToString:@"market-food-bounds"],
+                        "saved order missing the purchase switch or food grades");
+                    auto* minRow=(InspectionGrades*)panel.accessoryView.subviews[1];
+                    auto* row=(InspectionGrades*)panel.accessoryView.subviews[3];
                     requireUI(row.selectedSegment+1==*cap&&[row.accessibilityLabel isEqualToString:@"要求品质"]&&
-                        !((NSButton*)row.subviews[1]).enabled&&NSHeight(row.visibleRect)>0,"wrong saved grade controls");
+                        minRow.selectedSegment==0&&[minRow.accessibilityLabel isEqualToString:@"最低品质"]&&
+                        ((NSButton*)row.subviews[1]).enabled&&NSHeight(row.visibleRect)>0&&NSHeight(minRow.visibleRect)>0,
+                        "wrong saved grade controls");
                     if(self->_savedDesiredAction){
                         const int target=std::abs(int(self->_savedDesiredAction));
                         [self clickStorageButton:(NSButton*)row.subviews[target-1]];
@@ -438,9 +441,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             if([self->_marketBuyingTitle isEqualToString:@"恢复采购食品"])
                 [self captureWindowPNG:@"market-buying-stopped.png" content:panel.contentView];
             if(self->_savedDesiredAction){
-                [self clickStorageButton:panel.buttons[self->_savedDesiredAction>0?1:0]];
+                [self clickStorageButton:panel.buttons[self->_savedDesiredAction>0?2:0]];
             }else if(self->_marketNewMinimum){
-                requireUI(panel.buttons.count==3&&[panel.buttons[2].accessibilityIdentifier isEqualToString:@"market-food-bounds"]&&
+                requireUI(panel.buttons.count>=3&&[panel.buttons[2].accessibilityIdentifier isEqualToString:@"market-food-bounds"]&&
                     panel.accessoryView.subviews.count==4,"missing market bounds");
                 auto* grades=(InspectionGrades*)panel.accessoryView.subviews[1];
                 auto* upper=(InspectionGrades*)panel.accessoryView.subviews[3];
@@ -673,6 +676,16 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self clickStorageButton:panel.cancel];
 }
 - (void)exerciseStoragePanelButtons:(OriginalStoragePanel*)panel {
+    if([panel.title isEqualToString:@"仓库"]&&panel.rows.count){
+        requireUI(panel.warehouseLayout&&NSEqualSizes(panel.contentView.bounds.size,NSMakeSize(480,512))&&
+            panel.help.enabled&&panel.onTopicHelp&&cityHelpBody(10)==23,"missing warehouse layout or topic");
+        requireUI(!NSIntersectsRect(panel.confirm.frame,panel.cancel.frame)&&
+            !NSIntersectsRect(panel.rejectAll.frame,panel.carts.frame),"warehouse footer controls overlap");
+        for(OriginalStorageRow* row in panel.rows)requireUI(
+            row.order.warehouseText&&row.down.triangle==-1&&row.up.triangle==1&&
+            !NSIntersectsRect(row.down.frame,row.up.frame)&&NSMaxX(row.restore.frame)<=NSWidth(row.bounds),
+            "warehouse stock or arrow hit regions");
+    }
     if(_storageRequest<=-14){
         requireUI(!panel.rejectAll.enabled&&[panel changes].empty(),"read-only rows must block all-refuse");
         NSArray* loads=@[@"-0.01",@"13.5",@"36",@"32"];
@@ -2650,7 +2663,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // Laborers' Camp lives in a different ministry in the native catalog.
     struct ToolFace {NSInteger type;unsigned record;int slot;};
     const ToolFace singleActions[]={
-        {35,1515,0},{37,1530,5},
+        {35,1515,0},{game_lab::kWorkshopGroup,1524,3},{37,1530,5},
         {53,1533,0},{game_lab::kMarketsGroup,1536,1},{game_lab::kShopsGroup,1539,2},
         {54,1542,3},{58,1545,4},{56,1548,5},
         {209,1566,0},{125,1569,1},{110,1572,2},
@@ -2690,6 +2703,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     [self clickButton:backBtn];
     requireUI(!_cityPalette.showingShopsSubmenu&&!_cityPalette.showingMarketsSubmenu,
         "Commerce back button did not return to root Commerce palette");
+    auto* kiln=(OriginalPaletteButton*)[self paletteButtonForType:43];
+    requireUI(kiln&&kiln.priceRow&&[kiln.title isEqualToString:@"瓷窑"]&&kiln.buildingCost>0,
+        "workshop selector must expose kiln with price");
+    [_cityPalette dismissPriceList];
     auto* hunter=(OriginalPaletteButton*)[self paletteButtonForType:33];
     requireUI(hunter.priceRow&&hunter.buildingCost==16&&[hunter.title isEqualToString:@"猎人帐篷"]&&
         _cityConstructionTool.selectedItem.tag==0,"hunting parent must open a price row without arming construction");
@@ -3239,6 +3256,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     // 2. Persistent paused / speed badge reflects simulation state without stealing clicks.
     requireUI(_cityPausedBadge&&!_cityPausedBadge.hidden&&
         [_cityPausedBadge.stringValue containsString:@"已暂停"]&&
+        NSHeight(_cityPausedBadge.frame)==48&&NSWidth(_cityPausedBadge.frame)==448&&
+        std::abs(NSMidX(_cityPausedBadge.frame)-NSMidX(_originalMapImage.frame))<=.5&&
+        NSMaxY(_cityPausedBadge.frame)==NSMaxY(_originalMapImage.frame)&&
         [_cityPausedBadge hitTest:NSMakePoint(4,4)]==nil,
         "paused badge must be visible and mouse-passthrough while paused");
     _citySpeedControl.selectedSegment=0;[self onCitySpeedChanged:_citySpeedControl];
@@ -4458,22 +4478,35 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         try {
             requireUI(panel.visible&&!self->_cityPlaybackTimer&&!panel.confirm.enabled,"homage must pause without preselection");
             if(self->_homageRequest==0||self->_homageRequest==3){
-                NSString* reason=self->_homageRequest?@"本月已举行祭祀":@"没有足够的可用祭品";
-                requireUI((self->_homageRequest?!panel.confirm:(!panel.confirm.enabled&&
-                    findViewWithIdentifier(panel.contentView,@"homage-hero-0")!=nil))&&[panel.preview.stringValue containsString:reason],
-                    std::string("wrong homage refusal: ")+panel.preview.stringValue.UTF8String);
-                [self captureWindowPNG:self->_homageRequest?@"monthly.png":@"no-stock.png" content:panel.contentView];
+                if(self->_homageRequest){
+                    requireUI(!panel.confirm&&[panel.preview.stringValue containsString:@"本月已举行祭祀"],
+                        "monthly offering guard missing");
+                }else{
+                    auto* hero=(NSButton*)findViewWithIdentifier(panel.contentView,@"homage-hero-0");
+                    auto* food=(NSButton*)findViewWithIdentifier(panel.contentView,@"homage-good-4");
+                    requireUI(hero&&food&&!food.enabled&&!findViewWithIdentifier(panel.contentView,@"homage-good-25"),
+                        "expected Xia III mill game meat without porcelain");
+                    [self clickStorageButton:hero];
+                    requireUI(food.enabled&&!food.superview.enclosingScrollView.hidden,"mill offering missing");
+                    [self clickStorageButton:food];
+                    requireUI(!panel.confirm.enabled,"no offering without choosing an amount");
+                }
+                [self captureWindowPNG:self->_homageRequest?@"monthly.png":@"mill-food.png" content:panel.contentView];
                 [self clickStorageButton:panel.cancel];return;
             }
             auto button=[&](NSString* name){return (NSButton*)findViewWithIdentifier(panel.contentView,name);};
             auto* deity=button(@"homage-hero-0");
             auto* good=button(@"homage-good-25");
-            auto* small=button(@"homage-size-100");
+            auto* small=button(@"homage-size-200");
+            auto* large=button(@"homage-size-800");
+            requireUI(large&&!large.enabled&&good.superview.enclosingScrollView.hidden&&panel.confirm.hidden,
+                "offering stages exposed before hero choice");
             requireUI([deity.title isEqualToString:@"女娲"]&&!button(@"homage-hero-1")&&
                 [good.title containsString:@"瓷器"]&&!good.enabled&&!small.enabled,"incorrect hero or stock selector");
             [self clickStorageButton:deity];[self clickStorageButton:good];
-            requireUI(!panel.confirm.enabled&&small.enabled,"quantity required");
-            for(unsigned amount:{100u,200u,400u}){
+            requireUI(!panel.confirm.enabled&&small.enabled&&!large.enabled&&
+                !good.superview.enclosingScrollView.hidden&&!small.superview.hidden,"quantity required or oversized offering available");
+            for(unsigned amount:{200u,400u}){
                 [self clickStorageButton:button([NSString stringWithFormat:@"homage-size-%u",amount])];
                 NSString* expected=[NSString stringWithFormat:@"向女娲献上瓷器 %u 件　·　存量 400 → %u 件",amount,400-amount];
                 requireUI(panel.confirm.enabled&&panel.hero==0&&panel.resource==25&&panel.quantity==amount&&
@@ -5080,8 +5113,9 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         openPanel([NSString stringWithFormat:@"saved-market-initial-%u.png",stock]);
         requireUI(!_cityPlayback->status().updates&&
             [_marketSummary containsString:[NSString stringWithFormat:@"食品铺：库存 %u，容量800",stock]]&&
-            ![_marketSummary containsString:@"要求品质"]&&![_marketSummary containsString:@"最低品质"],
-            "unmirrored market advanced, changed stock or showed saved bounds");
+            [_marketSummary containsString:@"要求品质"]&&[_marketSummary containsString:@"最低品质"]&&
+            _cityPlayback->marketFoodBuying(32)==true&&_cityPlayback->marketFoodMinimum(32)==1,
+            "initial market lost stock, advanced or hid its order");
         [self advanceUpdates:1];
         city=_originalMapSurface->cityPlaybackState();
         const auto& m=city->figures.buildings->at(32);
@@ -5091,16 +5125,15 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             m.marketQuality==40&&m.marketFoodGrade==1&&m.marketFoodPolicy==3,"unexpected original market");
         const auto revision=_originalMapSurface->worldRevision();
         const auto before=snapshot();
-        requireUI(!_cityPlayback->marketFoodBuying(32)&&!_cityPlayback->marketFoodMinimum(32)&&
-            _cityPlayback->marketFoodDesired(32)==3&&!_cityPlayback->setMarketFoodBounds(32,1,2)&&
-            !_cityPlayback->setMarketFoodBounds(32,2,3)&&!_cityPlayback->setMarketFoodBounds(32,1,4)&&
-            !_cityPlayback->setMarketFoodBounds(32,1,5)&&!_cityPlayback->setMarketFoodBounds(33,1,1)&&
-            !_cityPlayback->setMarketFoodBuying(32,true)&&!_cityPlayback->setMarketFoodBuying(32,false),
-            "saved order must accept only desired 1/3, not stop/resume or a raised minimum");
+        requireUI(_cityPlayback->marketFoodBuying(32)==true&&_cityPlayback->marketFoodMinimum(32)==1&&
+            _cityPlayback->marketFoodDesired(32)==3&&!_cityPlayback->setMarketFoodBounds(32,3,2)&&
+            !_cityPlayback->setMarketFoodBounds(32,0,3)&&!_cityPlayback->setMarketFoodBounds(32,1,4)&&
+            !_cityPlayback->setMarketFoodBounds(33,1,1)&&!_cityPlayback->setMarketFoodBuying(33,false)&&
+            _cityPlayback->setMarketFoodBuying(32,true),"saved market validation or idempotent switch failed");
         openPanel([NSString stringWithFormat:@"saved-market-1024-%u.png",stock]);
         requireUI([_marketSummary containsString:@"目前品质：40 / 100"]&&
-            [_marketSummary containsString:@"最低品质：乏味的饭菜（锁定）\n要求品质：鲜美的饭菜"]&&
-            [_marketBuyingTitle isEqualToString:@"应用进货品质"],std::string("missing saved food bounds: ")+(_marketSummary.UTF8String?:"no dialog"));
+            [_marketSummary containsString:@"最低品质：乏味的饭菜\n要求品质：鲜美的饭菜"]&&
+            [_marketBuyingTitle isEqualToString:@"停止采购食品"],std::string("missing saved food bounds: ")+(_marketSummary.UTF8String?:"no dialog"));
         requireUI(revision==_originalMapSurface->worldRevision()&&_cityPlayback->status().updates==1&&
             before==snapshot(),"saved city changed while reading bounds");
         auto reject=[&](auto breakLink){
@@ -5116,16 +5149,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         reject([](auto& c){c.buildingContext->goodsRecords->at(2).owner=31;});
         reject([](auto& c){c.buildingContext->goods->policies.at(2).accept[28]=1;});
         reject([](auto& c){c.figures.buildings->at(31).storagePolicy=2;});
-        auto locked=[&](auto alter){
-            auto sample=_cityPlayback->appWorld(error);requireUI(bool(sample),error);
-            auto& c=sample->world.city;alter(c);const auto order=game_lab::savedMarketFoodOrder(c,32);
-            requireUI(!order||!order->editableDesired,"unsupported saved order editable");
-        };
-        locked([](auto& c){c.figures.buildings->at(31).storage->front().resource=8;
-            c.figures.buildings->at(31).storage->front().amount=100;});
-        locked([](auto& c){c.figures.buildings->at(30).type=53;});
-        locked([](auto& c){c.buildingContext->buildingLinks->at(32).marketFoodGrade=2;
-            c.figures.buildings->at(32).marketFoodGrade=2;});
+        reject([](auto& c){c.buildingContext->buildingLinks->at(32).marketFoodGrade=2;});
+        reject([](auto& c){c.buildingContext->buildingLinks->at(32).marketFoodGrade=4;
+            c.figures.buildings->at(32).marketFoodGrade=4;});
+        reject([](auto& c){auto& ids=c.buildings.at(32).state.building.imageInputs->marketStalls;
+            ids[0]=ids[1]=33;});
         openPanel(@"saved-market-cancel.png",-1);
         // A resize can change the camera. Compare bytes within each
         // right-click transaction, not across different window sizes.
@@ -5143,7 +5171,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         openPanel(@"saved-market-reset.png",3);
         [self clickFileMenuItem:@"读取存档…"];
         requireUI(_cityPlaybackMessage.find("已读取存档")==0&&_cityPlayback->marketFoodDesired(32)==1&&
-            !_cityPlayback->marketFoodBuying(32)&&!_cityPlayback->marketFoodMinimum(32),_cityPlaybackMessage);
+            _cityPlayback->marketFoodBuying(32)==true&&_cityPlayback->marketFoodMinimum(32)==1,_cityPlaybackMessage);
         openPanel(@"saved-market-reopened.png");
         auto verify=[&](int cap,unsigned amount,int quality){
             const auto* state=_originalMapSurface->cityPlaybackState();
@@ -5156,7 +5184,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 state->figures.goods->policies[2].accept[28]==0,"mode, quality or order drifted at "+std::to_string(_cityPlayback->status().updates));
         };
         verify(1,stock,40);
-        std::cout<<"PASS: mode 0 held, locked floor, desired 3/1 cancel + save/reopen, stock "<<stock<<std::endl;
+        std::cout<<"PASS: mode 0 held, editable grades, desired 3/1 cancel + save/reopen, stock "<<stock<<std::endl;
         if(stock==479){
             for(int cap:{1,3}){
                 if(cap==3){
@@ -5342,8 +5370,8 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             requireUI([NSFileManager.defaultManager removeItemAtURL:_checkpointURL error:nullptr],"temporary food hold cleanup");
             std::cout<<"PASS: food hold mask "<<mask<<" minimum "<<floor<<" buyer "<<buyer<<" debited "<<meat<<" + "<<grain<<" after reload"<<std::endl;
         }
-        // Isolate the two unsupported changes to supply after setting a
-        // raised floor. Only the seasoning trial seeds the supply snapshot.
+        // A new empty mill does not supply food. Only the seasoning
+        // trial seeds the supply snapshot.
         for(bool seasoning:{false,true}){
             _checkpointURL=[NSURL fileURLWithPath:path];[self clickFileMenuItem:@"读取存档…"];
             requireUI(_cityPlayback->setMarketFoodBounds(8,2,3)&&_cityPlayback->setCityStockpile(4,true),"guard trial needs a raised floor and hold");
@@ -5368,11 +5396,20 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
                 requireUI(site&&_cityPlayback->placeMill(site->x,site->y),"second mill guard placement");
             }
             const auto before=_originalMapSurface->worldRevision();
-            requireUI(!_cityPlayback->setCityStockpile(5,true)&&!_cityPlayback->setMarketFoodBounds(8,3,3)&&!_cityPlayback->setMarketFoodBounds(8,1,2)&&
-                _originalMapSurface->worldRevision()==before&&_cityPlayback->marketFoodMinimum(8)==2&&
-                _cityPlayback->marketFoodDesired(8)==3&&_cityPlayback->setMarketFoodBounds(8,1,3)&&
-                _cityPlayback->marketFoodMinimum(8)==1&&_cityPlayback->setCityStockpile(4,false),"unsupported order must preserve prior range but allow reset");
-            std::cout<<"PASS: market default reset only: "<<(seasoning?"seeded seasoning":"second mill")<<std::endl;
+            requireUI(!_cityPlayback->setCityStockpile(5,true)&&_originalMapSurface->worldRevision()==before,
+                "changing supply must retain the guard on food holds");
+            if(seasoning){
+                requireUI(!_cityPlayback->setMarketFoodBounds(8,3,3)&&!_cityPlayback->setMarketFoodBounds(8,1,2)&&
+                    _originalMapSurface->worldRevision()==before&&_cityPlayback->marketFoodMinimum(8)==2&&
+                    _cityPlayback->marketFoodDesired(8)==3,"seasoning should preserve existing bounds");
+            }else{
+                requireUI(_cityPlayback->setMarketFoodBounds(8,3,3)&&_cityPlayback->setMarketFoodBounds(8,1,2)&&
+                    _originalMapSurface->worldRevision()==before+2&&_cityPlayback->marketFoodMinimum(8)==1&&
+                    _cityPlayback->marketFoodDesired(8)==2,"empty extra mill blocked market bounds");
+            }
+            requireUI(_cityPlayback->setMarketFoodBounds(8,1,3)&&_cityPlayback->marketFoodMinimum(8)==1&&
+                _cityPlayback->setCityStockpile(4,false),"reset after supply changed");
+            std::cout<<"PASS: market bounds and reset with "<<(seasoning?"seeded seasoning":"empty second mill")<<std::endl;
         }
     }
     [_window orderOut:nil];
@@ -5548,12 +5585,12 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         std::cout<<"PASS: missing inventory shown as unknown; no buying control; vacant slots remain separate\n";
     }
 }
-- (void)exerciseHomage:(NSString*)path empty:(NSString*)empty {
+- (void)exerciseHomage:(NSString*)path mill:(NSString*)mill {
     [self setupWindow];[self setupMovieView];[self setupMainMenuView];[self setupOriginalMapView];[self showTab:7];
     [_window makeKeyAndOrderFront:nil];[self setExactContentSize:NSMakeSize(1024,768)];
     for(_homageRequest=0;_homageRequest<=3;++_homageRequest){
         if(_homageRequest<2){
-            _checkpointURL=[NSURL fileURLWithPath:(_homageRequest?path:empty)];
+            _checkpointURL=[NSURL fileURLWithPath:(_homageRequest?path:mill)];
             [self clickFileMenuItem:@"读取存档…"];
             requireUI(_cityPlaybackMessage.find("已读取存档")==0,"read homage fixture: "+_cityPlaybackMessage);
         }
@@ -5573,6 +5610,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
             auto options=[&](){return game_lab::cityHomageOptions(trial.get(),names);};
             c.populationTotal=99;requireUI(options().items.empty(),"offering below 100 residents");
             c.populationTotal=100;requireUI(options().stock[25]==400,"100 residents should qualify");
+            for(auto& [slot,b]:*trial->figures.buildings)
+                if(b.storage)for(auto& bay:*b.storage)bay.amount=0;
+            const auto empty=options();
+            requireUI(empty.items.empty()&&!empty.heroes.empty()&&empty.reason=="没有足够的可用祭品。",
+                "stale ledger offered nonexistent cargo");
             c.religion->scenarioEnabled[0]=0;
             requireUI(options().heroes.empty(),"disabled hero selected");
             c.religion->scenarioEnabled[0]=1;
@@ -6870,6 +6912,11 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     home.distance=0;
     requireUI(game_lab::cityHousingVacancies(*probe)==0,"unreachable house counted as available");
     home.distance=1;
+    probe->labor->sentiment=65;probe->labor->departures=0;probe->labor->hostileCount=0;
+    probe->labor->yearArrivals=19;probe->labor->unplaced=12;
+    NSArray* arrivals=game_lab::cityPopulationLines(probe.get());
+    requireUI([arrivals[4] isEqualToString:@"19"]&&[arrivals[5] containsString:@"本月到达"],
+        "monthly arrivals replaced with the last unplaced count");
     probe->labor->sentiment=20;probe->labor->departures=3;
     NSArray* departing=game_lab::cityPopulationLines(probe.get());
     requireUI([departing[3] containsString:@"离开"]&&[departing[5] isEqualToString:@"3 人"],
@@ -6887,6 +6934,24 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     home.watchRisk=81;
     requireUI(![calm isEqual:cityHouseMood(home)]&&[cityHouseMood(home) containsString:@"强烈不满"],
         "household mood must follow the specific home's unrest");
+    probe->labor->health=39;
+    auto* risk=game_lab::citySafetyReport(*probe);
+    requireUI([risk[1] containsString:@"有疫病风险"]&&[risk[2] containsString:@"不满"],
+        "safety ministry must read current health and occupied house unrest");
+    home.residents=0;probe->labor->health=84;
+    auto* healthy=game_lab::citySafetyReport(*probe);
+    requireUI([healthy[1] containsString:@"84 / 100"]&&[healthy[2] containsString:@"安定"],
+        "an empty plot cannot contribute to unrest");
+    using Filter=game_lab::CityBuildingFilter;
+    const auto shows=game_lab::cityReportShowsBuilding;
+    requireUI(shows(Filter::Water,72)&&!shows(Filter::Water,207)&&shows(Filter::Water,3)&&
+        shows(Filter::Medicine,207)&&shows(Filter::Medicine,208)&&!shows(Filter::Medicine,72)&&
+        shows(Filter::Medicine,6)&&shows(Filter::Hazard,124)&&!shows(Filter::Hazard,3),
+        "water, clinic and inspection views must retain the relevant buildings");
+    requireUI(game_lab::cityReportFloor(0,0,1,1,false)==554&&
+        game_lab::cityReportFloor(1,1,3,3,false)==555&&
+        game_lab::cityReportFloor(1,1,2,2,true)==570,
+        "safety view lost the single, centre or front rim tile");
     const auto revision=_originalMapSurface->worldRevision();
     const auto installed=_originalMapSurface->installedSceneDigest();
     NSData* normal=[map.image.TIFFRepresentation copy];
@@ -6924,6 +6989,7 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
         requireUI(_cityOverlayMode==mode,"physical overlay shortcut failed");
         [self sendKey:@" "];requireUI(!_cityOverlayMode,"Space did not clear the active overlay");
     }
+    checkOverlay(Category::Industry,@"original-industry-production",game_lab::kCityIndustryOverlay,@"xia_industry.png");
     checkOverlay(Category::Agriculture,@"original-agriculture-production",game_lab::kCityAgricultureOverlay,@"xia_production.png");
     checkOverlay(Category::Agriculture,@"original-agriculture-water",game_lab::kCityGroundwaterOverlay,@"xia_groundwater.png");
     [_cityPalette activateCategoryIndex:game_lab::originalPaletteCategoryIndex(Category::Housing)];
@@ -7298,7 +7364,10 @@ struct UIPumpSite {uint32_t x,y,outletX,outletY;unsigned orientation;};
     const auto cashBeforeIndustry=city->buildingContext->treasury;
     const auto tickBeforeIndustry=_cityPlayback->status().updates;
     const int wageBefore=city->buildingContext->accounting->wages;
-    requireUI(_cityIndustry.up.enabled&&_cityIndustry.down.enabled,"industry wage buttons unavailable");
+    requireUI(_cityIndustry.up.enabled&&_cityIndustry.down.enabled&&
+        [game_lab::cityWageBand(30) isEqualToString:@"普通"]&&[game_lab::cityWageBand(34) isEqualToString:@"高"]&&
+        ((ImperialChromeButton*)_cityIndustry.down).faceArt&&((ImperialChromeButton*)_cityIndustry.up).faceArt,
+        "industry wage buttons or wage bands unavailable");
     [self captureWindowPNG:@"industry_wages.png"];
     [self clickButton:_cityIndustry.up];
     city=_originalMapSurface->cityPlaybackState();expected=game_lab::cityIndustryReading(city);
@@ -8734,7 +8803,7 @@ int main(int argc,char** argv) {
             }
             if(argc==4&&std::string(argv[1])=="--homage-world"){
                 [harness exerciseHomage:[NSString stringWithUTF8String:argv[2]]
-                    empty:[NSString stringWithUTF8String:argv[3]]];return 0;
+                    mill:[NSString stringWithUTF8String:argv[3]]];return 0;
             }
             if(argc==4&&std::string(argv[1])=="--agriculture-world"){
                 [harness exerciseAgricultureWorld:[NSString stringWithUTF8String:argv[2]]

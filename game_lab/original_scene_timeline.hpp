@@ -53,7 +53,7 @@ struct OriginalCombinedProcessInputs {
     std::optional<bool> landTraderDispatch; //explicit 5DC0AC land-caravan opt-in
     std::optional<bool> monthlyRolloverHypotheses;
     std::optional<bool> savedFlameAnimationFromCell; //process-only flame+16C; strict loads withhold
-    std::optional<bool> savedRuinRoadIdentity; //saved ruin owner probe; strict loads withhold
+    std::optional<bool> savedRuinRoadIdentity; // legacy v2 field retained for wire compatibility
     std::optional<std::array<uint8_t,22>> diplomacyShortRoutes; // PAK-bound minimum travel; zero means unknown.
 };
 struct OriginalCombinedBuilding {
@@ -505,6 +505,20 @@ inline bool originalBindResourceImageBases(OriginalBuildingUpdateContext::Resour
     }
     growth.imageBases=std::move(bases);return true;
 }
+// DATA1024 well 7B5EB4, herbalist 7B6114, clay pit 7BCA9C,
+// kiln 7BFC2C, ruin 51C9A0 and music school 7ACEDC
+// share +84=51CE50 with towers, stoneworks and smelters. The wrapper
+// refreshes road access through 426DF0 and promotes the pending record.
+inline bool originalPendingRoadActivation(unsigned type,unsigned alive){
+    return alive==3&&(type==35||type==36||type==38||type==40||type==43||type==72||type==124||type==161||type==207||type==211);
+}
+// A road added while paused can change an existing lodge's entrance
+// and connect an existing school before the first scheduled road pass.
+// DATA1024 Xia III, first update after extending the school spur.
+inline bool originalLoadServiceRoad(unsigned type,unsigned alive){
+    return originalPendingRoadActivation(type,alive)||
+        (alive==1&&(type==33||type==211));
+}
 // Complete saved city services are shared, not independently replayed for each
 // record. Archive/model inputs are supplied by the caller; no file/environment IO.
 inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,const OriginalBuildingProfile& profile,
@@ -602,7 +616,6 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
         const auto distance=entry>=0?originalBuildingRoadDistances(c.movement->cells,uint32_t(entry)):std::nullopt;
         const auto ranked=originalBuildingRankedRoadNetworks(c.roadNetworks);
         if(distance&&ranked){roads.emplace();roads->cropBase=*c.cropBase;roads->terrain=scene.rebuiltMovementTerrain;
-            roads->savedRuinRoadIdentity=city.process.savedRuinRoadIdentity==true;
             roads->distance=*distance;roads->owners=ground.owner;roads->networks=c.roadNetworks;roads->rankedNetworks=*ranked;roads->ownerTypes=profile.slotTypes;
             for(const auto& e:city.buildings){const auto& stall=e.second.state;
                 if(stall.building.type!=71||!stall.inputs.parentSlot)continue;
@@ -616,13 +629,11 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
             c.roadRefreshOrdinaryExit=exit>=0&&exit<51984&&distance->at(size_t(exit))!=0;}}
     for(auto& e:city.buildings){auto& b=e.second;const auto& f=b.state.building;
         const bool loadMonument=(f.type==83||f.type==94)&&(b.state.inputs.alive==1||b.state.inputs.alive==3);
-        // Pending stoneworks (7B75E0), smelters and inspector towers share load method +84,
-        // 51CE50, which calls 426DF0 to refresh the road and activate them.
         // Warehouse54 directly dispatches 426DF0 at +84. Unlike the
         // 51CE50 tower/smelter wrapper it returns the road result; 426DF0
         // itself does not promote its alive byte.
         const bool loadWarehouse=f.type==54 && b.state.inputs.alive==3;
-        const bool loadRoad=loadMonument || loadWarehouse || ((f.type==36 || f.type==38 || f.type==40 || f.type==124) && b.state.inputs.alive==3);
+        const bool loadRoad=loadMonument || loadWarehouse || originalLoadServiceRoad(f.type,b.state.inputs.alive);
         if(loadRoad&&!roads)return false;
         c.buildings->emplace(e.first,f);
         if(b.state.production)c.productionInputs->emplace(e.first,*b.state.production);
@@ -646,7 +657,12 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
                 access=adjacent;
             }
             if(!access)return false;
-            if(loadRoad){
+            // House +84=518A50 publishes an adjacent entrance on an
+            // empty new plot without writing an industrial network. Keep
+            // the existing five-miss removal path for disconnected lots.
+            const bool connectPlot=originalBuildingIsHouse(f.type)&&b.state.inputs.alive==3&&
+                !b.state.inputs.residents&&access->selected&&access->distance;
+            if(loadRoad||connectPlot){
                 // SAV post-load 534EBA -> 4ACFC0 -> virtual +84 = 426DF0
                 // clears road coordinates before the probe; 426DFD clears distance.
                 if(!city.figures.buildings)return false;
@@ -658,7 +674,7 @@ inline bool originalCombinedBindBuildingServices(OriginalCombinedState& city,con
                 if(!loadWarehouse)link.alive=input.alive=1;
                 link.roadDistance=input.distance=originalBuildingSignedWord(access->distance);
                 link.roadX=input.roadX=access->x;link.roadY=input.roadY=access->y;
-                if(access->selected){
+                if(access->selected&&!connectPlot){
                     if(!access->network)return false;
                     link.category=input.network=*access->network;
                 }
@@ -777,7 +793,7 @@ inline std::string originalCombinedSyncBuildings(OriginalCombinedState& city){
             if(link.delegatedCount)data.at(0x5c-4)=*link.delegatedCount;
             if(link.quarryCartCount)data.at(0x5d-4)=*link.quarryCartCount;
             if((link.type==71||link.type==75)&&link.entertainment)for(unsigned n=0;n<3;++n)data.at(0x5d-4+n)=link.entertainment->at(n);
-            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==125||originalCropHold(link.type))
+            if(link.type==53||link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==125||originalCropHold(link.type))
                 for(unsigned n=0;n<2;++n){const uint16_t id=uint16_t(link.secondaryFigures[n]);data.at(0x6a-4+2*n)=uint8_t(id);data.at(0x6b-4+2*n)=uint8_t(id>>8);}}
         if(!s.inputs.house)continue;
         if(!link.religion||!link.entertainment||!link.herbalist||!link.waterService||!link.houseGoods||!link.foodQuality)
@@ -1554,7 +1570,7 @@ inline std::string originalCombinedBuildingPhase(OriginalCombinedState& city,con
             if(link.delegatedCount||link.type==38)link.delegatedCount=data.at(0x5c-4);
             if(link.quarryCartCount)link.quarryCartCount=data.at(0x5d-4);
             if((link.type==71||link.type==75)&&link.entertainment)for(unsigned n=0;n<3;++n)link.entertainment->at(n)=data.at(0x5d-4+n);
-            if(link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==125||originalCropHold(link.type))
+            if(link.type==53||link.type==54||link.type==58||link.type==59||link.type==60||link.type==71||link.type==124||link.type==125||originalCropHold(link.type))
                 for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+0x6a-4+2*n);}}
     // Prepare only the crop fields whose harvest countdown expires in the
     // following figure pass; their inputs are owned by the building context.

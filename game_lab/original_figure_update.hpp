@@ -295,7 +295,9 @@ inline std::optional<OriginalFigurePassability> originalFigureMovementPassabilit
                         model->second[row->part]!=9)return std::nullopt;
                     if(!row->phase)mask=0x20;
                 }
-            }else if(type!=94&&!originalFigureBuildingPassThroughFalse(type))return std::nullopt;
+            // HYPOTHESIS(saved-pottery-stall-mask): a pottery stall
+            // occupies the same solid 2x2 market pad as food and hemp.
+            }else if(type!=94&&type!=65&&!originalFigureBuildingPassThroughFalse(type))return std::nullopt;
             else if(type==0x7e)mask=4;
             else if(originalFigureCropFieldType(type))mask=0x10; //4C11B0
             else mask=t&0x1000?0x4000:2;
@@ -979,7 +981,8 @@ inline bool originalFigureValidateNextDirection(OriginalFigure& f,const Original
     if(f.direction>7)return true;
     constexpr int delta[]={-228,-227,1,229,228,227,-1,-229};const int64_t cell=int64_t(f.cell)+delta[f.direction];
     if(cell<0||cell>=51984||context.terrain.size()!=51984||context.movementMasks.size()!=51984||f.effectDraw||
-        (f.type>=58&&f.type<=62)||f.type==78||f.type==79)return false;
+        (f.type>=58&&f.type<=62)||f.type==78||
+        (f.type==79&&(!originalSavedNuWa(f)||f.action!=6||f.movementMode!=3)))return false;
     const auto mask=context.movementMasks[size_t(cell)];
     const auto terrain=context.terrain[size_t(cell)];const auto t=terrain&0xaffeef5fu;
     if(f.movementMode==19){ // 4E8CE1 -> 5221C0; 4E90E5 always tests terrain bit100.
@@ -1202,6 +1205,9 @@ inline bool originalFigureWatchOpponent(unsigned type){return type>=15 && type<=
 inline bool originalFigureWatchPair(unsigned first,unsigned second){
     return (first==29&&originalFigureWatchOpponent(second))||(second==29&&originalFigureWatchOpponent(first));
 }
+inline bool originalFigureHunterMuggerPair(unsigned first,unsigned second){
+    return (first==40&&second==15)||(first==15&&second==40);
+}
 inline bool originalFigureSalamanderPheasantPair(unsigned first,unsigned second){
     return (first==72&&second==76)||(first==76&&second==72);
 }
@@ -1240,7 +1246,7 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
     const int64_t cell=int64_t(f.cell)+dx[f.direction]+228*dy[f.direction];
     if(cell<0||cell>=51984)return OriginalFigureUpdateStatus::CellContext;
     if((f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&(f.type<14||f.type>17)&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=23&&f.type!=24&&f.type!=26&&
-         f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=46&&f.type!=47&&!originalFigureWildlifeType(f.type)&&f.type!=80&&f.type!=81&&f.type!=82))
+         f.type!=27&&f.type!=28&&f.type!=29&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=39&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=46&&f.type!=47&&!originalFigureWildlifeType(f.type)&&!originalSavedNuWa(f)&&f.type!=80&&f.type!=81&&f.type!=82))
         return OriginalFigureUpdateStatus::MovementHeight;
     auto next=f;next.priorX=f.x;next.priorY=f.y;
     next.x=originalFigureWord(int(f.x)+dx[f.direction]);next.y=originalFigureWord(int(f.y)+dy[f.direction]);
@@ -1290,10 +1296,10 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     model->second[0]>=0&&model->second[0]<=2&&otherModel->second[0]==6)continue; //84E578 rows0..2,col6=0 after Hunter attack qualification.
                 if(next.type==76&&other.type==40&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     model->second[0]==6&&otherModel->second[0]>=0&&otherModel->second[0]<=2)continue; //4E53DE/4E54D0: row6,columns0..2=0.
-                // 4E5340 reads relation row1,column0 as zero for the
-                // immigrant or market peddler crossing a projectile. None
-                // of these types has a 4E5958 pair callback.
-                if((next.type==11||next.type==23)&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
+                // 4E5340 reads relation row 1, column 0 as zero. The
+                // immigrant, peddler and inspector have no 4E5958
+                // special-pair callback for a hunter's projectile.
+                if((next.type==11||next.type==23||next.type==39)&&other.type==54&&model!=context.models.end()&&otherModel!=context.models.end()&&
                    model->second[0]==1&&otherModel->second[0]==0)continue;
                 const auto ordinary=[](unsigned type){switch(type){case 10:case 11:case 12:case 13:case 14:case 19:case 20:case 21:case 22:case 23:case 24:case 25:case 26:
                     case 27:case 28:case 29:case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 44:case 45:case 47:case 80:case 81:case 82:return true;default:return false;}};
@@ -1314,18 +1320,23 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                     //then decides (category4 against guard category2 is1).
                     if(victim.type!=29&&victim.type!=38){
                         if(victim.type>=14&&victim.type<=17)continue; // 5F09F0 excludes offenders
-                        if(!ordinary(victim.type)||civilianCategory<0||civilianCategory>1||
-                           victim.alive!=1)return OriginalFigureUpdateStatus::CellCombat;
-                        if(!context.services)return OriginalFigureUpdateStatus::CellCombat;
-                        if(originalFigureRandomNext(*context.services)&3)continue;
-                        ++context.services->muggings[0];
-                        ++context.services->muggings[1];
-                        victim.action=4;
-                        mugger.action=8;
-                        mugger.counter=20;
-                        mugger.target=int16_t(victim.slot); // 4EBA80
-                        victim.flags120|=2;
-                        break;
+                        // 5F09C0 excludes guards and type 38, not hunters.
+                        // A failed 5F0900 roll falls through at 4E59A4 to
+                        // the hostile 4/2 relation for a hunter (40).
+                        const bool hunter=victim.type==40&&civilianCategory==2;
+                        if(!ordinary(victim.type)||civilianCategory<0||(civilianCategory>1&&!hunter)||
+                           victim.alive!=1||!context.services)return OriginalFigureUpdateStatus::CellCombat;
+                        if(!(originalFigureRandomNext(*context.services)&3)){
+                            ++context.services->muggings[0];
+                            ++context.services->muggings[1];
+                            victim.action=4;
+                            mugger.action=8;
+                            mugger.counter=20;
+                            mugger.target=int16_t(victim.slot); // 4EBA80
+                            victim.flags120|=2;
+                            break;
+                        }
+                        if(!hunter)continue;
                     }
                 }
                 // 84E578 rows 0/1/4: civilians and other offenders are
@@ -1349,14 +1360,21 @@ inline OriginalFigureUpdateStatus originalFigureCrossCell(OriginalFigure& f,Orig
                 if(model!=context.models.end()&&otherModel!=context.models.end()&&
                     ((ordinary(next.type)&&other.type==71&&other.action!=5&&model->second[0]>=1&&model->second[0]<=2&&otherModel->second[0]==5)||
                      (next.type==71&&next.action!=5&&ordinary(other.type)&&model->second[0]==5&&otherModel->second[0]>=0&&otherModel->second[0]<=2)))continue;
+                // HYPOTHESIS(saved-nuwa-patrol): the visitor shares streets
+                // with ordinary civilians without starting a battle.
+                if(model!=context.models.end()&&otherModel!=context.models.end()&&
+                   ((originalSavedNuWa(next)&&ordinary(other.type)&&otherModel->second[0]>=0&&otherModel->second[0]<=2)||
+                    (originalSavedNuWa(other)&&ordinary(next.type)&&model->second[0]>=0&&model->second[0]<=2)))continue;
                 //84E578+12*category+other: rows1/2 columns0/1/2 are0.
                 // These types have none of4E57A0's special-pair callbacks or
                 //4E5340's animal qualifications; zero relation has no writes.
                 if(ordinary(next.type)&&ordinary(other.type)&&model!=context.models.end()&&otherModel!=context.models.end()&&
                     (model->second[0]==1||model->second[0]==2)&&otherModel->second[0]>=0&&otherModel->second[0]<=2)continue;
                 // 84E5AA and 84E594 are the reciprocal category 4/2 relation bytes.
-                if(!originalFigureWatchPair(next.type,other.type)||model==context.models.end()||otherModel==context.models.end()||
-                   model->second[0]!=(next.type==29?2:4)||otherModel->second[0]!=(other.type==29?2:4)){
+                if((!originalFigureWatchPair(next.type,other.type)&&!originalFigureHunterMuggerPair(next.type,other.type))||
+                   model==context.models.end()||otherModel==context.models.end()||
+                   model->second[0]!=(originalFigureWatchOpponent(next.type)?4:2)||
+                   otherModel->second[0]!=(originalFigureWatchOpponent(other.type)?4:2)){
                     return OriginalFigureUpdateStatus::CellCombat;}
                 if(other.alive!=1||other.action==4)continue;
                 if(other.action==5&&other.attackerCount>=2)continue; //4E59A4 clears the relation
@@ -1412,7 +1430,7 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
             //0x4EACD0: table service category-1 means no service-grid write.
             // A present owner needs the cited zero-return virtual chain below.
             if((f.type>=14&&f.type<=17)||f.type==27||f.type==39||f.type==29||f.type==28||f.type==23||f.type==30||f.type==31||f.type==32||f.type==33||f.type==34||f.type==35||f.type==36){if(!originalFigureEntertainmentSegment(f,*context))return {OriginalFigureUpdateStatus::SegmentService,{}};}
-            else if(f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&!originalFigureWildlifeType(f.type)&&f.type!=80&&f.type!=81&&f.type!=82)
+            else if(f.type!=10&&f.type!=11&&f.type!=12&&f.type!=13&&f.type!=19&&f.type!=20&&f.type!=21&&f.type!=22&&f.type!=24&&f.type!=26&&f.type!=40&&f.type!=41&&f.type!=42&&f.type!=44&&f.type!=45&&f.type!=47&&!originalFigureWildlifeType(f.type)&&!originalSavedNuWa(f)&&f.type!=80&&f.type!=81&&f.type!=82)
                 return {OriginalFigureUpdateStatus::SegmentService,{}};
             if(f.owner&&(f.type<14||f.type>17)&&f.type!=27&&f.type!=39&&f.type!=29&&f.type!=28&&f.type!=23&&f.type!=30&&f.type!=31&&f.type!=32&&f.type!=34&&f.type!=35&&f.type!=36&&f.type!=26){if(!context->buildings)return {OriginalFigureUpdateStatus::SegmentService,{}};
                 const auto owner=context->buildings->find(size_t(f.owner));
@@ -1441,6 +1459,9 @@ inline OriginalFigureMovement originalFigureFollowRouteInContext(const OriginalF
                     // base whose +28/+2C pair is the ordinary 429DF0/42A210,
                     // so its fish cart crosses segments like 36/40 carts.
                     !(f.type==19&&owner->second.type==31)&&
+                    // HYPOTHESIS(saved-nuwa-patrol): a visiting hero
+                    // does not run a priest's service hook at each corner.
+                    !(originalSavedNuWa(f)&&owner->second.type==214)&&
                     // Lacquerware maker 5F5010 installs 7BF6C4: +28 is
                     // 429DF0 and +2C is the zero-return 42A210.
                     !(f.type==19&&owner->second.type==44)&&
@@ -1776,7 +1797,9 @@ inline std::optional<int> originalFigureInitialRoamDirection(OriginalFigure& f,O
         return -1;}
     if(context.randomByte.size()!=51984||f.cell>=51984)return std::nullopt;
     f.direction=uint8_t((context.randomByte[f.cell]+f.roamTurns)&6);
-    if(roads[f.direction]&&f.direction!=reverse)return int(f.direction);
+    // 4E6958 jumps to the -1 return at 4E6A58 for a valid first
+    // random turn. Keep +19 but skip the +38 and home target writes.
+    if(roads[f.direction]&&f.direction!=reverse)return -1;
     f.roamCountdown=uint8_t(f.roamCountdown-1);
     if(int8_t(f.roamCountdown)<=0){if(!originalFigureRoamTargetTurn(f,context))return std::nullopt;reverse=-1;}
     for(unsigned attempt=0;attempt<5;++attempt){if(roads[f.direction]&&f.direction!=reverse)return int(f.direction);
@@ -1894,6 +1917,7 @@ inline void originalFigureCorpseCountdown(OriginalFigure& f){
 }
 // These owners use the 426D80 road probe and leave the supplied cell
 // offset intact. This includes Laborers' Camp 7B4FF8 and Palace 7B887C.
+// The saved ruin table 7B65E4 has the same +D0 entry as housing.
 inline bool originalRoadOwnerKeepsOffset(uint16_t type){
     if(originalDynastyExtra(type))return true;
     switch(type){
@@ -1901,7 +1925,7 @@ inline bool originalRoadOwnerKeepsOffset(uint16_t type){
     case 11:case 12:case 13:case 14:case 15:case 16:case 17:
     case 28:case 33:case 35:case 36:case 38:case 40:case 43:case 44:case 47:
     case 52:case 53:case 54:case 58:case 62:case 65:case 66:case 67:case 68:case 69:
-    case 71:case 72:case 82:case 83:case 94:case 119:case 122:case 124:case 125:case 127:
+    case 71:case 72:case 82:case 83:case 94:case 119:case 122:case 124:case 125:case 127:case 161:
     case 192:case 193:case 194:case 195:case 196:case 197:case 198:case 199:
     case 207:case 208:case 209:case 211:case 212:case 214:case 215:case 219:
     case 56:case 110:case 130:case 203:case 210:case 232:case 233:case 235:case 236:case 239:return true;
@@ -1944,7 +1968,7 @@ inline std::optional<std::optional<std::pair<int16_t,int16_t>>> originalFigureRa
                     // 426D8D returns -1 while preserving the zero offset.
                     // Ruins (7B65E4) and all housing tiers (7ABA38+D0)
                     // also leave the input cell unchanged.
-                    if(type!=60&&!originalRoadOwnerKeepsOffset(type)&&type!=126&&type!=231&&type!=161)return std::nullopt;}
+                    if(type!=60&&!originalRoadOwnerKeepsOffset(type)&&type!=126&&type!=231)return std::nullopt;}
                 if((context.terrain[cell]&0x44)!=0x40)continue;int rank=11;
                 for(size_t n=0;n<std::min<size_t>(5,labels.size());++n)if(labels[n]==context.roadNetworks[cell]){rank=int(n);break;}
                 if(rank<best){best=rank;selected=std::make_pair(int16_t(targetX),int16_t(targetY));}}
@@ -1970,6 +1994,18 @@ inline bool originalFigureWriteWalkingImage(OriginalFigure& f,uint32_t code,
     if(image>>14!=group->first>>14||(image&0x3fff)>=archives.at(code>>9)->sprites.size())return false;
     f.image=uint32_t(image);return true;
 }
+
+// Xia III has two saved action-6 poses. At rest the saved walking frame
+// can be nonzero, but the standing group has only one directional frame.
+inline bool originalSavedNuWaPose(OriginalFigure& f,const std::map<uint32_t,const SG3Archive*>& archives,
+        unsigned view,bool advance){
+    if(!originalSavedNuWa(f)||f.action!=6||f.freeMovement||f.movementMode!=3)return false;
+    const bool resting=!f.route&&f.x==f.destinationX&&f.y==f.destinationY;
+    if(!resting)return originalFigureWriteWalkingImage(f,0x3401,archives,view,advance);
+    auto pose=f;pose.frame=0;
+    if(!originalFigureWriteWalkingImage(pose,0x3402,archives,view))return false;
+    f.image=pose.image;return true;
+}
 // Migrants use the signed counter directly as a sprite offset from the group base.
 inline bool originalFigureWriteMigrantDeathImage(OriginalFigure& f,uint32_t code,const std::map<uint32_t,const SG3Archive*>& archives){
     const auto group=originalFigureImageGroup(code,archives);
@@ -1988,7 +2024,11 @@ inline bool originalFigureWriteDeathImage(OriginalFigure& f,uint32_t code,const 
 }
 inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const OriginalFigure& f,
     const OriginalFigureUpdateContext& before,OriginalFigureUpdateContext& after){
-    after.figures.at(f.slot)=f;
+    auto& published=after.figures.at(f.slot);
+    published=f;
+    // Figure7 +41 is one byte. Buyers and companions advance its walk
+    // progress view. A bound market record also verifies the effect view.
+    if(f.type==24||f.type==25)published.effectFrame=f.progress;
     auto priorIt=before.figures.begin();
     for(const auto& entry:after.figures){while(priorIt!=before.figures.end()&&priorIt->first<entry.first)++priorIt;
         // Both pools are ordered; retain at()'s refusal if a key is missing.
@@ -2021,7 +2061,7 @@ inline void originalFigurePublishWrites(OriginalFigureFirstUpdate& out,const Ori
     out.palaceTimberReady=after.palaceTimberReady;
     if(after.inspectorFireFields!=before.inspectorFireFields)out.inspectorFireFields=after.inspectorFireFields;
     if(after.buildingBurning!=before.buildingBurning)out.buildingBurning=after.buildingBurning;
-    out.state=f;out.status=OriginalFigureUpdateStatus::Computed;
+    out.state=published;out.status=OriginalFigureUpdateStatus::Computed;
 }
 // Equivalent publication when the update changed only its own figure.
 inline void originalFigurePublishUnchanged(OriginalFigureFirstUpdate& out,const OriginalFigure& f,const OriginalFigureUpdateContext& c){
@@ -2914,11 +2954,16 @@ inline OriginalFigureFirstUpdate originalGoodsFirstUpdate(const OriginalFigure& 
         if(destination==local.buildings->end())return out;
         auto& target=destination->second;
         const bool maker=outboundStation&&target.type==44&&f.subtype==14;
+        // HYPOTHESIS(station-food-to-mill): a saved Xia IV station
+        // cart carries 300 rice to a mill. Use its food-only +154
+        // callback after the same wait as a warehouse delivery.
+        const bool mill=!f.resource&&target.type==53&&originalStorageGetResource(target.type,f.subtype)&&
+            local.buildings->at(size_t(f.owner)).type==58;
         // HYPOTHESIS(alternate-depot-cart-delivery): the alternate supplier
         // search also selects trade depots. Use their existing +154 storage
         // callback, including its separate trade pool, at the same wait
         // boundary. Compare the first original export cart rerouted between depots.
-        if(target.type!=0x36&&!originalBuildingTradingDepot(target.type)&&!maker)return out;
+        if(target.type!=0x36&&!originalBuildingTradingDepot(target.type)&&!maker&&!mill)return out;
         f.counter=originalFigureWord(int(f.counter)+1);f.frame=0;
         if(f.counter>4){
             if(jadeStation&&(local.goods->unavailable[17]||!originalStationWarehouseReady(target,*local.goods,
@@ -4744,6 +4789,7 @@ inline OriginalFigureFirstUpdate originalIronMinerFirstUpdate(const OriginalFigu
     if(!originalFigureWriteWalkingImage(f,0x4c30,archives,context->view,false,false)){out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
     originalFigurePublishWrites(out,f,*context,local);return out;
 }
+inline bool originalFigureMeleeStep(OriginalFigure&,OriginalFigureUpdateContext&,uint32_t);
 inline OriginalFigureFirstUpdate originalHunterFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d2f10;out.status=OriginalFigureUpdateStatus::CombatRouteAndTarget;
@@ -4752,7 +4798,17 @@ inline OriginalFigureFirstUpdate originalHunterFirstUpdate(const OriginalFigure&
     if(owner==context->buildings->end()||(owner->second.alive!=1&&owner->second.alive!=3))return out;
     OriginalFigureCandidate candidate(*context);auto& local=candidate.get();auto f=saved;f.image=f.secondaryImage=0;f.movementMode=3;f.freeMovement=f.hidden=0;
     uint32_t code=0;
-    if(f.action==6){f.counter=originalFigureWord(int(f.counter)-1);f.direction=f.previousDirection;
+    // 4D2FB3/4D2FC7 use the common melee and death updates. 4D355A
+    // selects an image using the action *after* the update. When the
+    // hunt resumes it uses the walking frame until the next prey check.
+    if(f.action==4||f.action==5){
+        if(f.action==4)originalFigureCorpseCountdown(f);
+        else if(!originalFigureMeleeStep(f,local,terrainFlags))return out;
+        code=f.action==5||f.action==13||f.action==16?0x4ec0:f.action==7?0x4ebf:f.action==10?0x4ec2:0x4ebe;
+        if(!(f.action==4?originalFigureWriteDeathImage(f,0x4ec3,archives):
+             originalFigureWriteWalkingImage(f,code,archives,context->view,true,true,true))){
+            out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
+    }else if(f.action==6){f.counter=originalFigureWord(int(f.counter)-1);f.direction=f.previousDirection;
         if(f.counter<=0){const auto prey=originalFigureHunterPrey(f,local);if(!prey)return out;
             if(*prey){auto& p=local.figures.at(*prey);f.destinationX=p.x;f.destinationY=p.y;f.target=int16_t(*prey);p.flags120|=2;p.linkedBuilding=unsigned(f.owner);f.action=7;}
             else {f.action=11;f.destinationX=owner->second.roadX;f.destinationY=owner->second.roadY;
@@ -4843,7 +4899,7 @@ inline OriginalFigureFirstUpdate originalHunterFirstUpdate(const OriginalFigure&
 // 4EA090/4EA1D0's sound calls do not advance saved/CRT RNG or alter figures.
 inline bool originalFigureMeleeHit(OriginalFigure& attacker,OriginalFigure& defender,OriginalFigureUpdateContext& context){
     const bool wildlife=originalFigureSalamanderPheasantPair(attacker.type,defender.type);
-    if((!originalFigureWatchPair(attacker.type,defender.type)&&!wildlife)||
+    if((!originalFigureWatchPair(attacker.type,defender.type)&&!originalFigureHunterMuggerPair(attacker.type,defender.type)&&!wildlife)||
         attacker.alive!=1||defender.alive!=1||
         !context.soundEffectsEnabled||!context.services)return false;
     if(wildlife){
@@ -4985,6 +5041,14 @@ inline std::optional<size_t> originalFigureSupplierCrop(const OriginalFigure& f,
     return size_t(0);
 }
 enum class OriginalMarketPickup {Unsupported,Completed,ClockMismatch};
+// An empty second mill cannot participate in the supplier choice.
+// Preserve strict handling of unknown inventory and competing suppliers.
+inline bool originalPotentialFoodMill(const OriginalFigureBuildingLink& m){
+    return m.type==53&&(m.alive==1||m.alive==3)&&(!m.storage||
+        std::any_of(m.storage->begin(),m.storage->end(),[](const auto& bay){
+            return bay.resource>=1&&bay.resource<=9&&bay.amount;
+        }));
+}
 inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,OriginalFigureUpdateContext& c){
     if(!c.buildings||!c.goods||!c.services||!c.services->allocationSerial||!c.speechCounters||!c.speechCounts||
         !c.stallParents.count(size_t(f.owner))||f.marketPickupCount||f.marketPickupAmounts[0]||f.threat!=0||
@@ -4996,7 +5060,7 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
         !market->second.marketFoodGrade||!market->second.marketStorage||
         !source->second.storage||!market->second.storagePolicy||*market->second.storagePolicy>=c.goods->policies.size())return OriginalMarketPickup::Unsupported;
     // HYPOTHESIS(common-market-food-floor): manual p.62 and default pairs
-    // (1,3)/(1,5). Only admit raised floors at a single live unseasoned
+    // (1,3)/(1,5). Only admit raised floors at a single stocked unseasoned
     // mill. Do not rank alternative mills or change grand-market orders.
     const int minimum=*market->second.marketFoodGrade;
     // HYPOTHESIS(common-market-food-cap): the desired grade is a ceiling,
@@ -5005,7 +5069,7 @@ inline OriginalMarketPickup originalFigureMarketFoodPickup(OriginalFigure& f,Ori
     if(minimum<1||minimum>desired)return OriginalMarketPickup::Unsupported;
     if((minimum!=1||desired<3)&&(market->second.type!=59||source->second.alive!=1||
         std::any_of(c.buildings->begin(),c.buildings->end(),[&](const auto& row){
-            return row.first!=source->first&&row.second.type==53&&(row.second.alive==1||row.second.alive==3);
+            return row.first!=source->first&&originalPotentialFoodMill(row.second);
         })))return OriginalMarketPickup::Unsupported;
     // Without either seasoning, 5558D0 uses the basic-food totals from
     // 555E40. Grade five always requires at least one seasoning.
@@ -5179,11 +5243,22 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
     }else {
         // HYPOTHESIS(stall-companion-credit): 4D2AF9 -> 541760 credits
         // the reserved bay; compare full/partial-capacity handling in-game.
-        if(context->stallFoodPickupEmptyHypothesis!=true||!local.stallParents.count(size_t(f.owner))||
+        if(!local.stallParents.count(size_t(f.owner))||
            !((f.resource==28&&f.subtype>=1&&f.subtype<=4)||((f.resource==13||f.resource==19||f.resource==22||f.resource==23||f.resource==24||f.resource==25)&&f.subtype==0)))return out;
         auto market=local.buildings->find(local.stallParents.at(size_t(f.owner)));
         if(market==local.buildings->end()||(market->second.type!=59&&market->second.type!=60)||
             !market->second.marketStorage||!market->second.marketGoods)return out;
+        // DATA1024 Xia III: after the returning buyer retires, its ramie
+        // companion credits an existing bay on the following update.
+        // Keep the speculative missing-bay and food paths out of strict play.
+        if(context->stallFoodPickupEmptyHypothesis!=true){
+            const auto stall=local.buildings->find(size_t(f.owner));
+            if(deliverAfterLoss||lead.alive==1||f.resource!=19||market->second.type!=59||
+               stall==local.buildings->end()||stall->second.type!=67||stall->second.alive!=1)return out;
+            const auto& bays=*market->second.marketStorage;
+            const auto reserved=std::find_if(bays.begin(),bays.end(),[](const auto& bay){return bay.resource==19;});
+            if(reserved==bays.end()||!reserved->amount||reserved->capacity!=400||reserved->amount>300)return out;
+        }
         unsigned foodStock=0;int foodQuality=0;
         if(f.resource==28){if(!market->second.marketQuality||*market->second.marketQuality<0||*market->second.marketQuality>100)return out;
             for(const auto& bay:*market->second.marketStorage)if(bay.resource==28){if(bay.amount>10000||foodStock>10000-bay.amount)return out;foodStock+=bay.amount;}
@@ -5192,7 +5267,7 @@ inline OriginalFigureFirstUpdate originalMarketCompanionFirstUpdate(const Origin
             foodQuality=int((uint64_t(*market->second.marketQuality)*foodStock+uint64_t(f.subtype)*20*100+(foodStock+100)/2)/(foodStock+100));}
         // HYPOTHESIS(market-goods-companion-credit): a 100-unit goods
         // companion fills a compatible Market compartment, as for food.
-        bool credited=false;for(auto& bay:*market->second.marketStorage)if(bay.resource==f.resource&&bay.amount+100<=bay.capacity){bay.amount+=100;credited=true;break;}
+        bool credited=false;for(auto& bay:*market->second.marketStorage)if(bay.resource==f.resource&&bay.capacity>=100&&bay.amount<=bay.capacity-100){bay.amount+=100;credited=true;break;}
         if(!credited&&(f.resource==13||f.resource==19||f.resource==22||f.resource==23||f.resource==24||f.resource==25))for(auto& bay:*market->second.marketStorage)if(!bay.resource&&bay.capacity>=100){bay.resource=f.resource;bay.amount=100;credited=true;break;}
         if(!credited)return out;
         if(f.resource==28){
@@ -5683,7 +5758,8 @@ inline bool originalFigureMeleeStep(OriginalFigure& f,OriginalFigureUpdateContex
     auto opponent=c.figures.find(size_t(f.combatOpponent));
     if(f.attackerCount&&opponent==c.figures.end())return false;
     const auto boundPair=[&](const OriginalFigure& other){
-        return originalFigureWatchPair(f.type,other.type)||originalFigureSalamanderPheasantPair(f.type,other.type);
+        return originalFigureWatchPair(f.type,other.type)||originalFigureHunterMuggerPair(f.type,other.type)||
+               originalFigureSalamanderPheasantPair(f.type,other.type);
     };
     const auto fighting=[&](){
         return opponent!=c.figures.end()&&opponent->second.alive==1&&opponent->second.action==5;
@@ -5746,9 +5822,9 @@ inline OriginalFigureFirstUpdate originalServiceFirstUpdate(const OriginalFigure
     const auto owner=context->buildings->find(size_t(saved.owner));const auto model=context->models.find(saved.type);
     if(owner==context->buildings->end()||model==context->models.end()||model->second[15]==INT32_MIN)return out;
     // HYPOTHESIS(well-return-after-collapse): the risk phase can retire a
-    // Well before its returning walker runs. The reciprocal primary still
+    // Well before its patrolling or returning walker runs. The reciprocal primary still
     // identifies its owner, so use the ordinary unlink and route cleanup.
-    if(saved.type==28&&saved.action==2&&owner->second.type==72&&owner->second.alive==4&&
+    if(saved.type==28&&(saved.action==1||saved.action==2)&&owner->second.type==72&&owner->second.alive==4&&
        owner->second.primaryFigure==int(saved.slot)&&context->wellRankedReturn==true){
         OriginalFigureCandidate candidate(*context);
         auto retired=saved;retired.alive=2;
@@ -6876,6 +6952,9 @@ inline bool originalCriminalChooseTarget(OriginalFigure& f,OriginalFigureUpdateC
 // 4C7580 dispatches types 14..17 to 4D0390. 5F04A0 changes a freshly
 // allocated beggar/mugger from action 6 to 1 without target selection.
 // The shared criminal effects at 4EACD0 and home/cleanup paths remain strict.
+inline constexpr uint32_t originalCriminalWalkingGroup(unsigned type){
+    return type==14?0x4c05:type==15?0x4c28:type==16?0x4c4c:0x4c49;
+}
 inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigure& saved,
     const std::map<uint32_t,const SG3Archive*>& archives,const OriginalFigureUpdateContext* context,uint32_t terrainFlags){
     OriginalFigureFirstUpdate out;out.updaterVA=0x4d0390;out.status=OriginalFigureUpdateStatus::CriminalService;
@@ -6979,7 +7058,7 @@ inline OriginalFigureFirstUpdate originalCriminalFirstUpdate(const OriginalFigur
         originalFigurePublishWrites(out,f,*context,local);return out;
     }
     // 4D0530 selects the next image group for attacking and incident actions.
-    const uint32_t walking=f.type==14?0x4c05:f.type==15?0x4c28:f.type==16?0x4c4c:0x4c49;
+    const uint32_t walking=originalCriminalWalkingGroup(f.type);
     const uint32_t code=walking+unsigned(f.type!=14&&(f.action==5||f.action==8||f.action==10));
     if(!originalFigureWriteWalkingImage(f,code,archives,context->view,true,false,true)){
         out.status=OriginalFigureUpdateStatus::MissingGroup;return out;}
@@ -6996,6 +7075,8 @@ inline bool originalFigureCanRunVirtual(const OriginalFigure& f){
     // 4CAC59 selects a migrant's action-7 road step even after a later
     // slot marked it for removal. The pool tests alive after the call.
     if(f.alive==2&&f.type==13&&f.action==7)return true;
+    // 4D049D can mark a later hunter; 4D2FC7 still runs before removal.
+    if(f.alive==2&&f.type==40&&f.action==4)return true;
     return f.alive==1 || (f.alive==2 &&
         (f.type==19&&f.action==6&&f.age>19584&&f.delivery==0&&f.counter<30)) || (f.alive==2 &&
         (originalFigureWildlifeType(f.type) || f.type==47 || (f.type==10&&f.subtype==100&&f.action==11) || (f.action==4 && ((f.type>=10&&f.type<=13) || f.type==19 || f.type==20 || f.type==21 || f.type==22 || f.type==23 || f.type==24 || f.type==25 || f.type==26 || f.type==27 || f.type==28 || f.type==30 || f.type==31 || f.type==32 || f.type==34 || f.type==35 || f.type==36 || f.type==39 || f.type==41 || (f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary) || f.type==45 || f.type==80))));
@@ -7008,6 +7089,42 @@ inline OriginalFigureFirstUpdate originalFigureFirstUpdate(const OriginalFigure&
     if(saved.type!=76&&originalFigureWildlifeType(saved.type))return originalRegionalWildlifeUpdate(saved,archives,context,terrainFlags);
     if(saved.runtimeClass==OriginalFigureClass::Pheasant)return originalPheasantFirstUpdate(saved,archives,context,terrainFlags);
     if(saved.runtimeClass==OriginalFigureClass::Emissary)return originalTradeEmissaryFirstUpdate(saved,archives,context,terrainFlags);
+    if(originalSavedShrineEffect(saved)&&context&&archives.count(26)){
+        const auto group=originalFigureImageGroup(0x1c5e,archives);
+        if(!group||saved.image!=group->first+saved.frame)return out;
+        auto f=saved;f.frame=uint8_t((f.frame+1)%8);f.image=group->first+f.frame;
+        out.state=f;out.status=OriginalFigureUpdateStatus::Computed;return out;
+    }
+    if(originalSavedNuWa(saved)&&context){
+        // HYPOTHESIS(saved-nuwa-patrol): ALL HEROES row 0 speed is 8.
+        // The December visitor stayed at her shrine through age 95, then
+        // walked 29 substeps towards the next shrine by age 126. Repeat
+        // that initial wait when choosing another staffed shrine.
+        OriginalFigureCandidate candidate(*context);auto& local=candidate.get();
+        auto f=saved;
+        if(!f.route&&f.x==f.destinationX&&f.y==f.destinationY&&f.age%105==0&&
+           local.buildings&&local.cropBase){
+            const OriginalFigureBuildingLink* next=nullptr;
+            for(const auto& [slot,b]:*local.buildings){
+                if(b.type!=214||b.alive!=1||!b.workers||!b.roadDistance||
+                   (b.roadX==f.x&&b.roadY==f.y))continue;
+                if(!next)next=&b;
+                if(slot>size_t(f.owner)){next=&b;break;}
+            }
+            if(next){
+                f.destinationX=next->roadX;f.destinationY=next->roadY;
+                f.destinationCell=uint32_t(int64_t(*local.cropBase)+f.destinationX+228LL*f.destinationY);
+            }
+        }
+        const bool moving=f.route||f.x!=f.destinationX||f.y!=f.destinationY;
+        if(moving){
+            const auto move=originalFigureFollowRouteCandidate(f,8,terrainFlags,local);
+            if(!move.state){out.status=move.status;return out;}
+            f=*move.state;
+        }
+        if(!originalSavedNuWaPose(f,archives,context->view,moving))return out;
+        originalFigurePublishWrites(out,f,*context,local);return out;
+    }
     if(saved.runtimeClass!=OriginalFigureClass::Figure)return out;
     if(saved.type==2){out.updaterVA=0x4ce000;out.status=OriginalFigureUpdateStatus::EffectState;
         if(!context||!context->buildings||!saved.effectAnimation||!context->animationFlags)return out;
@@ -7189,7 +7306,9 @@ inline bool originalFigureRemoveArrivedWorkerWrites(OriginalFigure& f,OriginalFi
         if(owner->second.type!=0x3a)return false;
         const bool outbound=f.resource==0&&(f.subtype==14||f.subtype==20);
         const bool returnedWithoutRecipient=outbound&&f.action==10&&!f.delivery;
-        if(!returnedWithoutRecipient&&(destination==context.buildings->end()||
+        const bool millReturn=context.stationPartialReturnHypothesis==true&&f.action==9&&!f.amount&&!f.resource&&
+            destination!=context.buildings->end()&&destination->second.type==53&&originalStorageGetResource(53,f.subtype);
+        if(!returnedWithoutRecipient&&!millReturn&&(destination==context.buildings->end()||
            (destination->second.type!=0x36&&!(outbound&&f.action==9&&!f.amount&&f.subtype==14&&destination->second.type==44))))return false;
         for(auto& slot:owner->second.cargoFigures)if(slot==int(f.slot))slot=0;
         }
@@ -7398,6 +7517,33 @@ inline bool originalFigureRemoveArrivedWorker(OriginalFigure& f,OriginalFigureUp
 }
 //0x4E27E0,ascending pool slots. Compute the exact supported prefix; an unknown
 // earlier updater poisons later context rather than leaving that slot frozen.
+// HYPOTHESIS(saved-empty-effect): the June Xia IV save still has this
+// unlinked marker at N1, N2, N51 and N80..82. Preserve its slot and
+// state without drawing, dispatching or putting it on the free queue.
+inline bool originalEmptyEffectMarker(const OriginalFigure& f){
+    return f.slot&&f.alive==2&&!f.type&&f.runtimeClass==OriginalFigureClass::Figure&&
+        !f.image&&!f.secondaryImage&&!f.owner&&!f.home&&!f.cell&&!f.next&&!f.x&&!f.y&&!f.subX&&!f.subY&&
+        !f.action&&!f.route&&!f.updateOwner&&!f.linkedBuilding&&!f.target&&!f.follower&&!f.leaderLink&&
+        !f.reciprocalTarget&&!f.combatOpponent&&!f.delivery&&!f.age&&!f.frame&&!f.destinationCell;
+}
+inline bool originalEmptyEffectReferenced(const OriginalFigure& other,size_t slot){
+    return other.alive&&(other.next==slot||other.follower==int(slot)||other.leaderLink==int(slot)||
+        other.target==int(slot)||other.reciprocalTarget==int(slot)||other.combatOpponent==int(slot));
+}
+inline bool originalSavedEmptyEffect(const OriginalFigure& f,const OriginalFigureProfile& pool){
+    if(!originalEmptyEffectMarker(f)||pool.cellHeads.size()!=51984||
+       std::find(pool.cellHeads.begin(),pool.cellHeads.end(),f.slot)!=pool.cellHeads.end())return false;
+    return std::none_of(pool.slots.begin(),pool.slots.end(),[&](const OriginalFigure& other){
+        return originalEmptyEffectReferenced(other,f.slot);
+    });
+}
+inline bool originalRetainedEmptyEffect(const OriginalFigure& f,const OriginalFigureUpdateContext& pool){
+    if(!f.recordOffset||!originalEmptyEffectMarker(f)||pool.cellHeads.size()!=51984||
+       std::find(pool.cellHeads.begin(),pool.cellHeads.end(),f.slot)!=pool.cellHeads.end())return false;
+    return std::none_of(pool.figures.begin(),pool.figures.end(),[&](const auto& e){
+        return originalEmptyEffectReferenced(e.second,f.slot);
+    });
+}
 // The prepass0x4E2804..2818 resets/recounts external query counters,without
 // changing Figure fields read by the currently supported virtual updates.
 // No completed city/world pass is asserted when any virtual call is refused.
@@ -7422,7 +7568,10 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
         OriginalFigureFirstUpdate result;
         if(priorBlocked){result.status=OriginalFigureUpdateStatus::EarlierSlot;}
         else if(f.cell>=terrainFlags.size()){result.status=OriginalFigureUpdateStatus::DispatchGate;}
-        else if(!f.type){result.status=OriginalFigureUpdateStatus::PoolRemoval;}
+        else if(!f.type){
+            if(originalRetainedEmptyEffect(f,*context))continue;
+            result.status=OriginalFigureUpdateStatus::PoolRemoval;
+        }
         else {
             bool validLink=true;
             if(f.reciprocalTarget){const auto target=context->figures.find(size_t(f.reciprocalTarget));
@@ -7529,9 +7678,35 @@ inline OriginalFigureOrderedPass originalFigureOrderedNextPass(const OriginalFig
     else {out.blocked+=out.computed;out.computed=0;}
     return out;
 }
-inline bool originalSavedWaitingTradeEnvoy(const OriginalFigure& f){
-    return f.type==44&&f.runtimeClass==OriginalFigureClass::Emissary&&f.alive==1&&f.linkedBuilding==4&&
-           f.action==6&&f.hidden==1&&f.counter>0&&!f.frame&&!f.secondaryImage&&f.image&&!f.emissaryPayload[1];
+inline bool originalSavedWaitingEnvoy(const OriginalFigure& f){
+    if(f.type!=44||f.runtimeClass!=OriginalFigureClass::Emissary||f.alive!=1||f.action!=6||
+       f.counter<=0||f.frame||f.secondaryImage)return false;
+    const unsigned amount=f.emissaryPayload[1];
+    if(f.linkedBuilding==4)return !amount&&f.hidden==1&&f.image;
+    // HYPOTHESIS(saved-gift-envoy): Xia IV was saved while paused,
+    // before 488E70 set the courier's hidden flag and walking image.
+    // Keep the original delay and goods. The first update owns the pose.
+    if(f.linkedBuilding!=1||!f.owner||f.hidden||f.image||f.movementMode||f.freeMovement||
+       f.route||f.counter>329||f.variant<1||f.variant>28||f.variant==27)return false;
+    return amount==400||amount==800||amount==1600;
+}
+// HYPOTHESIS(saved-incident-pose): Xia IV in August has two dying
+// muggers and a projectile. Verify their saved pose without advancing
+// the countdown or either animation before the first city update.
+inline bool originalSavedIncidentPose(const OriginalFigure& f,const OriginalFigureUpdateContext& context,
+    const std::map<uint32_t,const SG3Archive*>& archives){
+    if(f.alive!=1||f.runtimeClass!=OriginalFigureClass::Figure||f.hidden||!f.image||f.secondaryImage)return false;
+    if(f.type==15&&f.action==4&&f.counter>=0&&f.counter<128){
+        auto pose=f;
+        return originalFigureWriteDeathImage(pose,0x4c2a,archives)&&pose.image==f.image;
+    }
+    if(f.type!=54||f.action||!f.projectile||!f.freeMovement||f.owner<=0||f.direction>=32||f.home<0)return false;
+    const auto shooter=context.figures.find(size_t(f.owner));
+    if(shooter==context.figures.end()||shooter->second.alive!=1||shooter->second.type!=40)return false;
+    OriginalFigureImageState images;
+    images.figures.emplace(shooter->first,originalFigureImageInputs(shooter->second));
+    const auto pose=figureImage(originalFigureImageInputs(f),archives,0,context.view,std::nullopt,&images);
+    return pose.status==OriginalFigureImageStatus::Selected&&pose.image==f.image;
 }
 inline OriginalFigureOrderedPass originalFigurePostLoadContext(const OriginalFigureProfile& profile,
     const std::map<uint32_t,const SG3Archive*>& archives,const std::vector<uint32_t>& terrainFlags,
@@ -7541,20 +7716,78 @@ inline OriginalFigureOrderedPass originalFigurePostLoadContext(const OriginalFig
     const std::map<unsigned,std::array<int32_t,18>>& models={},std::optional<uint32_t> cropBase=std::nullopt,
     const std::vector<uint16_t>& movementMasks={},const OriginalFigureUpdateContext* additional=nullptr,
     bool retainWaitingTradeImage=false){
-    OriginalFigureOrderedPass out;auto context=originalFigureUpdateContext(profile);
+    OriginalFigureOrderedPass out;
     auto canonical=profile;canonical.live.clear();
-    for(const auto& f:profile.slots)if(originalFigureHasLiveRecord(f))canonical.live.push_back(f);
+    for(auto& f:canonical.slots){
+        if(retainWaitingTradeImage&&f.recordOffset&&originalSavedEmptyEffect(f,profile))continue;
+        if(originalFigureHasLiveRecord(f))canonical.live.push_back(f);
+    }
+    auto context=originalFigureUpdateContext(canonical);
     auto callbacks=originalFigurePostLoadStep(canonical,archives);
     // HYPOTHESIS(SAV waiting trade emissary): Zhou I's two hidden couriers
     // retain the exact walking sprite in Figure7. No original K0 callback
     // is claimed. Admit only that waiting phase when its image resolves and
     // agrees, and leave all other unknown callbacks (including strict) blocked.
     if(retainWaitingTradeImage&&callbacks.accepted&&callbacks.blocked)for(const auto& f:canonical.live){
-        if(!originalSavedWaitingTradeEnvoy(f))continue;
+        if(context&&(f.type==54||(f.type==15&&f.action==4))){
+            auto& entry=callbacks.figures.at(f.slot);
+            if(!entry.images&&originalSavedIncidentPose(f,*context,archives)){
+                entry.images=std::make_pair(f.image,0u);
+                entry.status=OriginalFigurePostLoadStatus::ImagesSelected;
+                --callbacks.blocked;++callbacks.computed;
+            }
+            continue;
+        }
+        // HYPOTHESIS(saved-criminal-walk): Xia IV saved type 14 and 15
+        // walking frame before the next 4D0530 update. Keep it only
+        // when the archive, saved view and frame agree on the image.
+        if((f.type==14||f.type==15)&&f.runtimeClass==OriginalFigureClass::Figure&&f.alive==1&&
+           f.action==1&&!f.hidden&&f.image&&!f.secondaryImage){
+            auto pose=f;
+            auto& entry=callbacks.figures.at(f.slot);
+            if(!entry.images&&originalFigureWriteWalkingImage(pose,originalCriminalWalkingGroup(f.type),
+               archives,profile.savedView,false,false,true)&&
+               pose.image==f.image){
+                entry.images=std::make_pair(f.image,0u);
+                entry.status=OriginalFigurePostLoadStatus::ImagesSelected;
+                --callbacks.blocked;++callbacks.computed;
+            }
+            continue;
+        }
+        if(originalSavedShrineEffect(f)&&archives.count(26)&&originalHasSavedNuWa(canonical)){
+            // HYPOTHESIS(saved-shrine-effect): stationary type 9 uses
+            // SprAmbient group 94. Both Xia III saves advance once at
+            // load, then once per update, independently of the visitor.
+            const auto group=originalFigureImageGroup(0x1c5e,archives);
+            if(!group||group->second->animationSpriteCount!=8||f.image!=group->first+f.frame||
+               f.secondaryImage||!context)continue;
+            auto& entry=callbacks.figures.at(f.slot);
+            if(entry.images)continue;
+            auto& saved=context->figures.at(f.slot);
+            saved.frame=uint8_t((f.frame+1)%8);
+            entry.images=std::make_pair(group->first+saved.frame,0u);
+            entry.status=OriginalFigurePostLoadStatus::ImagesSelected;
+            --callbacks.blocked;++callbacks.computed;
+            continue;
+        }
+        if(originalSavedNuWa(f)){
+            auto pose=f;
+            auto& entry=callbacks.figures.at(f.slot);
+            if(!entry.images&&!f.secondaryImage&&originalSavedNuWaPose(pose,archives,profile.savedView,false)&&
+               pose.image==f.image){
+                entry.images=std::make_pair(pose.image,0u);
+                entry.status=OriginalFigurePostLoadStatus::ImagesSelected;
+                --callbacks.blocked;++callbacks.computed;
+            }
+            continue;
+        }
+        if(!originalSavedWaitingEnvoy(f))continue;
         auto& entry=callbacks.figures.at(f.slot);
         if(entry.status!=OriginalFigurePostLoadStatus::TypeUnspecified||entry.images||f.cell>=terrainFlags.size())continue;
-        const auto draw=figureImage(originalFigureImageInputs(f),archives,terrainFlags[f.cell],profile.savedView);
-        if(draw.status!=OriginalFigureImageStatus::Selected||draw.image!=f.image)continue;
+        if(f.image){
+            const auto draw=figureImage(originalFigureImageInputs(f),archives,terrainFlags[f.cell],profile.savedView);
+            if(draw.status!=OriginalFigureImageStatus::Selected||draw.image!=f.image)continue;
+        }
         entry.images=std::make_pair(f.image,0u);--callbacks.blocked;++callbacks.computed;
     }
     if(!context||!callbacks.accepted||callbacks.blocked||terrainFlags.size()!=51984)return out;

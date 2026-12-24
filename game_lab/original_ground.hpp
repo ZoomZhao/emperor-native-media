@@ -8,6 +8,15 @@
 #include <optional>
 #include <vector>
 namespace game_lab {
+// 540140 uses local coordinate parity for a single tile and the origin's
+// terrain byte for the three 2x2 variations. No simulation RNG is consumed.
+inline uint8_t originalGardenVariant(unsigned x,unsigned y,unsigned side,uint8_t randomByte){
+    if(side==1)return uint8_t(2*(y&1)+(x&1));
+    if(side==3)return 7;
+    const auto bits=randomByte&3;
+    return uint8_t(bits<2?6:bits==2?5:4);
+}
+
 // Per-cell request; every field comes from MAP bytes the native loader already parses.
 struct GroundCodeRequest {
     uint32_t terrainFlags = 0; uint8_t randomByte = 0;

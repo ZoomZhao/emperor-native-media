@@ -171,7 +171,10 @@ static void requireCampaign(bool ok,const std::string& message) {
     const auto n=_cityPlayback->status().updates;
     const auto pop=*old.buildingContext->populationTotal;
     const auto weapons=old.activeGoals->at(1).current;
-    [self clickButton:_cityProceedButton];
+    requireCampaign([_cityOutcomeBanner.primaryButton.title isEqualToString:@"结算本关"]&&
+        [_cityProceedButton.title isEqualToString:_cityOutcomeBanner.primaryButton.title],
+        "final victory offers settlement without promising another mission");
+    [self clickButton:_cityOutcomeBanner.primaryButton];
     requireCampaign([self pendingCityChoice]==AppCampaignChoice::CampaignComplete&&
         [_cityEnterButton.title isEqualToString:@"返回主菜单"]&&
         [_cityPlaybackStatus.stringValue containsString:@"战役完成"],
@@ -191,7 +194,9 @@ static void requireCampaign(bool ok,const std::string& message) {
         [_cityEnterButton.title isEqualToString:@"返回主菜单"]&&
         [_cityPlaybackStatus.stringValue containsString:@"战役完成"],
         "cold reload of completed Xia VI checkpoint preserves 战役完成");
-    [self clickButton:_cityEnterButton];
+    requireCampaign([_cityOutcomeBanner.primaryButton.title isEqualToString:@"返回主菜单"],
+        "reloaded completion card has the same destination as the HUD");
+    [self clickButton:_cityOutcomeBanner.primaryButton];
     requireCampaign(_navBar.selectedSegment==0&&!_mainMenuView.hidden,
         "Xia VI campaign completion returns to the main menu");
     NSError* failure=nil;
@@ -392,6 +397,12 @@ static void requireCampaign(bool ok,const std::string& message) {
     const auto* earned=_originalMapSurface->cityPlaybackState();
     requireCampaign(earned&&earned->buildingContext&&earned->figures.buildings,
         "victory checkpoint must expose its city and building ledger");
+    const auto shown=cityGoalsForDisplay(*earned);
+    requireCampaign(shown&&shown->at(1).current==goals->at(1).current&&
+        game_lab::missionGoalValue(shown->at(0).kind,500)=="500"&&
+        game_lab::missionGoalValue(shown->at(2).kind,399)=="3.99"&&
+        game_lab::missionGoalValue(shown->at(2).kind,shown->at(2).target)=="4",
+        "the goals window counts people and partners directly and jade in loads without rounding up");
     const auto citySignature=[&](){
         const auto* state=_originalMapSurface->cityPlaybackState();
         const auto& context=*state->buildingContext;
@@ -426,9 +437,11 @@ static void requireCampaign(bool ok,const std::string& message) {
     };
     checkFifth();
     [self clickButton:_cityGoalsButton];
-    requireCampaign([_cityPlayerGoals.report containsString:@"夏朝"]&&[_cityPlayerGoals.report containsString:@"第 5 关"]&&
-        [_cityPlayerGoals.report containsString:@"  0 / 40"]&&[_cityPlayerGoals.report containsString:@"  0 / 500"],
-        "new city exposes only native Xia V targets");
+    // The live title uses the Xia V briefing (EmperorMM row 431).
+    requireCampaign([_cityPlayerGoals.report hasPrefix:@"二里头的贵族\n"]&&
+        [_cityPlayerGoals.report containsString:@"住宅人口 · 富足庭院及以上  0 / 40"]&&[_cityPlayerGoals.report containsString:@"丝绸最高年产量（担）  0 / 5"]&&
+        _cityPlayerGoals.superview,
+        "Xia V shows its own briefing and two fresh goals");
     [self clickButton:_cityPlayerGoals.backButton];
     NSURL* next=[NSURL fileURLWithPath:[NSTemporaryDirectory()
         stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"emworld"]]];

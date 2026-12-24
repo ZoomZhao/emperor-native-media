@@ -8,6 +8,19 @@
 #include "original_campaign_story.hpp"
 
 namespace game_lab {
+// Production is stored in hundredths of a load. Keep partial loads
+// distinct from a completed goal, including in the text report.
+inline std::string missionGoalValue(OriginalScenarioGoal::Kind kind,int32_t value){
+    if(kind!=OriginalScenarioGoal::Kind::YearlyProduction)return std::to_string(value);
+    const auto units=value<0?-int64_t(value):int64_t(value);
+    std::string result=(value<0?"-":"")+std::to_string(units/100);
+    if(units%100){
+        result+=".";
+        result+=std::to_string(units/10%10);
+        if(units%10)result+=std::to_string(units%10);
+    }
+    return result;
+}
 // Read names from the user's Chinese text tables, not advisor resource IDs.
 // Check both ends of the relevant ranges before trusting offsets. Unknown
 // editions fall back to descriptive labels, never raw selectors or table text.
@@ -40,7 +53,7 @@ struct MissionGoalNames {
             if(originalBuildingMonument(goal.selector)&&i<buildings.size())return "建成"+buildings[i];
             return i==83?"建成大运河":"建成指定纪念建筑";
         case G::Kind::YearlyProduction:
-            return i&&i<goods.size()?goods[i]+"最高年产量":(i==15?"铁最高年产量":"指定物资最高年产量");
+            return (i&&i<goods.size()?goods[i]:(i==15?"铁":"指定物资"))+"最高年产量（担）";
         case G::Kind::TradingPartners:return "贸易伙伴";
         case G::Kind::YearlyProfit:return "最高年度利润";
         case G::Kind::Population:return "城市人口";
@@ -116,7 +129,8 @@ struct MissionGoalNames {
         const auto& g=goals->at(i);
         NSString* name=[NSString stringWithUTF8String:names.label(g).c_str()];
         [labels addObject:name];
-        [report appendFormat:@"\n%@  %@ / %d",name,preview?@"—":@(g.current).stringValue,g.target];
+        [report appendFormat:@"\n%@  %@ / %s",name,preview?@"—":@(missionGoalValue(g.kind,g.current).c_str()),
+             missionGoalValue(g.kind,g.target).c_str()];
     }
     if(briefing.length&&count)[report appendFormat:@"\n%@",briefing];
     if([_report isEqualToString:report])return;
@@ -199,11 +213,11 @@ struct MissionGoalNames {
         NSString* rowTitle=met?[@"✓ " stringByAppendingString:labels[i]]:labels[i];
         text(rows,rowTitle,NSMakeRect(12,y+22,256,24),OriginalAdvisorFont(15.0,YES),
              met?OriginalAdvisorBrightGoldColor():OriginalAdvisorIvoryColor(),NSTextAlignmentLeft);
-        text(rows,preview?@"—":@(g.current).stringValue,NSMakeRect(268,y+22,112,24),
+        text(rows,preview?@"—":@(missionGoalValue(g.kind,g.current).c_str()),NSMakeRect(268,y+22,112,24),
              OriginalAdvisorDigitFont(16.5),
              met?[NSColor colorWithCalibratedRed:0.58 green:0.92 blue:0.62 alpha:1.0]:OriginalAdvisorBrightGoldColor(),
              NSTextAlignmentRight);
-        text(rows,@(g.target).stringValue,NSMakeRect(386,y+22,112,24),
+        text(rows,@(missionGoalValue(g.kind,g.target).c_str()),NSMakeRect(386,y+22,112,24),
              OriginalAdvisorDigitFont(16.5),OriginalAdvisorIvoryColor(),NSTextAlignmentRight);
 
         const CGFloat barW=docW-24.0;

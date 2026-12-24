@@ -15,10 +15,20 @@ namespace game_lab {
 // Convert the view-0 draw rectangle's top-left table entry to an active
 // map cell for the 5A0F60 effect projection. Edge-table fallbacks are unbound.
 std::optional<std::array<int32_t,2>> cityView0EffectOrigin(int64_t column,int64_t row,int64_t side);
-struct SavedMarketFoodOrder {int minimum,desired;bool editableDesired;};
+struct SavedMarketFoodOrder {int minimum,desired;};
 std::optional<SavedMarketFoodOrder> savedMarketFoodOrder(const OriginalCombinedState&,size_t);
 struct OriginalMapSource;
-enum class CityBuildingFilter { All, None, Agriculture, Supplies, Ancestors };
+enum class CityBuildingFilter { All, None, Agriculture, Supplies, Ancestors, Industry, Water, Medicine, Hazard };
+bool cityReportShowsBuilding(CityBuildingFilter filter,unsigned type);
+// HYPOTHESIS(xia-overlay-symbols): China_Overlay has two sets of a
+// single square, centre and eight rim pieces in clockwise order.
+inline unsigned cityReportFloor(unsigned x,unsigned y,unsigned w,unsigned h,bool housing){
+    const unsigned base=housing?564:554;
+    if(w<2||h<2)return base;
+    if(!y)return base+(!x?2:x+1==w?4:3);
+    if(y+1==h)return base+(!x?8:x+1==w?6:7);
+    return base+(!x?9:x+1==w?5:1);
+}
 // The native transaction must reject failures in either rendered layer.
 inline bool nativeSceneResourcesReady(const OriginalBuildingSceneView& view,size_t expectedObjects){
     return view.image.valid()&&view.placedRecords==expectedObjects&&!view.withheldRecords&&
@@ -257,6 +267,10 @@ public:
     std::optional<int> marketFoodMinimum(size_t marketSlot) const;
     std::optional<int> marketFoodDesired(size_t marketSlot) const;
     bool setMarketFoodBounds(size_t marketSlot,int minimum,int desired);
+    std::optional<bool> marketBuying(size_t slot,unsigned resource) const;
+    bool setMarketBuying(size_t slot,unsigned resource,bool buying);
+    std::optional<bool> marketEntertainment(size_t slot) const;
+    bool setMarketEntertainment(size_t slot,bool enabled);
     std::optional<bool> marketFoodBuying(size_t marketSlot) const;
     bool setMarketFoodBuying(size_t marketSlot,bool buying);
     std::optional<AppBuildingWorkingInspection> inspectCityBuildingWorking(int x,int y) const;
@@ -354,7 +368,7 @@ private:
     bool adoptState(const OriginalMapTerrain&,std::optional<OriginalTerrainState>);
     struct Archive { SG3Archive index; std::string companion; };
     struct Playback;
-    bool withdrawPlayerGiftGoods(Playback&,OriginalBuildingScene&,unsigned resource,unsigned quantity);
+    bool withdrawPlayerGiftGoods(Playback&,OriginalBuildingScene&,unsigned resource,unsigned quantity,bool offering=false);
     bool stagePlayerBuilding(Playback*,OriginalBuildingScene&,uint16_t,uint16_t,uint16_t,int,unsigned,bool,size_t*);
     bool stageSpecialTerrain(Playback&,OriginalBuildingScene&,uint16_t,uint16_t,uint16_t,unsigned);
     bool stageSpecialFootprint(Playback&,OriginalBuildingScene&,const OriginalBuildingFootprint&,

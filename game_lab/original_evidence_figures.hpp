@@ -35,7 +35,7 @@ inline EvidenceFigurePrefix evidenceFigurePrefix(const std::vector<uint8_t>& dat
     if(detail::u16(data.data()+start)!=1)return stop("list_version");
     out.declared=detail::u32(data.data()+start+2);
     if(out.declared>8192)return stop("count_budget");
-    enum class Kind {Figure,Pheasant,Emissary};
+    using Kind=OriginalFigureClass;
     std::map<size_t,Kind> classes;std::map<size_t,EvidenceFigure> objects;
     for(size_t slot=0;slot<out.declared;++slot){
         EvidenceFigure f;f.slot=slot;f.begin=at;
@@ -52,6 +52,7 @@ inline EvidenceFigurePrefix evidenceFigurePrefix(const std::vector<uint8_t>& dat
             if(name=="Figure")kind=Kind::Figure;
             else if(name=="cPheasantFig")kind=Kind::Pheasant;
             else if(name=="cEmissaryDude")kind=Kind::Emissary;
+            else if(name=="cFriendlyHero")kind=Kind::FriendlyHero;
             else {out.unqualifiedClass=name;return stop("unqualified_class");}
             if(nextPID>=32768)return stop("cache_budget");classes.emplace(nextPID++,kind);
         }else if(tag&0x80000000u){
@@ -63,9 +64,9 @@ inline EvidenceFigurePrefix evidenceFigurePrefix(const std::vector<uint8_t>& dat
             out.records.push_back(f);++out.completed;continue;
         }
         if(nextPID>=32768)return stop("cache_budget");const auto objectPID=nextPID++;
-        f.runtimeClass=kind==Kind::Pheasant?OriginalFigureClass::Pheasant:kind==Kind::Emissary?OriginalFigureClass::Emissary:OriginalFigureClass::Figure;
+        f.runtimeClass=kind;
         if(kind!=Kind::Figure){if(!take(2))return stop("own_version_truncated");
-            if(detail::u16(data.data()+at-2)!=2)return stop("own_version");}
+            if(detail::u16(data.data()+at-2)!=(kind==Kind::FriendlyHero?1:2))return stop("own_version");}
         if(!take(2))return stop("base_version_truncated");
         if(detail::u16(data.data()+at-2)!=7)return stop("base_version");
         for(const auto& field:emperor::file_io::research::figure7_fields){

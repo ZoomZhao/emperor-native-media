@@ -1734,7 +1734,6 @@ Animal pairs `0102 → 280011` and `280011 → 280012` match figure state 2310/2
 - `animal-spawn-missed-candidates`: no spawn candidate; verify 4EA8E0 placement. `single-mill-food-qualifies`: sole stocked Mill qualifies; verify 544480 grade selection.
 - `fire-wind-zero-at-load`: process-only C82F2C starts at zero; 4ACE50 changes it during annual rollover. Verify fresh-process initialization and same-process loads; strict premises retain refusal.
 - `saved-flame-animation-from-cell`: 42AA5B initializes the unsaved flame animation from a terrain random byte modulo five; assume its saved stationary cell is the creation cell. Strict loads retain refusal. Verify a same-process flame capture or the creation-cell argument.
-- `saved-ruin-road-identity`: treat neighboring saved ruins like the unchanged owner probes already used for newly created ruins. Strict loads refuse. Verify ruin virtual road-neighbor callbacks against the executable.
 - `stall-food-pickup-empty`: 5464E0 produces no transfer/servants; a Mill has food. Verify Market grade/capacity and 4E3C70/5464E0. `station-cargo-permission-denied`: 443BA0/443C00 rejects eligible cargo; verify saved permissions and allocations.
 - `trader-station-offers-goods`: 5DB640 finds a trade; verify eligibility. `trader-god-price-neutral`: process modifiers A5B028/A5B024 are inactive; verify process state or supervised transfer.
 - `sentiment-tax-table`, `sentiment-monuments`, `sentiment-notice-state`, `sentiment-reason-multiplier`: fallback model/registry/notice effects; verify the named 591200 subcalls.
@@ -1872,6 +1871,36 @@ The MAP scenario supplies region, food override and road endpoints. `52C9C0` res
 For common building version 5, the type-specific tail starts 182 bytes after the version word's address. In markets 59 and 60 the version at tail +216 is 6. Signed 32-bit words at +254 and +258 supply the dish and seasoning. DATA1024 loads them at `544FF2` and `545002` into runtime offsets `+0x178` and `+0x17C`. The reader at `5460DC` indexes text group 188. A seasoning of −1 is absent. The preceding word at `+0x174` is independent of the dish.
 
 The read-only display checks the market slot, coordinates, quality and a nonempty resource-28 bay against the source. A new delivery invalidates the saved selection. The current contents of another building do not identify the delivered meal.
+
+### Market orders and runtime suppliers
+
+Figure7 load entries 84EB48 (market buyer) and 84EB70 (companion) both call 4D6CF0. They clear the two image words before movement. Walking progress and effect frame share the byte at +41 hex. Both views must move together on the first update after loading a market trip. Xia III exposed the stale alias one update before the buyer and companion left the pool. The market mirror validator still checks both views.
+
+DATA1024 checks the parent commodity policy before starting a supplier trip (540970). In the Xia III shared save, 0 permits food and ramie purchases. The UI writes 1 to stop a commodity and 0 to resume. The entertainment square reads its own byte at +69 (48B950 and 48B960). A stocked stall uses the parent's indexed storage bay even while purchases are stopped. The seven 0x40-byte rows at 8572E8 supply the display groups and signed offsets used by 541030.
+
+A Figure7 record decoded from the source SAV has a nonzero wire offset. Its saved market base belongs to that actor generation. When the slot is freed or reallocated the base expires. A new type 24 or 25 created by the running city has no wire offset. A post-load native checkpoint can represent it by its typed state and shop owner, subject to the usual reference, convoy, route and identity checks. Initial SAV validation still requires original market records. This does not change the checkpoint format.
+
+In the Xia III reload with a buyer returning to the ramie stall, N1 removed the buyer while the companion remained at progress 4. N2 removed the companion. Its reserved bay went from 46 to 146 of 400. Market goods rose from 486 to 586 with food unchanged at 440 and quality unchanged at 40. The strict path admits this delivery to an existing common-market ramie bay with a retired leader and room for the whole shipment. Empty bays, other resources and interrupted trips retain their previous conditions.
+
+### Mill carts and station deliveries
+
+Mills (53) share the auxiliary worker links at +6A and +6C with
+warehouses. Preserve both across the building and figure passes.
+In the Xia IV August save, slot 973 is mill 6's second cart fetching
+rice from station 20. A separate cart in slot 988 carries 300 rice
+from the station to that mill. Only the latter belongs to the station
+cargo array. A newly staffed jade carver also needs its Festival4
+predicate on load, using the workshop production table.
+
+### Road activation and service turns
+
+The saved ruin table at 7B65E4 in DATA1024 has +D0=426D80, +E4=416A60 and +190=426D30. These are the ordinary road offset and service neighbor callbacks used by houses at 7ABA38. Both strict and normal probes therefore leave a neighboring ruin offset unchanged. The v2 process field `savedRuinRoadIdentity` retains its old wire value for existing checkpoints.
+
+A three-tile road to a music school changed an existing hunting lodge entrance from (51,51) to (52,49) and the school's network from zero to one at the first fixed-clock checkpoint. Both records were already active. Waiting for the scheduled refresh obscured four discrepancies at N1 that were invisible at N51.
+
+The +84 entries for well 7B5EB4, herbalist 7B6114, clay pit 7BCA9C, kiln 7BFC2C and music school 7ACEDC point to 51CE50. For pending state 3, the load pass refreshes road access through 426DF0 and publishes state 1. On a new, unoccupied residential lot, 518A50 selects the adjacent road through 4BA6F0. The first Xia III update published state 1 and distances 64 and 66 while retaining the household network values. A vacant plot without an entrance still uses the five-miss rule.
+
+At a junction the first random valid non-reverse direction sets the walker byte at +19 but 4E6958 jumps to the −1 return at 4E6A58. If all four attempts take this branch, 4E6AD2 leaves the already rotated building +38 and the spawn target intact. In the Xia III shared save the new inspector at (63,63) faces 4 at N208 and its tower retains 6.
 
 ### Historical messages
 

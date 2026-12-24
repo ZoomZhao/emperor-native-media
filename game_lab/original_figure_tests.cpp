@@ -99,7 +99,9 @@ void marketPickupOddRoomTest(){
      };
      refused();mill.storage->at(1).amount=trial.goods->warehouse[5]=100;
      m.marketFoodGrade=3;refused();m.marketFoodGrade=2;
-     trial.buildings->emplace(34,mill);refused();trial.buildings->erase(34);
+     trial.buildings->emplace(34,mill);refused();
+     auto& empty=trial.buildings->at(34);empty.storage->clear();
+     need(!originalPotentialFoodMill(empty),"an empty second mill cannot outrank a stocked one");
      mill.storage->push_back({8,100,400});refused();mill.storage->pop_back();
      m.marketFoodPolicy=1;refused();m.marketFoodPolicy=3;
      need(originalFigureMarketFoodPickup(testBuyer,trial)==OriginalMarketPickup::Completed&&
@@ -304,6 +306,29 @@ void marketGoodsPickupTest(){
     archive.sprites[0].animationSpriteCount=12;archive.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> refs{{39,&archive}};
     c.stockpiles={true,true};c.silkStockpiled=true;c.finishedHolds=cityFinishedHoldMask; // A later order never takes back cargo.
+    for(unsigned type:{24u,25u}){
+        auto next=c;auto moving=c.figures.at(1);moving.type=type;
+        moving.effectFrame=3;moving.progress=4;
+        OriginalFigureFirstUpdate issued;
+        originalFigurePublishWrites(issued,moving,c,next);
+        need(issued.state&&issued.state->effectFrame==4&&next.figures.at(1).effectFrame==4,
+             "market movement updates both views of Figure7 +41 before a checkpoint");
+    }
+    if(resource==19&&marketType==59){
+        auto strict=c;strict.stallFoodPickupEmptyHypothesis.reset();
+        strict.buildings->at(33).alive=1;
+        auto& bay=strict.buildings->at(32).marketStorage->at(0);
+        bay.amount=46;strict.buildings->at(32).marketGoods=486;
+        const auto trip=originalMarketCompanionFirstUpdate(strict.figures.at(1),refs,&strict,0);
+        need(trip.state&&trip.state->alive==2&&trip.buildings&&trip.buildings->at(32).marketGoods==586&&
+             trip.buildings->at(32).marketStorage->at(0).amount==146&&bay.amount==46,
+             "ramie returns to its existing reserved bay after the buyer retires");
+        for(unsigned unavailable:{0u,301u,UINT32_MAX}){
+            bay.amount=unavailable;
+            need(!originalMarketCompanionFirstUpdate(strict.figures.at(1),refs,&strict,0).state,
+                 "strict delivery must not infer an empty, overflowing or full bay");
+        }
+    }
     const auto delivered=originalMarketCompanionFirstUpdate(c.figures.at(1),refs,&c,0);
     need(delivered.state&&delivered.state->alive==2&&delivered.buildings&&
          delivered.buildings->at(32).marketStorage->at(0).amount==200&&
@@ -2533,6 +2558,16 @@ void canalMaterialMasonOrderTest(){
          "a second due scan neither duplicates the mason nor orders the live cart again");
 }
 void combinedAuthored(){
+    need(originalLoadServiceRoad(33,1)&&originalLoadServiceRoad(211,1)&&
+         originalLoadServiceRoad(211,3)&&!originalLoadServiceRoad(33,0)&&
+         !originalLoadServiceRoad(211,4)&&!originalLoadServiceRoad(54,1),
+         "refresh connected lodge and school on load without reviving abandoned records");
+    need(originalPendingRoadActivation(72,3)&&originalPendingRoadActivation(207,3)&&
+         originalPendingRoadActivation(161,3)&&!originalPendingRoadActivation(161,4)&&
+         originalPendingRoadActivation(35,3)&&originalPendingRoadActivation(43,3)&&
+         originalPendingRoadActivation(211,3)&&!originalPendingRoadActivation(211,1)&&
+         !originalPendingRoadActivation(211,4)&&!originalPendingRoadActivation(54,3),
+         "pending clay pits, kilns and schools join post-load activation, warehouses retain their state");
     watchMeleeHitTest();marketPickupOddRoomTest();marketGoodsPickupTest();canalMaterialRequestTest();canalMasonDispatchTest();
     canalMaterialWarehouseTest();genericMonumentConstructionTest();canalMaterialDispatchTest();canalMaterialOrderedCartTest();canalMaterialBoundaryTest();
     canalMaterialProjectRoadTest();canalMaterialMasonOrderTest();
@@ -3492,6 +3527,61 @@ void combinedAuthored(){
     walking.bitmaps.resize(1);walking.bitmaps[0].filename="China_Figure.bmp";
     walking.sprites[0].animationSpriteCount=12;walking.sprites[0].animationDirections=8;
     const std::map<uint32_t,const SG3Archive*> walkingRefs{{38,&walking}};
+    {
+        auto heroArt=walking;heroArt.imageIndex[1]=97;
+        const std::map<uint32_t,const SG3Archive*> heroRefs{{26,&heroArt}};
+        OriginalFigure hero;hero.runtimeClass=OriginalFigureClass::FriendlyHero;hero.slot=4;
+        hero.type=79;hero.alive=1;hero.action=6;hero.movementMode=3;hero.frame=4;
+        hero.x=hero.destinationX=35;hero.y=hero.destinationY=41;
+        need(originalSavedNuWaPose(hero,heroRefs,0,false)&&hero.image==(26u<<14)+96&&hero.frame==4,
+             "standing NuWa uses her own single frame without losing the walking counter");
+        hero.destinationX=36;
+        need(originalSavedNuWaPose(hero,heroRefs,0,false)&&hero.image==(26u<<14)+32,
+             "a walking hero uses the frame-major direction group");
+        hero.subtype=1;
+        need(!originalSavedNuWaPose(hero,heroRefs,0,false),"another hero cannot borrow NuWa's image");
+        OriginalFigureProfile pool;pool.cellHeads.assign(51984,0);
+        OriginalFigure cleared;cleared.slot=7;cleared.alive=2;
+        need(originalSavedEmptyEffect(cleared,pool),"unlinked cleared effect is a persistent marker");
+        pool.status=OriginalFigureStatus::Complete;pool.declared=pool.parsed=2000;
+        pool.slots.resize(2000);
+        for(size_t i=0;i<pool.slots.size();++i)pool.slots[i].slot=i;
+        pool.slots[7]=cleared;pool.slots[7].recordOffset=100;
+        const std::vector<uint32_t> terrain(51984,0);
+        need(!originalFigurePostLoadContext(pool,{},terrain).complete,"strict post-load still refuses the marker");
+        const auto loaded=originalFigurePostLoadContext(pool,{},terrain,{},nullptr,nullptr,nullptr,nullptr,{},std::nullopt,{},nullptr,true);
+        need(loaded.complete&&loaded.context&&loaded.context->figures.at(7).alive==2&&
+            std::find(loaded.context->freeSlots.begin(),loaded.context->freeSlots.end(),7)==loaded.context->freeSlots.end(),
+            "the empty marker retains state 2 and stays out of the allocation queue");
+        const auto stepped=originalFigureOrderedNextPass(*loaded.context,{});
+        need(stepped.complete&&stepped.context&&stepped.context->figures.at(7).alive==2&&
+             !stepped.context->figures.at(7).age&&!stepped.figures.count(7),
+             "no drawing, update or retirement runs on the preserved slot");
+        auto linked=*stepped.context;
+        linked.cellHeads[101]=7;
+        need(!originalFigureOrderedNextPass(linked,{}).complete,"a new cell reference prevents skipping the slot");
+        pool.slots[8].alive=1;pool.slots[8].target=7;
+        need(!originalSavedEmptyEffect(cleared,pool),"a targeted slot cannot be treated as empty");
+        pool.slots[8].alive=0;
+        pool.cellHeads[101]=7;
+        need(!originalSavedEmptyEffect(cleared,pool),"a linked pending effect cannot be skipped");
+        pool.cellHeads[101]=0;cleared.type=9;
+        need(!originalSavedEmptyEffect(cleared,pool),"real effects still require their removal pass");
+    }
+    {
+        OriginalFigure envoy;envoy.runtimeClass=OriginalFigureClass::Emissary;envoy.type=44;
+        envoy.alive=1;envoy.owner=43;envoy.action=6;envoy.counter=85;envoy.linkedBuilding=1;
+        envoy.variant=25;envoy.emissaryPayload={3,800};
+        need(originalSavedWaitingEnvoy(envoy),"paused outbound gift precedes its first walking image");
+        envoy.emissaryPayload[1]=0;
+        need(!originalSavedWaitingEnvoy(envoy),"a goods gift requires a quantity");
+        envoy.emissaryPayload[1]=800;envoy.action=8;
+        need(!originalSavedWaitingEnvoy(envoy),"an active route cannot borrow the initial wait");
+        envoy.action=6;envoy.linkedBuilding=4;envoy.hidden=1;envoy.image=10;
+        need(!originalSavedWaitingEnvoy(envoy),"a trade request cannot carry a gift");
+        envoy.emissaryPayload[1]=0;
+        need(originalSavedWaitingEnvoy(envoy),"waiting trade requests still require a resolved image");
+    }
     const auto held=originalFigureFirstUpdate(migrant,walkingRefs,&waiting);
     need(held.state&&held.state->counter==1&&held.state->frame==0&&held.state->hidden==1&&held.state->action==6&&
         held.state->progress==20&&held.state->image!=123&&held.state->secondaryImage==0,
@@ -3522,7 +3612,11 @@ void combinedAuthored(){
             const auto actual=originalWorkerFirstUpdate(walkingWorker,walkingRefs,&source,0,captureSharedState);
             need(actual.state&&actual.state->progress==expected.progress&&actual.state->routePhase==expected.routePhase&&
                 actual.state->subX==expected.subX&&actual.state->subY==expected.subY&&actual.state->image==expected.image&&
-                actual.state->frame==expected.frame&&actual.roadblockGate==reference.roadblockGate&&
+                actual.state->frame==expected.frame&&
+                // A sparse interior update leaves the gate untouched on a
+                // zero-step phase. Apply the same optional write as the ordered pass.
+                (actual.roadblockGate?actual.roadblockGate:source.roadblockGate)==reference.roadblockGate&&
+                (captureSharedState||bool(actual.roadblockGate)==(!speed||originalFigureMovementSteps(speed,phase).first))&&
                 actual.linkedWrites.empty()&&actual.cellHeads==reference.cellHeads&&
                 actual.ownFigureOnly==!captureSharedState&&bool(actual.buildings)==captureSharedState,
                 "worker interior path matches the full candidate with or without a shared-state snapshot");
@@ -3549,13 +3643,17 @@ void combinedAuthored(){
         returning.wellRankedReturn=true;const auto result=originalFigureFirstUpdate(walker,walkingRefs,&returning);
         need(result.state&&result.state->action==2&&result.state->destinationX==4&&result.state->destinationY==5&&result.state->roamSteps==0,
              "Well return uses ranked road selected from saved owner road coordinates");}
-    {auto destroyed=wellContext;auto walker=well;walker.action=2;walker.route=4;
+    for(int action:{1,2}){
+        auto destroyed=wellContext;auto walker=well;walker.action=action;walker.route=action==1?0:4;
         destroyed.buildings->at(8).alive=4;destroyed.figures[2]=walker;
-        destroyed.cellHeads[walker.cell]=2;destroyed.services->routeOwners[4]=2;destroyed.freeSlots.clear();
+        destroyed.cellHeads[walker.cell]=2;if(walker.route)destroyed.services->routeOwners[4]=2;destroyed.freeSlots.clear();
         need(!originalFigureFirstUpdate(walker,walkingRefs,&destroyed).state,"strict Well collapse remains withheld");
         destroyed.wellRankedReturn=true;
+        destroyed.buildings->at(8).primaryFigure=3;
+        need(!originalFigureFirstUpdate(walker,walkingRefs,&destroyed).state,"do not retire a different well walker");
+        destroyed.buildings->at(8).primaryFigure=2;
         const auto result=originalFigureFirstUpdate(walker,walkingRefs,&destroyed);
-        need(result.state&&result.state->alive==2,"returning Well walker retires after its owner collapses");
+        need(result.state&&result.state->alive==2,"patrolling or returning Well walker retires after its owner collapses");
         auto removed=*result.state;destroyed.figures[2]=removed;
         need(originalFigureRemoveArrivedWorker(removed,destroyed)&&!destroyed.buildings->at(8).primaryFigure&&
              !destroyed.services->routeOwners[4]&&!destroyed.cellHeads[walker.cell],
@@ -3784,6 +3882,19 @@ void combinedAuthored(){
     OriginalFigure debris;debris.slot=2;debris.type=1;debris.alive=1;debris.effectKind=0;debris.effectFlags=2;debris.freeMovement=1;
     debris.x=debris.y=2;debris.cell=10458;debris.subX=debris.subY=40;debris.destinationX=3;debris.destinationY=2;
     debris.speed=2;debris.effectAnimation=4;originalFigureFreeTarget(debris);effectContext.figures[2]=debris;
+    {
+        auto saved=debris;saved.effectAnimation.reset();saved.speed=4;saved.frame=18;
+        saved.image=(17u<<14)+4;
+        need(!originalSavedDebrisAnimation(saved,effects),"ambiguous debris image is not guessed");
+        for(unsigned i=0;i<10;++i)destruction.imageIndex[i]=1+10*i;
+        saved.image=(17u<<14)+94;
+        need(originalSavedDebrisAnimation(saved,effects)==0,"debris animation zero uses group ten");
+        saved.image=(17u<<14)+34;
+        need(originalSavedDebrisAnimation(saved,effects)==4,"debris selects group by image and speed");
+        saved.speed=0;
+        need(!originalSavedDebrisAnimation(saved,effects),"zero-speed debris cannot be recovered");
+        destruction.imageIndex=walking.imageIndex;
+    }
     effectContext.cellHeads.assign(51984,0);effectContext.cellHeads[10687]=2;
     const auto movedDebris=originalFigureFirstUpdate(debris,effects,&effectContext);
     need(movedDebris.state&&movedDebris.state->subX==42&&movedDebris.state->subY==40&&movedDebris.state->frame==1&&
@@ -3908,6 +4019,8 @@ void combinedAuthored(){
              raw->goods->warehouse[14]==0,"warehouse dispatches raw lacquer without creating stock");}
     for(uint16_t type:{uint16_t(125),uint16_t(219)}){auto academy=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto source=warehouse;
         academy->buildingLinks->at(5).type=type;academy->buildingInputs->at(5).model=10;
+        // Match the combined pass, which mirrors a non-house model into the building link.
+        academy->buildingLinks->at(5).traderFaction=academy->buildingInputs->at(5).model;
         academy->buildingLinks->at(4).storage->front().resource=10;
         academy->goods->warehouse[10]=100;academy->goods->warehouse[18]=0;
         academy->buildings=std::map<size_t,OriginalBuildingFootprint>{{4,{}},{5,{}}};
@@ -3920,6 +4033,7 @@ void combinedAuthored(){
              "warehouse dispatches actual timber to an academy accepting wood");}
     for(uint16_t type:{uint16_t(125),uint16_t(219)}){auto paper=std::make_unique<OriginalBuildingUpdateContext>(stocked);auto source=warehouse;
         paper->buildingLinks->at(5).type=type;paper->buildingInputs->at(5).model=27;
+        paper->buildingLinks->at(5).traderFaction=paper->buildingInputs->at(5).model;
         paper->buildingLinks->at(4).storage->front().resource=27;
         paper->goods->warehouse[27]=100;paper->goods->warehouse[18]=0;
         need(originalCombinedWarehouseHook(source,*paper)==OriginalBuildingUpdateBlocker::None&&
@@ -4665,7 +4779,8 @@ void criminalFallbackBridgeTest(){
     f.figures[18]=old;f.cellHeads[915]=18;std::map<size_t,int16_t> speech;
     need(originalCombinedCriminalFallback(*city,f,old,speech)&&old.alive==2&&old.next==19&&
          f.figures.at(19).type==15&&f.figures.at(19).owner==7&&f.figures.at(19).counter==21&&
-         f.figures.at(19).roamState==1&&f.buildings->at(7).primaryFigure==19&&f.buildings->at(7).roamDirection==0&&
+         f.figures.at(19).roamState==1&&f.figures.at(19).direction==0&&
+         f.buildings->at(7).primaryFigure==19&&f.buildings->at(7).roamDirection==4&&
          f.speechCounters->at(256)==8&&speech.at(19)==1&&f.allocationEvents.size()==1,
          "fallback allocates a normal mugger before recycling the old linked bandit");
     need(originalFigureRemoveArrivedWorkerWrites(old,f)&&f.buildings->at(7).primaryFigure==19&&
@@ -5740,6 +5855,12 @@ void authored(){
         const auto miner=originalFigurePostLoadImages(1992,input);
         need(miner.callbackVA==0x4d6cf0&&miner.images==std::make_pair(0u,0u),
             "an iron miner clears both image words through the type42 load callback");
+        for(unsigned type:{24u,25u}){
+            input.alive=1;input.type=type;
+            const auto buyer=originalFigurePostLoadImages(type==24?1980:1978,input);
+            need(buyer.callbackVA==0x4d6cf0&&buyer.images==std::make_pair(0u,0u),
+                "loaded market supplier and companion clear both images before the first update");
+        }
         input.type=12;need(!originalFigurePostLoadImages(4,input).images&&
             originalFigurePostLoadImages(4,input).status==OriginalFigurePostLoadStatus::TypeUnspecified,
             "uncited type does not inherit clearing from neighbouring callback entries");
@@ -6022,6 +6143,30 @@ void authored(){
             auto mugger=walker;mugger.type=15;mugger.action=1;mugger.slot=2;mugger.cell=10000;mugger.x=5;mugger.y=6;mugger.next=0;
             mugger.destinationX=6;mugger.destinationY=6;mugger.state85=0;mugger.combatOpponent=0;mugger.attackerCount=0;mugger.attackers={0,0};
             combat.figures[3]=guard;combat.figures[2]=mugger;
+            for(const bool robbed:{true,false}){
+                auto street=combat;
+                auto& hunter=street.figures.at(3);
+                hunter.type=40;hunter.action=7;
+                street.models[40]={};street.models[40][0]=2;
+                street.services.emplace().randomFirst=robbed?4:1;
+                const auto before=street.services->muggings[0];
+                const auto moved=originalFigureFollowRoute(mugger,6,0xc0,&street);
+                const auto& after=street.figures.at(3);
+                need(moved.state&&moved.state->cell==10001,"mugger enters a hunter's cell");
+                if(robbed){
+                    auto marked=after;marked.alive=2;
+                    need(originalFigureCanRunVirtual(marked),"hunter killed by a lower slot receives the final action-4 update");
+                    marked.action=7;
+                    need(!originalFigureCanRunVirtual(marked),"a removed hunting walker still refuses");
+                    need(moved.state->action==8&&moved.state->target==3&&moved.state->counter==20&&
+                        after.action==4&&(after.flags120&2)&&street.services->muggings[0]==before+1&&
+                        !street.crtRandomCalls,"successful robbery precedes hostile contact and its sound draw");
+                }else{
+                    need(moved.state->action==5&&moved.state->combatOpponent==3&&after.action==5&&
+                        after.previousAction==7&&after.combatOpponent==2&&street.services->muggings[0]==before&&
+                        street.crtRandomCalls==1,"failed robbery starts mutual contact with a hunter");
+                }
+            }
             const auto entered=originalFigureFollowRoute(mugger,6,0xc0,&combat);
             const auto& attacker=combat.figures.at(2);const auto& defender=combat.figures.at(3);
             need(entered.state&&entered.state->cell==10001,"mugger enters a guard cell instead of refusing combat");
@@ -7611,6 +7756,23 @@ void authored(){
             projectiles.sprites[100].animationDirections=projectiles.sprites[200].animationDirections=32;
             projectiles.sprites[100].animationSpeedId=projectiles.sprites[200].animationSpeedId=2;
             const std::map<uint32_t,const SG3Archive*> shotRefs{{14,&projectiles},{38,&group},{39,&group}};
+            {
+                OriginalFigure arrow;arrow.type=54;arrow.alive=1;arrow.owner=2;
+                arrow.freeMovement=1;arrow.projectile=true;arrow.image=(14u<<14)+104;
+                need(originalSavedIncidentPose(arrow,shot,shotRefs),"saved hunter arrow matches its initial direction");
+                arrow.owner=1;
+                need(!originalSavedIncidentPose(arrow,shot,shotRefs),"a pheasant cannot own a hunter arrow");
+                arrow.owner=2;arrow.direction=1;
+                need(!originalSavedIncidentPose(arrow,shot,shotRefs),"stale arrow direction cannot reuse a saved frame");
+                OriginalFigure mugger;mugger.type=15;mugger.alive=1;mugger.action=4;mugger.counter=110;
+                need(originalFigureWriteDeathImage(mugger,0x4c2a,shotRefs)&&
+                     originalSavedIncidentPose(mugger,shot,shotRefs)&&mugger.counter==110,
+                     "the saved death frame is checked without ticking its counter");
+                ++mugger.image;
+                need(!originalSavedIncidentPose(mugger,shot,shotRefs),"a mismatched death image remains unsupported");
+                --mugger.image;mugger.counter=128;
+                need(!originalSavedIncidentPose(mugger,shot,shotRefs),"expired mugger cannot be restored");
+            }
             {auto finishing=hunter;finishing.action=13;finishing.counter=-100;shot.figures.at(1).action=10;shot.figures.at(2)=finishing;
                 const auto result=originalFigureFirstUpdate(finishing,shotRefs,&shot,0x80);
                 need(result.state&&result.state->action==7&&result.state->counter==-101,
@@ -8502,6 +8664,22 @@ void authored(){
                 auto home=*complete.state;home.destinationX=home.x;home.destinationY=home.y;alternate.figures[home.slot]=home;
                 const auto removed=originalFigureFirstUpdate(home,refs,&alternate,0xc0);
                 need(removed.state&&removed.state->alive==2,"type21 alternate-delivery return removes on home arrival");
+                auto rice=delivery;rice.resource=0;rice.subtype=6;rice.amount=300;
+                auto food=alternate;food.figures[rice.slot]=rice;
+                food.buildings->at(8).type=53;
+                food.goods->policies[0].accept[6]=2;food.goods->policies[0].limit[6]=800;
+                const auto unloaded=originalFigureFirstUpdate(rice,refs,&food,0xc0);
+                need(unloaded.state&&unloaded.state->action==9&&!unloaded.state->amount&&unloaded.buildings&&
+                    unloaded.buildings->at(8).storage->front().resource==6&&
+                    unloaded.buildings->at(8).storage->front().amount==300&&unloaded.goods&&
+                    unloaded.goods->warehouse[6]==food.goods->warehouse[6]+300,
+                    "a station cart delivers three rice loads into a mill on the fifth call");
+                auto emptyRice=*unloaded.state;emptyRice.alive=2;food.figures[rice.slot]=emptyRice;
+                food.cellHeads[emptyRice.cell]=uint16_t(emptyRice.slot);
+                need(originalFigureRemoveArrivedWorker(emptyRice,food)&&!food.buildings->at(9).cargoFigures[0]&&
+                    !food.buildings->at(9).cargoFigures[2],"station releases the returned mill cart");
+                auto invalid=alternate;invalid.buildings->at(8).type=53;invalid.figures[delivery.slot]=delivery;
+                need(!originalFigureFirstUpdate(delivery,refs,&invalid,0xc0).state,"a mill cannot receive clay from a station");
                 warehouse.type=58;warehouse.storage=std::vector<OriginalStorageCompartment>(15,{0,0,400});
                 alternate.goods->policies[0].trade[18]=7;
                 alternate.figures[delivery.slot]=delivery;
@@ -8772,6 +8950,11 @@ void authored(){
         need(full&&full->fullMovementMasks&&full->cells[base]==0x10&&full->cells[base+1]==2&&full->cells[base+2]==0x400&&
             full->cells[base+3]==2&&full->cells[base+4]==0x100&&full->cells[base+5]==0x80&&full->cells[base+6]==2,
             "full movement words preserve blocked, elevation, transport and forest bits from rebuilt public layers");
+        buildings.slotTypes[1]=65;rebuilt.terrain[base+6]=0x88;
+        const auto stallMask=originalFigureMovementPassability(rebuilt,buildings,owners,*spawn);
+        need(stallMask&&stallMask->cells[base+6]==2&&stallMask->cells[base+2]==0x400,
+            "saved pottery stall occupies a solid pad without changing transport masks");
+        buildings.slotTypes[1]=0xc1;rebuilt.terrain[base+6]=8;
         // 0x5AD7F8: the 41F400 rebuild stores +0x18=1 objects for own river
         // cells, so 5AD440 never reaches its image arm and exactly 0x10080
         // selects A00 bit 0x10. The grid has no other writer, so a saved MAP
@@ -9609,6 +9792,16 @@ void authored(){
             roam.terrain[9999]=0x80;arrival=priest;arrival.previousDirection=0;
             need(originalFigureBeginRoam(arrival,roam)&&arrival.direction==4&&roam.buildings->at(9).roamDirection==4,
                 "single initial roam road accepts the reverse direction without an RNG draw");
+            {auto junction=roam;auto inspector=arrival;inspector.type=39;
+                junction.terrain[9772]=junction.terrain[9999]=junction.terrain[10228]=0xc0;
+                junction.terrain[10001]=0x80;junction.randomByte[10000]=5;
+                junction.buildings->at(9).roamDirection=6;
+                inspector.previousDirection=6;inspector.roamTurns=0;inspector.direction=2;
+                inspector.destinationX=5;inspector.destinationY=6;
+                need(originalFigureBeginRoam(inspector,junction)&&inspector.direction==4&&
+                    junction.buildings->at(9).roamDirection==6&&inspector.roamCountdown==255&&
+                    inspector.destinationX==5&&inspector.destinationY==6,
+                    "a direct junction turn preserves the rotated owner direction and the spawn target");}
             {auto canal=roam;auto inspector=arrival;inspector.type=39;
                 canal.buildings->at(8).type=83;canal.buildingOwners[10228]=8;
                 canal.terrain[9772]=canal.terrain[10001]=canal.terrain[9999]=0x80;

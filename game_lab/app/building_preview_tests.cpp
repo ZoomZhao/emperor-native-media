@@ -278,6 +278,11 @@ int realData(const char* env){
             <<" anchor ("<<sprite->anchorX()<<","<<sprite->anchorY()<<") via "<<sprite->source<<(sprite->hypothesis?" [hypothesis]":"")<<"\n";
         const auto flat=sprite->composite();need(flat.valid()&&opaque(flat)>0,std::string("composited ghost for ")+name);
     }
+    for(int y=50;y<=51;++y)for(int x=56;x<=57;++x){
+        const auto garden=resolver.resolve(115,0,x,y);
+        need(garden&&garden->layers.size()==1&&garden->layers.front().imageCode==0x401&&
+             garden->layers.front().variant==2*(y-50)+x-56,"garden cursor follows the planted tile");
+    }
     size_t types=0,resolved=0,viaBinder=0;std::string missing;
     for(const auto& row:originalBuildingCatalogRows()){
         if(row.siteKind==OriginalBuildingSiteKind::Monument)continue;
@@ -345,6 +350,14 @@ int realData(const char* env){
     size_t changed=0;for(size_t n=0;n<before.size();++n)changed+=before[n]!=frame.pixelsBGRA[n];
     need(changed>200,"ghost changes the zoomed frame");
     const auto ghosted=frame.pixelsBGRA;
+    auto clay=resolver.resolve(35,0);
+    need(clay&&clay->layers.size()==1,"clay pit has a preview image");
+    DecodedImage mask;mask.width=c.width;mask.height=c.height;mask.pixelsBGRA.assign(size_t(c.width)*c.height,0);
+    auto legal=grass;legal.fengShuiWarning=false;
+    paintBuildingPreview(mask,c,legal,&*clay);
+    std::set<unsigned> shades;
+    for(auto px:mask.pixelsBGRA)if((px>>24)==255&&!(px&0xff00ff))shades.insert((px>>8)&255);
+    need(shades.size()>8,"a green construction mask keeps distinct sprite shades");
     auto bad=grass;bad.tiles[0].state=TilePreviewState::Blocked;bad.allValid=false;
     paintBuildingPreview(frame,c,bad,&house);
     const auto centre=originalMapProjectTile(c,sx,sy);

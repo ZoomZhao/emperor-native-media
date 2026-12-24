@@ -378,6 +378,7 @@ constexpr NSInteger kFieldsGroup=-194;
 constexpr NSInteger kShedsGroup=-237;
 constexpr NSInteger kTreesGroup=-26;
 constexpr NSInteger kHuntingGroup=-33;
+constexpr NSInteger kWorkshopGroup=-43;
 constexpr NSInteger kMarketsGroup=-59;
 constexpr NSInteger kShopsGroup=-66;
 constexpr NSInteger kCommerceBack=-60;
@@ -387,6 +388,7 @@ inline NSInteger originalPalettePriceGroup(NSInteger type){
     if(type>=237&&type<=239)return kShedsGroup;
     if(type>=26&&type<=28)return kTreesGroup;
     if(type==31||type==33)return kHuntingGroup;
+    if(type>=42&&type<=47)return kWorkshopGroup;
     if(type==59||type==60)return kMarketsGroup;
     if(type>=64&&type<=70)return kShopsGroup;
     return 0;
@@ -394,7 +396,7 @@ inline NSInteger originalPalettePriceGroup(NSInteger type){
 inline bool originalPaletteNavigationType(NSInteger type) {
     return type==kIrrigationGroup||type==kIrrigationBack||
            type==kFarmsGroup||type==kFieldsGroup||type==kShedsGroup||type==kTreesGroup||
-           type==kHuntingGroup||type==kMarketsGroup||type==kShopsGroup||type==kCommerceBack;
+           type==kHuntingGroup||type==kWorkshopGroup||type==kMarketsGroup||type==kShopsGroup||type==kCommerceBack;
 }
 
 inline const std::vector<OriginalPaletteEntry>& originalPriceChoices(NSInteger group){
@@ -402,6 +404,9 @@ inline const std::vector<OriginalPaletteEntry>& originalPriceChoices(NSInteger g
     static const std::vector<OriginalPaletteEntry> fields{{195,"小麦田"},{196,"粟子田"},{197,"稻田"},{198,"白菜田"},{199,"大豆田"},{194,"麻田"},{kCommerceBack,"返回"}};
     static const std::vector<OriginalPaletteEntry> sheds{{237,"制茶棚"},{238,"采漆棚"},{239,"养蚕棚"},{kCommerceBack,"返回"}};
     static const std::vector<OriginalPaletteEntry> trees{{26,"茶树"},{27,"漆树"},{28,"桑树"},{kCommerceBack,"返回"}};
+    static const std::vector<OriginalPaletteEntry> workshops{{43,"瓷窑"},{47,"织坊"},{42,"青铜器作坊"},
+        {44,"漆器作坊"},{45,"造纸坊"},{46,"玉器作坊"},{kCommerceBack,"返回"}};
+    if(group==kWorkshopGroup)return workshops;
     if(group==kFarmsGroup)return farms;
     if(group==kFieldsGroup)return fields;
     if(group==kShedsGroup)return sheds;
@@ -456,7 +461,7 @@ inline const std::vector<OriginalPaletteSlotPin>& originalPaletteSlotPins() {
         {kHuntingGroup,5,1512},{123,3,1575},{210,4,1578},{231,4,1638},{kIrrigationGroup,2,1503},
         // Match named, single-action entries only. E.g. Smelters, Shops,
         // Mounted Forts and Fortifications are not individual buildings.
-        {35,0,1515},{37,5,1530},                            // Industry p.50
+        {35,0,1515},{kWorkshopGroup,3,1524},{37,5,1530},                            // Industry p.50
         {53,0,1533},{kMarketsGroup,1,1536},{kShopsGroup,2,1539},
         {54,3,1542},{58,4,1545},{56,5,1548},   // Commerce p.56
         {209,0,1566},{125,1,1569},{110,2,1572},             // Government p.68
@@ -552,6 +557,8 @@ inline const std::vector<OriginalPaletteCategory>& originalBuildPaletteCategorie
                 palette.entries.push_back({kTreesGroup,"果树"});
                 palette.entries.push_back({kHuntingGroup,"渔猎"});
             }
+            if(group.category==OriginalBuildingUICategory::Industry)
+                palette.entries.push_back({kWorkshopGroup,"作坊"});
             if(group.category==OriginalBuildingUICategory::Commerce){
                 palette.entries.push_back({kMarketsGroup,"集市"});
                 palette.entries.push_back({kShopsGroup,"店铺"});
@@ -900,6 +907,7 @@ typedef NS_ENUM(NSInteger, OriginalPaletteIconState) {
 // click can never look like a silent failure.
 @property(nonatomic,copy) BOOL (^supportProvider)(NSInteger type);
 @property(nonatomic,copy) NSArray<NSString*>* (^worshipProvider)(void);
+@property(nonatomic,copy) NSArray<NSString*>* (^safetyProvider)(void);
 - (BOOL)categoryAvailable:(NSInteger)index;
 @property(nonatomic,copy) NSString* (^missionRefusalProvider)(NSInteger type);
 // Original China_Interface ministry icon for a category tab, selected by
@@ -1089,6 +1097,14 @@ static constexpr CGFloat kPaletteHeaderBand=40.0;      // divider rule below the
     NSString* desc=@"";
     switch(cat.uiCategory){
         case game_lab::OriginalBuildingUICategory::SafetyWater:
+            if(_safetyProvider){
+                NSArray<NSString*>* lines=_safetyProvider();
+                if(lines.count==3){
+                    _ministryInfoTitle.stringValue=lines[0];_ministryInfoBody.stringValue=lines[1];
+                    _ministryInfoCount.stringValue=lines[2];_ministryInfoView.hidden=NO;
+                    return;
+                }
+            }
             subtitle=@"安防 · 医疗 · 水源";
             desc=@"保障饮水、防火防盗\n与疫病防治，\n守护里坊安宁。";
             break;

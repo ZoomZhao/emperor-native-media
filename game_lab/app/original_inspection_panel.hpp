@@ -6,6 +6,8 @@
 // additional native commands. The ironworks uses a raised work switch.
 @interface InspectionAction : OriginalPanelButton
 @property(nonatomic) BOOL raised;
+@property(nonatomic,copy) NSString* statusCaption;
+@property(nonatomic) BOOL inactiveOrder;
 @end
 @implementation InspectionAction
 - (BOOL)isFlipped {return NO;} // tile order matches the non-flipped panel
@@ -23,7 +25,8 @@
         NSRectFillUsingOperation(NSInsetRect(self.bounds,2.0,2.0),NSCompositingOperationSourceOver);
     }
     NSString* text=chosen?[@"✓ " stringByAppendingString:self.title]:self.title;
-    NSColor* color=!self.enabled?[NSColor colorWithCalibratedRed:1 green:.57 blue:.49 alpha:0.65]:
+    if(_statusCaption)text=_statusCaption;
+    NSColor* color=_inactiveOrder?[NSColor colorWithSRGBRed:1 green:.40 blue:.30 alpha:1]:!self.enabled?[NSColor colorWithCalibratedRed:1 green:.57 blue:.49 alpha:0.65]:
         (chosen||_hovered||_pressed||self.highlighted)?OriginalAdvisorBrightGoldColor():OriginalAdvisorIvoryColor();
     NSDictionary* attrs=@{NSForegroundColorAttributeName:color,NSFontAttributeName:OriginalAdvisorFont(13.5,chosen)};
     const NSSize s=[text sizeWithAttributes:attrs];
@@ -62,6 +65,7 @@
 @property(nonatomic,copy) NSString* messageText;
 @property(nonatomic,copy) NSString* informativeText;
 @property(nonatomic,strong) NSView* accessoryView;
+@property(nonatomic,strong) OriginalAdvisorBackdropView* marketBody;
 @property(nonatomic,copy) NSString* vacantAdvice;
 @property(nonatomic,copy) NSString* vacantMessage;
 @property(nonatomic,copy) NSString* continuePrompt;
@@ -138,14 +142,14 @@
 }
 - (void)prepareWorkplace {
     auto* body=[self inspectionBody];
-    panelImage(body,panelRect(body,15,15,26,20),_workIcon);
+    if(_workIcon)panelImage(body,panelRect(body,15,15,26,20),_workIcon);
     panelLabel(body,_messageText,panelRect(body,44,14,360,24),panelGold(),16);
     auto line=[&](NSString* text,CGFloat x,CGFloat y,CGFloat width){
         panelLabel(body,text,panelRect(body,x-2,y,width,18),NSColor.whiteColor,12,NSTextAlignmentLeft);
     };
     line(_workMaterial,32,49,400);
     line(_workProgress,32,67,400);
-    line(_workStatus,32,111,400);
+    line(_workStatus?:@"",32,111,400);
     panelField(body,_art,panelRect(body,16,168,432,64));
     panelImage(body,panelRect(body,40,180,19,33),_art[@550]);
     line(_workStaff,66,177,248);line(_workRoad,66,194,248);
@@ -157,7 +161,8 @@
     _workHint=panelLabel(body,_buttons.count==2?@"按工作按钮可暂停或恢复这座建筑的用工。":@"当前不能调整这座建筑的用工。",
         panelRect(body,30,288,400,18),panelGold(),12,NSTextAlignmentLeft);
     _workHint.hidden=YES;
-    panelButton(body,_art,panelRect(body,14,328,24,24),@"?",self,@selector(showWorkHelp:),541).accessibilityLabel=@"用工说明";
+    panelButton(body,_art,panelRect(body,14,328,24,24),@"?",self,
+        _onTopicHelp?@selector(showTopicHelp:):@selector(showWorkHelp:),541).accessibilityLabel=_onTopicHelp?@"建筑帮助":@"用工说明";
 }
 - (void)prepareVacantPlot {
     auto* body=[self inspectionBody];
@@ -174,6 +179,11 @@
 }
 - (void)preparePresentation {
     self.title=self.messageText;
+    if(_marketBody){
+        [self setContentSize:_marketBody.frame.size];self.contentView=_marketBody;
+        _marketBody.accessibilityHelp=self.informativeText;
+        return;
+    }
     if(_workMaterial&&_buttons.count){[self prepareWorkplace];return;}
     if(_vacantMessage&&_buttons.count==2){[self prepareVacantPlot];return;}
     const CGFloat w=464,footer=_accessoryView?64+NSHeight(_accessoryView.frame):56;

@@ -22,7 +22,7 @@ template<>inline OriginalBuildingUpdateContext fresh(){return {OriginalBuildingU
 template<>inline OriginalCombinedBuilding fresh(){return {{},{OriginalBuildingUpdateScope::AdmittedTicks,true}};}
 template<class T>constexpr uint8_t kind(){if constexpr(std::is_same_v<T,bool>)return 1;else if constexpr(std::is_integral_v<T>)return uint8_t(2+2*sizeof(T)+std::is_signed_v<T>);else if constexpr(std::is_enum_v<T>)return 30;else if constexpr(std::is_floating_point_v<T>)return 31;else if constexpr(Optional<T>::value)return 40;else if constexpr(Vector<T>::value)return 41;else if constexpr(Map<T>::value)return 42;else if constexpr(Array<T>::value)return 43;else if constexpr(Pair<T>::value)return 44;else if constexpr(std::is_same_v<T,std::string>)return 45;else if constexpr(std::is_same_v<T,const char*>)return 46;else if constexpr(Set<T>::value)return 48;else return 47;}
 template<class T>bool enumValid(T v){return int64_t(v)>=0;}
-template<>inline bool enumValid(OriginalFigureClass v){return unsigned(v)<=2;}
+template<>inline bool enumValid(OriginalFigureClass v){return unsigned(v)<=unsigned(OriginalFigureClass::FriendlyHero);}
 template<>inline bool enumValid(OriginalBuildingUpdateScope v){return unsigned(v)<=2;}
 template<>inline bool enumValid(OriginalFigureImageStatus v){return unsigned(v)<=5;}
 template<>inline bool enumValid(AppCityTributeState v){return unsigned(v)<=4;}

@@ -929,7 +929,55 @@ The six supplied SAV sources contain **12,000/12,000 parsed figure slots**, **19
 
 `0x52FDA0` selects SAV19 at read branch `0x5311DC`. Building list call `0x53125A→0x42D790` is immediately followed by figure list `0x531265→0x4E1E40`. The latter reads list version1, LE i32 count, then `0x4E1190→0x77FD90` reads each archive-tagged object with expected descriptor `0x84DEA8` (`Figure`). All six sources declare2,000 slots. Slot count is not activity.
 
-The native reader starts at the existing complete building table's end, never a searched Figure name or fixed save offset. Archive PID begins at bounded goal-cache size plus4,000 building objects plus building class declarations. New declarations and class/object references have exact cache-kind checks; references into opaque preceding goal/building entries refuse. Supported classes are `Figure`, `cPheasantFig`, `cEmissaryDude`. Pheasant descriptor `0x85D1A0→0x5A0BC0→0x5A0C50`, vtable `0x7BBDB0+8→0x5A0C70`, reads own2 before Figure. Emissary descriptor `0x82BB40→0x488AB0→0x488B40`, vtable `0x7ACD68+8→0x488C20`, reads own2, Figure, then u32 length and that many string bytes. The old research Pheasant walker supplies field widths; this separate parser additionally supports the cited Emissary tail.
+The native reader starts at the existing complete building table's end, never a searched Figure name or fixed save offset. Archive PID begins at bounded goal-cache size plus4,000 building objects plus building class declarations. New declarations and class/object references have exact cache-kind checks; references into opaque preceding goal/building entries refuse. The original six sources use `Figure`, `cPheasantFig` and `cEmissaryDude`. Pheasant descriptor `0x85D1A0→0x5A0BC0→0x5A0C50`, vtable `0x7BBDB0+8→0x5A0C70`, reads own2 before Figure. Emissary descriptor `0x82BB40→0x488AB0→0x488B40`, vtable `0x7ACD68+8→0x488C20`, reads own2, Figure, then u32 length and that many string bytes. The old research Pheasant walker supplies field widths; this separate parser additionally supports the cited Emissary tail.
+
+Two additional Xia III saves taken in December and February contain
+`cFriendlyHero` in slot 1855. Its little-endian class version 1 directly
+precedes Figure version 7. The next object begins immediately after
+the base record. Both the playback parser and the prefix checker reject
+other wrapper versions. The observed visitor is Nu Wa (type 79, subtype 0).
+Only the live visitor requires `China_NuWa.sg3` at archive index 26.
+The full behavior of other visitors remains unverified.
+
+The accompanying slot 1854 holds a stationary type 9 shrine effect.
+After the visitor departed, the same slot had state 2 with zero type,
+coordinates, images and links. The saved-city fallback checks that no
+cell list or live figure references the empty slot. Leave the marker
+in the pool without a draw, update or allocation. On the June Xia IV
+save, the original retained state 2 at N1, N2, N51 and N80 through N82.
+Recycling it immediately caused a discrepancy on the very first update.
+See `saved-shrine-effect`, `saved-empty-effect` and `saved-nuwa-patrol`
+in [STATUS](../STATUS.md) for the outstanding playback checks.
+
+The Xia IV gift courier in slot 1578 had action 6, delay 85, resource
+25 and payload (3, 800). The first value identifies a place. Resolve
+it once when importing a SAV. A native checkpoint already carries the
+faction. The just-dispatched courier has neither a walking image nor
+the hidden flag. Other walking actors in the later saves include
+type 14 at slot 569 and types 15 and 14 at slots 1600 and 1602.
+The playable import checks their action-1 poses against the same
+directional groups as the walking update. Strict playback still
+declines the unknown load callbacks.
+
+The June Xia IV reference puts mugger 1600 and hunter 1997 together
+at (54, 51) on update 81. Both choose action 5. Their action, position,
+counter and images still agree on update 82. A hunter is eligible for
+the robbery roll at `5F0900`. On failure, the hostile category pair
+4 and 2 still enters melee. On success the mugger waits for 20 ticks
+and the hunter enters action 4. The successful branch has a synthetic
+test. The June reference covers the failed roll and ensuing combat.
+A lower-numbered mugger can mark a hunter for removal before its turn.
+The latter still receives the death update before the pool unlinks it.
+
+In a later August save, slots 1869 and 1903 contain action-4 muggers
+with counters 27 and 110. Both resolve to the last frame of group
+`0x4c2a`. Slot 1829 is a type-54 projectile owned by hunter 1847.
+Its active flight state and direction resolve to the primary frame
+in group `0x1c6d`. The playable import validates the exact image
+and requires an absent secondary image for each pose. The first
+city update still owns the advance of the countdown or flight.
+The strict load path remains available. See `saved-incident-pose` in
+[STATUS](../STATUS.md).
 
 Figure serializer `0x4C75C0` reads version7 at `0x4C8430..0x4C8ABC`:161 field requests/395 bytes; version plus extension presence makes398 bytes. Optional presence at `0x4C8AC7`, if nonzero, calls `0x4C8ADC→0x4D72F0`/variable FSA. This reader refuses without guessing its length; all12,000 supplied records have zero presence. Unknown classes/versions and malformed/truncated data publish no partial figure list. Modern budgets:8MiB payload,8,192 list items,32,768 cache entries,8,192 Emissary string bytes. These are not original limits.
 

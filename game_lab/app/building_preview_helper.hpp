@@ -130,10 +130,20 @@ public:
     }
     // Isolated ghost for the build cursor. Roads, ditches and walls use the
     // stand-alone piece; use resolvePathTile for drag paths.
-    std::optional<BuildingPreviewSprite> resolve(uint16_t type,unsigned rotation=0){
+    std::optional<BuildingPreviewSprite> resolve(uint16_t type,unsigned rotation=0,int x=0,int y=0){
         const auto fp=buildingPreviewFootprint(type,rotation);
         if(!fp||type==buildingPreviewDemolishType)return std::nullopt;
         BuildingPreviewSprite sprite;sprite.type=type;sprite.rotation=fp->rotation;sprite.width=fp->width;sprite.height=fp->height;
+        if(type==115){
+            const auto* general=tileset(2);
+            const auto variant=originalGardenVariant(unsigned(x),unsigned(y),1,0);
+            if(!general)return std::nullopt;
+            const size_t first=general->archive->imageIndex.at(0x401u&511u);
+            if(!first||first+variant>general->archive->sprites.size()||
+               !addLayer(sprite,2,first-1+variant,0,0,1,0x401,variant))return std::nullopt;
+            sprite.source="garden";
+            return finish(std::move(sprite));
+        }
         if(type==buildingPreviewRoadType){
             GroundCodeRequest request;request.terrainFlags=0xc0;request.hasNeighbours=true;request.hasLayers=true;
             request.roadDistance=0xff;
@@ -256,7 +266,7 @@ private:
         }
         return catalogFallback(std::move(sprite),fp);
     }
-    // HYPOTHESIS(preview-catalog-group): with no closed selector (garden, bridge,
+    // HYPOTHESIS(preview-catalog-group): with no closed selector (bridge,
     // road without layers), show the first record of the 823598 descriptor group.
     std::optional<BuildingPreviewSprite> catalogFallback(BuildingPreviewSprite sprite,const BuildingPreviewFootprint& fp){
         const auto row=originalBuildingCatalogFind(fp.type);
@@ -552,9 +562,9 @@ inline std::pair<double,double> anchor(const OriginalMapCamera& camera,int x,int
 }
 }
 // HYPOTHESIS(placement-tint): the DATA1024 4EF692 draw uses a 565
-// green mask. Keep the original art visible and tint the footprint
-// uniformly over its floor. Verify alpha and the one-pixel seam against
-// a paused preview at the same camera scale. All colours premultiplied.
+// green mask. The Xia clay preview retains dark detail within green
+// and yellow silhouettes. The fallback cell opacity and seams in mixed
+// footprints are approximate. Colours are premultiplied.
 inline constexpr uint32_t buildingPreviewBlockedColor=0x96960000u;
 inline constexpr uint32_t buildingPreviewBlockedBorderColor=0x48480000u;
 inline constexpr uint32_t buildingPreviewValidColor=0x84008400u;
@@ -600,9 +610,9 @@ inline void paintBuildingPreviewDiamondBorder(DecodedImage& target,const Origina
     }
 }
 // Draws the ghost at the camera's effective scale (nearest for >=1, box below 1),
-// with `alpha` opacity and an optional premultiplied `tint` mixed by tintAmount.
+// using the selected color channels of each decoded pixel.
 inline void blendBuildingPreviewSprite(DecodedImage& target,const OriginalMapCamera& camera,const BuildingPreviewSprite& sprite,
-        int originX,int originY,uint8_t alpha=170,uint32_t tint=0xFF20C020u,float tintAmount=0.25f){
+        int originX,int originY,uint32_t mask){
     if(!target.valid()||target.width!=camera.width||target.height!=camera.height)return;
     const double s=originalMapEffectiveScale(camera);if(!(s>0))return;
     const auto [ax,ay]=building_preview_detail::anchor(camera,originX,originY);
@@ -632,25 +642,25 @@ inline void blendBuildingPreviewSprite(DecodedImage& target,const OriginalMapCam
             uint32_t pixel=0;
             for(unsigned c=0;c<4;++c){
                 float v=acc[c];
-                if(c<3)v=v*(1-tintAmount)+float((tint>>(8*c))&255u)*(acc[3]/255.f)*tintAmount;
-                v=v*float(alpha)/255.f;
+                if(c<3&&!(mask&(255u<<(8*c))))v=0;
                 pixel|=uint32_t(std::min(255.f,std::floor(v+.5f)))<<(8*c);
             }
             auto& d=target.pixelsBGRA[size_t(py)*target.width+size_t(px)];d=building_preview_detail::over(pixel,d);
         }
     }
 }
-// Composite the building first so its opaque floor cannot cover the
-// placement colours. Both the AppKit view and pixel tests use this path.
+// A valid sprite carries the color itself. An invalid footprint uses
+// individual diamonds so a blocked cell cannot obscure an allowed one.
 inline void paintBuildingPreview(DecodedImage& target,const OriginalMapCamera& camera,const BuildingPreviewPlacement& placement,
         const BuildingPreviewSprite* sprite){
-    if(sprite)blendBuildingPreviewSprite(target,camera,*sprite,placement.originX,placement.originY,
-        placement.allValid?168:120,buildingPreviewGhostTint(placement),placement.allValid?.10f:.04f);
+
     for(const auto& t:placement.tiles){
         const auto color=t.state==TilePreviewState::Blocked?buildingPreviewBlockedColor:buildingPreviewLegalColor(placement);
         paintBuildingPreviewDiamond(target,camera,t.x,t.y,color);
         paintBuildingPreviewDiamondBorder(target,camera,t.x,t.y,buildingPreviewBorderColor(placement,t.state));
     }
+    if(sprite&&placement.allValid)
+        blendBuildingPreviewSprite(target,camera,*sprite,placement.originX,placement.originY,buildingPreviewGhostTint(placement));
 }
 
 } // namespace game_lab

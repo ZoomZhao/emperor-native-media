@@ -773,8 +773,14 @@ void authored(){
     need(towerRoad&&towerRoad->selected&&towerRoad->x==22&&towerRoad->y==20,
          "player placement beside a private garden selects the adjoining road for service walkers");
     road.terrain[4352]=0;
-    road.ownerTypes->at(7)=161;need(!originalBuildingRoadAccess(rf,road),"strict road probe refuses an unbound saved ruin");
-    road.savedRuinRoadIdentity=true;need(bool(originalBuildingRoadAccess(rf,road)),"normal road probe admits the labelled saved ruin hypothesis");
+    road.ownerTypes->at(7)=161;road.terrain[4352]=0x88;
+    const auto ruinRoad=originalBuildingRoadAccess(rf,road);
+    const auto houseByRuin=originalBuildingHouseRoadAccess(rf,road);
+    need(ruinRoad&&ruinRoad->selected&&ruinRoad->x==22&&ruinRoad->y==20,
+         "a saved ruin leaves the ranked road probe offset intact");
+    need(houseByRuin&&houseByRuin->selected&&houseByRuin->x==22&&houseByRuin->y==20,
+         "a saved ruin has the ordinary service-neighbor callbacks");
+    road.terrain[4352]=0;
     {auto stallRoad=road;stallRoad.terrain.assign(51984,0);stallRoad.owners.assign(51984,0);stallRoad.ownerTypes->at(7)=71;
         stallRoad.terrain[4352]=8;stallRoad.owners[4352]=7;stallRoad.terrain[4353]=stallRoad.terrain[4354]=0x40;
         stallRoad.stallMarketEntrances[7]={4353,4354};
@@ -840,6 +846,10 @@ void authored(){
     for(unsigned n=0;n<10;++n)festival[3355+6*n]=1;festival[3355+60]=1;festival[festivalAt]=4;festival[festivalAt+2]=1;
     festival[festivalAt+66]=1;festival[festivalAt+67]=3;festival[festivalAt+71]=2;
     need(originalBuildingSavedProductionBoost(festival,35)==true&&originalBuildingSavedProductionBoost(festival,36)==true&&originalBuildingSavedProductionBoost(festival,43)==true&&originalBuildingSavedProductionBoost(festival,33)==false,"festival production deity2 accepts clay, stone and kiln but never Hunter");
+    need(originalBuildingSavedProductionBoost(festival,46)==false,"a saved jade carver has an explicit production rate");
+    festival[festivalAt+71]=3;
+    need(originalBuildingSavedProductionBoost(festival,42)==true&&originalBuildingSavedProductionBoost(festival,46)==false,
+         "saved workshops use the same festival table as runtime production");
     festival[festivalAt+71]=4;need(originalBuildingSavedProductionBoost(festival,35)==false,"Well water override deity4 cannot be substituted for production deity2");
     need(originalBuildingSavedCropFestival(festival)==true,"crop festival restores saved enabled mode3 deity4 rather than production deity2");
     need(originalBuildingSavedHarvestFestival(festival)==4,"harvest festival preserves the saved active deity");

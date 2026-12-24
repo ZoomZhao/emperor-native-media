@@ -1645,6 +1645,10 @@ void developXiaIII(game_lab::AppMapSurface& surface,game_lab::AppCityPlayback& p
         return total;
     };
     need(!pottery(),"no inherited pottery");
+    // The warehouse built in Xia II kept its ramie-only orders. Unlocking
+    // kilns makes pottery available but does not change that owner's order.
+    need(player.configureCityStorageIntake(59,70,25,0,3200),"accept pottery at the inherited Xia II warehouse");
+    need(!pottery(),"enabling intake must not create pottery");
     bool offered=false,resident=false;
     while(surface.pendingCampaignChoice()==AppCampaignChoice::None&&player.status().updates<36000){
         const auto n=player.status().updates;
@@ -1827,11 +1831,14 @@ void buildXiaEstateDistrict(game_lab::AppCityPlayback& player){
     build(126,58,69);build(126,41,74);
     build(11,54,92);build(11,59,87);
     build(211,59,93);build(214,59,91);build(207,59,95);build(212,55,96);build(126,58,99);
-    // The player tool declines occupied ground and composite gardens.
-    unsigned gardens=0;
-    for(unsigned y=71;y<=97;++y)for(unsigned x=48;x<=65;++x)
-        if(player.placeGarden(x,y))++gardens;
-    need(gardens==180,"Xia V south street gardens");
+    // Keep the original single-tile planting plan and its budget even
+    // though the player can now form larger gardens.
+    std::set<std::pair<unsigned,unsigned>> gardens;
+    for(unsigned y=71;y<=97;++y)for(unsigned x=48;x<=65;++x){
+        if(gardens.count({x-1,y})&&gardens.count({x-1,y-1})&&gardens.count({x,y-1}))continue;
+        if(player.placeGarden(x,y))gardens.emplace(x,y);
+    }
+    need(gardens.size()==180,"Xia V south street gardens");
 
     for(unsigned y=61;y>=57;--y)need(player.placeRoad(40,y),"extend north");
     for(unsigned x=41;x<=56;++x)need(player.placeRoad(x,57),"second residential street");
@@ -2340,6 +2347,8 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
             need(player->status().updates==39168&&!partner().relationship&&partner().access.sell[17]&&
                  !partner().quotaUsed[17]&&!partner().quotaUsed[6]&&!ctx().accounting->buckets->imports&&
                  !ctx().dispatchedProduction[26]&&!ctx().previousYearProduction[26],"cold agreement has no purchases or production");
+            need(player->configureCityStorageIntake(59,70,{{17,0,3200},{26,0,3200}}),
+                 "allow raw jade and finished goods at the inherited warehouse");
             for(int x=44;x>=37;--x)need(player->placeRoad(x,61),"western station road");
             need(player->placeTradingStation(37,62,13)&&
                  player->configureStationTrade(37,62,17,AppTradeDirection::Import,400)&&
@@ -2383,6 +2392,9 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                     }
                     if(f.subtype==26)finished+=f.amount;
                 }
+                if(raw+finished!=100*jade||finished!=ctx().dispatchedProduction[26]||city().activeGoals->at(2).current)
+                    std::cerr<<"Xia IV first inventory difference at "<<n<<" raw "<<raw<<" finished "<<finished
+                             <<" imports "<<100*jade<<" production "<<ctx().dispatchedProduction[26]<<std::endl;
                 need(raw+finished==100*jade&&finished==ctx().dispatchedProduction[26]&&
                      !city().activeGoals->at(2).current,"conserve actual bills of cargo; no goal before the year closes");
                 if(input&&finished>=400)produced=true;
@@ -2421,6 +2433,15 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                  stock(28)>400&&stock(19)&&millFood()&&!buyer(food,mill),"stocked Xia market before fresh procurement");
             if(stage==XiaStage::FoodIV){
                 need(player->placePotteryStall(59,68)&&player->marketFoodBuying(market)==true,"open the neighboring pottery shop");
+                const auto stageEnabled=surface.marketEntertainment(market);
+                const auto held=stock(19);
+                need(stageEnabled&&!surface.marketEntertainment(food)&&!surface.marketBuying(market,0)&&
+                     !surface.marketBuying(market,29)&&surface.marketBuying(market,25)==true&&
+                     surface.setMarketBuying(market,19,false)&&surface.marketBuying(market,19)==false&&
+                     surface.setMarketEntertainment(market,!*stageEnabled)&&surface.marketEntertainment(market)==!*stageEnabled&&
+                     surface.marketBuying(market,25)==true&&player->marketFoodBuying(market)==true&&stock(19)==held&&
+                     surface.setMarketEntertainment(market,*stageEnabled)&&surface.setMarketBuying(market,19,true)&&
+                     surface.marketBuying(market,19)==true&&stock(19)==held,"independent market orders and entertainment");
                 const auto revision=surface.worldRevision();
                 const auto& policies=city().figures.goods->policies;
                 const auto policy=*link(market).storagePolicy;
@@ -2529,8 +2550,20 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                  detail::i16(event.data()+28)==partner&&!detail::u32(event.data()+40)&&foreign().enabled==1&&
                  foreign().blocked==4&&foreign().relationship==1&&!surface.tradeRequestPrice(partner)&&
                  !player->requestTrade(partner),"Xia IV embargo prevents premature trade");
-            for(unsigned i=0;i<815;++i)stepCampaign(*player);
-            need(foreign().blocked==4&&!surface.tradeRequestPrice(partner),"no early diplomatic contact before rollover");
+            // The first contact is due in May. Older June starts handle
+            // an already due event on their first monthly rollover.
+            const auto& hemudu=events.records[3];
+            const int firstMonth=*city().buildingContext->month;
+            need((firstMonth==1||firstMonth==6)&&hemudu[3]==5&&detail::i16(hemudu.data()+28)==13,
+                 "earned Xia IV start and authored Hemudu month");
+            if(firstMonth==1){
+                for(auto [x,y]:{std::pair{47,53},{47,57},{50,68}})
+                    need(player->setBuildingWorking(x,y,false)==false,"rest the hunting lodges in January");
+            }
+            const int toContact=std::max(1,int(hemudu[3])-firstMonth);
+            for(int i=0;i<toContact*816-1;++i)stepCampaign(*player);
+            need(foreign().blocked==4&&!surface.tradeRequestPrice(partner)&&!surface.tradeRequestPrice(13),
+                 "no early diplomatic contact before rollover");
             stepCampaign(*player);
             const auto& after=*city().scenarioMessages;
             const auto& distant=city().buildingContext->trade->partners[13];
@@ -2541,7 +2574,9 @@ int xiaPlaythrough(const char* executable,const char* filename,XiaStage stage){
                  surface.emissaryFee(13)==100&&surface.tradeRequestPrice(13)==100&&
                  *city().buildingContext->treasury==before&&foreign().blocked==4&&city().activeGoals->at(1).current==0,
                  "Hemudu contact permits a paid request but does not spend or establish a treaty by itself");
-            for(unsigned i=0;i<3*816-1;++i)stepCampaign(*player);
+            const int toOctober=int(event[3])-int(*city().buildingContext->month);
+            need(toOctober==3||toOctober==5,"contact in July or May precedes October");
+            for(int i=0;i<toOctober*816-1;++i)stepCampaign(*player);
             need(foreign().blocked==4&&!surface.tradeRequestPrice(partner),"the October embargo is still in force in September");
             stepCampaign(*player);
             need(detail::u32(city().scenarioMessages->records[2].data()+40)==4&&foreign().blocked==0&&foreign().enabled==1&&

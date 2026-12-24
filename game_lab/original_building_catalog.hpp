@@ -61,14 +61,17 @@ struct OriginalBuildingCatalogRow {
 struct OriginalMarketStallDescriptor {
     uint8_t resource, category;
     uint16_t image, walkingGroup, speech;
+    // 541030 reads descriptor +14/+24/+28 for the stocked counter.
+    uint16_t displayGroup;
+    int16_t displayX,displayY;
 };
 // 5416C0 searches seven 0x40-byte rows beginning at 8572E8 by type.
 inline constexpr std::optional<OriginalMarketStallDescriptor> originalMarketStallDescriptor(unsigned type){
     constexpr OriginalMarketStallDescriptor rows[]={
-        {23,4,0x41e,0x4c0d,268}, {25,2,0x41a,0x4c47,267},
-        {28,0,0x414,0x4c24,258}, {19,1,0x416,0x4c19,266},
-        {22,5,0x420,0x4c45,259}, {24,3,0x41c,0x4c2e,259},
-        {13,6,0x418,0x4c43,259},
+        {23,4,0x41e,0x4c0d,268,0x41f,36,-30}, {25,2,0x41a,0x4c47,267,0x41b,16,-36},
+        {28,0,0x414,0x4c24,258,0x415,62,-34}, {19,1,0x416,0x4c19,266,0x417,73,-42},
+        {22,5,0x420,0x4c45,259,0x421,6,-27}, {24,3,0x41c,0x4c2e,259,0x41d,28,-31},
+        {13,6,0x418,0x4c43,259,0x419,5,-29},
     };
     if(type<64||type>70)return std::nullopt;
     return rows[type-64];

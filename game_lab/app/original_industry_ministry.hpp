@@ -123,6 +123,13 @@ inline CityIndustryReportSnapshot cityIndustryReportSnapshot(const OriginalCombi
     return out;
 }
 inline NSString* cityIndustryNumber(std::optional<int32_t> n){return n?[NSString stringWithFormat:@"%d",*n]:@"—";}
+inline NSString* cityWageBand(const std::optional<int32_t>& wages){
+    if(!wages)return @"—";
+    const auto& levels=originalCityWages;
+    const auto it=std::find(levels.begin(),levels.end(),*wages);
+    if(it==levels.end())return cityIndustryNumber(wages);
+    return @[@"无",@"非常低",@"低",@"普通",@"高",@"非常高"][size_t(it-levels.begin())];
+}
 inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
     NSMutableArray<NSString*>* lines=[NSMutableArray arrayWithArray:@[@"城市工资",cityIndustryNumber(r.wages),
         @"预计全年工资",cityIndustryNumber(r.forecast),@"已就业",cityIndustryNumber(r.employed),
@@ -195,13 +202,13 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
     self.accessibilityElement=YES;self.accessibilityRole=NSAccessibilityGroupRole;
     self.toolTip=@"全年工资包含已发工资和余下月份的预计支出。就业人数在分配工人时更新。";
     self.accessibilityHelp=self.toolTip;
-    _down=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(10,145,42,22)];
-    _up=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(56,145,42,22)];
+    _down=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(56,145,24,24)];
+    _up=[[ImperialChromeButton alloc] initWithFrame:NSMakeRect(80,145,24,24)];
     _down.title=@"−";_up.title=@"+";
     _down.accessibilityLabel=@"降低工资";_up.accessibilityLabel=@"提高工资";
     _down.accessibilityIdentifier=@"original-industry-wage-down";_up.accessibilityIdentifier=@"original-industry-wage-up";
     _down.target=self;_up.target=self;_down.action=@selector(wageDown:);_up.action=@selector(wageUp:);
-    _reportButton=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(104,145,46,22)];
+    _reportButton=[[OriginalAdvisorChromeButton alloc] initWithFrame:NSMakeRect(110,145,44,22)];
     _reportButton.title=@"报告";
     _reportButton.font=OriginalAdvisorFont(11.0,YES);
     _reportButton.accessibilityLabel=@"打开工业与劳工优先级报告";
@@ -489,9 +496,9 @@ inline NSArray<NSString*>* cityIndustryLines(const CityIndustryReading& r){
     const CGFloat centres[]={14,35,90,106,125,141,160,176,195,211};
     for(NSUInteger i=0;i<_lines.count&&i<10;++i){
         const bool number=i%2;
-        NSDictionary* attrs=@{NSFontAttributeName:number?OriginalAdvisorDigitFont(12):OriginalAdvisorFont(12,NO),
+        NSDictionary* attrs=@{NSFontAttributeName:number&&i!=1?OriginalAdvisorDigitFont(12):OriginalAdvisorFont(12,NO),
             NSForegroundColorAttributeName:number?OriginalAdvisorBrightGoldColor():NSColor.whiteColor};
-        NSString* text=_lines[i];const NSSize size=[text sizeWithAttributes:attrs];
+        NSString* text=i==1?game_lab::cityWageBand(_snapshot.reading.wages):_lines[i];const NSSize size=[text sizeWithAttributes:attrs];
         [text drawAtPoint:NSMakePoint(floor((160-size.width)/2),floor(224-centres[i]-size.height/2)) withAttributes:attrs];
     }
 }

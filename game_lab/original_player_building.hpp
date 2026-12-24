@@ -1,8 +1,58 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "original_building_update.hpp"
+#include "original_ground.hpp"
 
 namespace game_lab {
+// HYPOTHESIS(saved-collapse-retirement): the October Xia III SAV was
+// written between footprint replacement and the phase-40 retirement.
+// Require four distinct, live replacements at their own coordinates.
+// Do not infer a demolition from an inactive slot alone.
+inline bool originalSavedCollapsedHouse(const OriginalBuildingUpdateContext& c,
+        const OriginalBuildingFootprint& house,const OriginalBuildingUpdateInputs& input){
+    if(input.alive!=4||input.residents||!originalBuildingIsHouse(house.type)||house.size!=2||
+       !c.cropBase||!c.terrainOwners||!c.buildings||!c.buildingInputs)return false;
+    for(unsigned y=house.y;y<house.y+2u;++y)for(unsigned x=house.x;x<house.x+2u;++x){
+        const size_t at=size_t(*c.cropBase)+228u*y+x;
+        if(at>=c.terrainOwners->size())return false;
+        const auto owner=c.terrainOwners->at(at);
+        if(!owner||owner==house.slot)return false;
+        const auto f=c.buildings->find(owner);
+        const auto i=c.buildingInputs->find(owner);
+        if(f==c.buildings->end()||i==c.buildingInputs->end()||
+           (i->second.alive!=1&&i->second.alive!=3))return false;
+        const auto& ruin=f->second;
+        if(ruin.slot!=owner||ruin.type!=161||ruin.size!=1||ruin.x!=x||ruin.y!=y)return false;
+    }
+    return true;
+}
+
+// HYPOTHESIS(xia-homage-stock): the Xia III offering list includes mill
+// food and warehouse goods. The SAV load can precede the first 5D3CB0
+// accounting pass. Run its stock selection on a private copy for both the
+// preview and the debit. Never advance the simulation to refresh a panel.
+inline std::optional<OriginalFigureGoodsServices> originalPlayerOfferingStock(
+        const OriginalBuildingUpdateContext& source,const OriginalFigureUpdateContext& figures) {
+    if(!figures.goods||!figures.buildings||!source.goodsRecords||!source.buildingInputs||
+       !source.storageRoadStatus)return std::nullopt;
+    auto scratch=std::make_unique<OriginalBuildingUpdateContext>(OriginalBuildingUpdateScope::AdmittedTicks,true);
+    scratch->goods=figures.goods;
+    scratch->buildingLinks=figures.buildings;
+    scratch->goodsRecords=source.goodsRecords;
+    scratch->buildingInputs=source.buildingInputs;
+    scratch->storageRoadStatus=source.storageRoadStatus;
+    if(originalBuildingStorageStep(*scratch)!=OriginalBuildingUpdateBlocker::None)return std::nullopt;
+    return std::move(scratch->goods);
+}
+inline bool originalPlayerOfferingSource(size_t slot,const OriginalFigureBuildingLink& b,
+        const OriginalBuildingUpdateContext& c) {
+    if(!slot||(b.alive!=1&&b.alive!=3)||(b.type!=53&&b.type!=54&&b.type!=58)||
+       !b.storagePolicy||!c.goodsRecords||!*b.storagePolicy||*b.storagePolicy>=c.goodsRecords->size()||
+       !c.storageRoadStatus)return false;
+    const auto& g=c.goodsRecords->at(*b.storagePolicy);
+    auto road=c.storageRoadStatus->find(slot);
+    return g.alive&&g.owner==int(slot)&&road!=c.storageRoadStatus->end()&&road->second;
+}
 // 5D4090 changes Goods1 accept mode; 5D5380 uses 5D3FD0's
 // 100/400-unit arrows and caps at the building's eight 400-unit bays.
 inline bool originalPlayerWarehouseSetPolicy(OriginalFigureGoodsServices& goods,
@@ -482,12 +532,73 @@ inline bool originalPlayerBuildingCharge(OriginalBuildingUpdateContext& city,int
     *city.accounting=std::move(accounting);*city.treasury=treasury;
     return true;
 }
-// 4B36F0 stamps garden terrain; 540230 chooses the isolated cell art.
-// HYPOTHESIS(single-garden-redraw-domain): admit flat, unowned plain cells
-// when no nearby composite exists or would form; 416BB0 remains unbound.
-// Adjacent singles retain their parity art under 540230's single-cell arm.
+struct OriginalGardenTile {size_t at;uint32_t image;uint8_t sub,draw;};
+using OriginalGardenPlan=std::vector<OriginalGardenTile>;
+// Called after placement or demolition has validated the city layers.
 template<class SelectImage>
-inline bool originalPlayerPlaceGarden(OriginalBuildingUpdateContext& c,uint16_t x,uint16_t y,SelectImage&& selectImage){
+inline std::optional<OriginalGardenPlan> originalPlayerPlanGarden(const OriginalBuildingUpdateContext& c,
+        size_t cell,bool planting,SelectImage&& selectImage){
+    const auto& t=*c.terrain;
+    const auto& s=c.resourceGrowth->surface;
+    // HYPOTHESIS(garden-redraw-extent): redraw the connected patch in
+    // map order. An isolated 2x2 and an expanding 3x3 match Xia III.
+    // Leave disjoint gardens alone even when they are within two cells.
+    const size_t base=*c.cropBase,side=*c.activeSide;
+    if(base+(side-1)*228+side>t.size())return std::nullopt;
+    std::vector<size_t> patch{cell};
+    std::set<size_t> unused{cell};
+    for(size_t k=0;k<patch.size();++k){
+        const size_t at=patch[k],col=(at-base)%228,row=(at-base)/228;
+        const auto visit=[&](size_t n){
+            if(t[n]==0xa0&&s.terrain[n]==0xa0&&unused.insert(n).second)patch.push_back(n);
+        };
+        if(col)visit(at-1);
+        if(col+1<side)visit(at+1);
+        if(row)visit(at-228);
+        if(row+1<side)visit(at+228);
+    }
+    if(!planting)unused.erase(cell);
+    std::sort(patch.begin(),patch.end());
+    OriginalGardenPlan plan;
+    plan.reserve(patch.size());
+    for(const auto origin:patch){
+        if(!unused.count(origin))continue;
+        const unsigned col=(origin-base)%228,row=(origin-base)/228;
+        const auto fits=[&](unsigned width){
+            if(col+width>side||row+width>side)return false;
+            for(unsigned dy=0;dy<width;++dy)for(unsigned dx=0;dx<width;++dx)
+                if(!unused.count(origin+228*dy+dx))return false;
+            return true;
+        };
+        const unsigned width=fits(3)?3:fits(2)?2:1;
+        if(width==2&&s.randomByte.size()!=t.size())return std::nullopt;
+        const auto variant=originalGardenVariant(col,row,width,width==2?s.randomByte[origin]:0);
+        const auto image=selectImage(variant);
+        if(!image)return std::nullopt;
+        for(unsigned dy=0;dy<width;++dy)for(unsigned dx=0;dx<width;++dx){
+            const auto at=origin+228*dy+dx;
+            unused.erase(at);
+            const auto sub=uint8_t((s.subTile[at]&(width==1?0xf0:0xe0))|(width-1));
+            const auto draw=uint8_t(dy*8+dx+((dx==0&&dy+1==width)?0x40:0));
+            plan.push_back({at,*image,sub,draw});
+        }
+    }
+    return plan;
+}
+inline void originalPlayerDrawGarden(OriginalBuildingUpdateContext& c,const OriginalGardenPlan& plan){
+    auto& s=c.resourceGrowth->surface;
+    for(const auto& tile:plan){
+        s.image[tile.at]=c.irrigation->image[tile.at]=tile.image;
+        s.subTile[tile.at]=c.irrigation->subTile[tile.at]=tile.sub;
+        s.draw[tile.at]=tile.draw;
+    }
+}
+
+// 4B36F0 lays the new cell. Reuse the same 540140 variants as map
+// loading, including the 4B72B0 draw origin at the lower left.
+template<class SelectImage>
+inline bool originalPlayerPlaceGarden(OriginalBuildingUpdateContext& c,uint16_t x,uint16_t y,
+        SelectImage&& selectImage,std::vector<size_t>* changed=nullptr){
     if(!c.activeSide||!c.cropBase||!c.terrain||!c.terrainOwners||!c.resourceGrowth||!c.irrigation||
        !c.movement||!c.buildingModels||!c.buildingModels->count(115)||c.buildingModels->at(115).empty()||
        !c.treasury||!c.accounting||!c.accounting->buckets)return false;
@@ -504,24 +615,14 @@ inline bool originalPlayerPlaceGarden(OriginalBuildingUpdateContext& c,uint16_t 
         const auto n=size_t(int64_t(cell)+228*dy+dx);
         if(n>=51984||s.gBEBF3A[n]!=s.gBEBF3A[cell])return false;
     }
-    // A nearby composite could be repartitioned by the rectangle redraw.
-    for(int dy=-2;dy<=2;++dy)for(int dx=-2;dx<=2;++dx){
-        const auto n=size_t(int64_t(cell)+228*dy+dx);
-        if(n>=51984||((t[n]&0x20)&&(s.subTile[n]&0x0f)))return false;
-    }
-    // Refuse only a new 2x2 block; 3x3 necessarily contains one.
-    for(int oy=-1;oy<=0;++oy)for(int ox=-1;ox<=0;++ox){
-        bool full=true;
-        for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){
-            const auto n=size_t(int64_t(cell)+228*(oy+dy)+ox+dx);
-            if(n!=cell&&!(t[n]&0x20))full=false;
-        }
-        if(full)return false;
-    }
-    const auto image=selectImage(uint8_t(2*(y&1)+(x&1)));
-    if(!image||!originalPlayerConstructionFunds(*c.treasury)||!originalPlayerBuildingCharge(c,c.buildingModels->at(115)[0]))return false;
-    t[cell]=s.terrain[cell]=0xa0;s.image[cell]=c.irrigation->image[cell]=*image;
-    s.subTile[cell]&=0xf0;c.irrigation->subTile[cell]=s.subTile[cell];s.draw[cell]|=0x40;
+    const auto plan=originalPlayerPlanGarden(c,cell,true,selectImage);
+    if(!plan)return false;
+    std::vector<size_t> patch;
+    if(changed)for(const auto& tile:*plan)patch.push_back(tile.at);
+    if(!originalPlayerConstructionFunds(*c.treasury)||!originalPlayerBuildingCharge(c,c.buildingModels->at(115)[0]))return false;
+    t[cell]=s.terrain[cell]=0xa0;
+    originalPlayerDrawGarden(c,*plan);
+    if(changed)*changed=std::move(patch);
     return true;
 }
 enum class OriginalPlayerTreeClearRefusal:uint8_t {
@@ -709,7 +810,8 @@ inline std::set<size_t> originalPlayerDemolishSlots(const OriginalBuildingUpdate
 }
 template<class SelectGroundImage,class SelectRoadArt>
 inline OriginalPlayerDemolishResult originalPlayerDemolishCell(OriginalBuildingUpdateContext& city,
-        uint16_t x,uint16_t y,SelectGroundImage&& selectGroundImage,SelectRoadArt&& selectRoadArt){
+        uint16_t x,uint16_t y,SelectGroundImage&& selectGroundImage,SelectRoadArt&& selectRoadArt,
+        const std::function<std::optional<uint32_t>(uint8_t)>& gardenArt={}){
     using Refusal=OriginalPlayerDemolishRefusal;
     OriginalPlayerDemolishResult res;
     if(!city.activeSide||!city.cropBase||!city.terrain||!city.terrainOwners||!city.resourceGrowth||
@@ -741,8 +843,14 @@ inline OriginalPlayerDemolishResult originalPlayerDemolishCell(OriginalBuildingU
     if(!owner){
         const uint32_t before=terrain[cell];
         if(before==0xA0u){
+            // Removing the draw origin must neither erase surviving cells
+            // nor leave a multi-tile picture spanning the cleared square.
+            const auto remaining=originalPlayerPlanGarden(city,cell,false,[&](uint8_t v){
+                return gardenArt?gardenArt(v):std::nullopt;
+            });
+            if(!remaining){res.refusal=Refusal::Ground;return res;}
             auto planned=surface;planned.terrain=terrain;
-            planned.terrain[cell]=0x80u;planned.subTile[cell]&=0xe0u;planned.draw[cell]|=0x40u;
+            planned.terrain[cell]=0x80u;planned.subTile[cell]&=0xe0u;planned.draw[cell]=0x40u;
             const std::optional<uint32_t> img=selectGroundImage(static_cast<const OriginalTerrainState&>(planned),cell);
             if(!img){res.refusal=Refusal::Ground;return res;}
             if(!originalPlayerBuildingCharge(city,unitPrice)){res.refusal=Refusal::MissingContext;return res;}
@@ -751,6 +859,7 @@ inline OriginalPlayerDemolishResult originalPlayerDemolishCell(OriginalBuildingU
             surface.draw[cell]=planned.draw[cell];
             surface.image[cell]=city.irrigation->image[cell]=*img;
             city.movement->cells[cell]=0x10;
+            originalPlayerDrawGarden(city,*remaining);
             res.clearedCells=1;return res;
         }
         if(before==0xC0u){

@@ -101,6 +101,22 @@ inline std::optional<std::pair<uint32_t,const SG3Sprite*>> originalFigureImageGr
     if(id>a.sprites.size())return std::nullopt;
     return std::make_pair((slot<<14)+id-1,&a.sprites[id-1]);
 }
+// Invert the debris selector before the load callback clears the saved
+// image. The animation number itself is absent from Figure7. Require a
+// unique match, including the speed-dependent frame within the group.
+inline std::optional<int32_t> originalSavedDebrisAnimation(const OriginalFigure& f,
+        const std::map<uint32_t,const SG3Archive*>& archives){
+    if(f.type!=1||f.alive!=1||f.effectKind||f.effectFlags!=2||!f.speed||
+       f.frame>=9u*f.speed||!f.image)return std::nullopt;
+    std::optional<int32_t> match;
+    for(int32_t i=0;i<5;++i){
+        const auto group=originalFigureImageGroup(i?0x2200+uint32_t(i):0x220a,archives);
+        if(!group||group->first+f.frame/f.speed!=f.image)continue;
+        if(match)return std::nullopt;
+        match=i;
+    }
+    return match;
+}
 inline OriginalFigurePostLoadImages originalFigurePostLoadImages(size_t slot,const OriginalFigureImageInputs& f,
     const std::map<uint32_t,const SG3Archive*>& archives,unsigned view){
     OriginalFigurePostLoadImages out;
@@ -122,6 +138,8 @@ inline OriginalFigurePostLoadImages originalFigurePostLoadImages(size_t slot,con
         out.status=OriginalFigurePostLoadStatus::ImagesSelected;
         out.images=std::make_pair(uint32_t(word),0u);return out;
     }
+    // DATA1024 market supplier and companion, 84EB48 and 84EB70.
+    case 24:case 25:
     case 1:case 2:case 10:case 13:case 19:case 20:case 21:case 22:case 23:case 26:case 27:case 28:case 29:
     case 30:case 31:case 32:case 34:case 35:case 36:case 39:case 40:case 41:case 42:case 45:case 46:case 47:case 69:case 70:case 71:case 72:case 73:case 74:case 75:case 76:case 77:
         out.status=OriginalFigurePostLoadStatus::ImagesCleared;out.callbackVA=0x4d6cf0;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Live top-down minimap for original-city playback. Terrain colours are an
-// authored diagnostic palette, never a claim about the original minimap art.
+// HYPOTHESIS(xia-radar-palette): use the Xia map's observed contrast
+// between roads, buildings and terrain until the full colour table is known.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -15,7 +15,7 @@ namespace game_lab {
 inline constexpr CGFloat cityMinimapUtilityClearance=3.0;
 struct OriginalMinimapObject {
     uint32_t x=0,y=0,width=1,height=1;
-    bool road=false;
+    bool road=false,house=false;
 };
 }
 
@@ -50,6 +50,7 @@ struct OriginalMinimapObject {
     std::vector<game_lab::OriginalMinimapObject> _objects;
     NSBezierPath* _roadMarks;
     NSBezierPath* _buildingMarks;
+    NSBezierPath* _houseMarks;
     game_lab::OriginalMapCamera _camera;
     BOOL _hasCamera;
     BOOL _pressed;
@@ -156,17 +157,17 @@ struct OriginalMinimapObject {
 
 static uint32_t minimapColour(uint32_t value) {
     if(value&0x00080000u)return 0xff1e1c18u;          // outside the active crop
-    if(value&(1u<<2))return 0xff3872a8u;              // water
+    if(value&(1u<<2))return 0xff036384u;              // water
     if(value&0x800u)return 0xff4ea0c8u;               // irrigation ditch
     if(value&(1u<<6))return 0xffdec37eu;              // road
     if(value&0x4000u)return 0xff5a554eu;              // wall
-    if(value&(1u<<3))return 0xffb85234u;              // building
+    if(value&(1u<<3))return 0xff47341bu;              // building
     if(value&(0x200u|0x800000u))return 0xff6f5c43u;   // cliff / ramp / elevation ridge
     if(value&(0x100000u|0x200000u))return 0xff7d6d5cu;// copper / iron ore
     if(value&(1u<<1))return 0xff878379u;              // rock
-    if(value&(1u<<0))return 0xff2e5c2eu;              // trees
+    if(value&(1u<<0))return 0xff325c18u;              // trees
     if(value&(0x10000u|0x40000u))return 0xffcfc08au;  // sand / salt
-    if(value&(1u<<7))return 0xff789850u;              // ordinary dry grass
+    if(value&(1u<<7))return 0xff8e7a3au;              // ordinary dry grass
     return 0xffa89468u;                               // bare earth
 }
 
@@ -185,7 +186,7 @@ static uint32_t minimapColour(uint32_t value) {
 - (void)clearTerrain {
     _terrainImage=nil;_side=0;_origin=0;_flags.clear();
     _minU=0.0;_minV=0.0;_spanU=1.0;_spanV=1.0;_activeCells=0;
-    _objects.clear();_roadMarks=nil;_buildingMarks=nil;
+    _objects.clear();_roadMarks=nil;_buildingMarks=nil;_houseMarks=nil;
     _hasCamera=NO;_pressed=NO;_showingMessages=NO;
     if(_onToggleMessages)_onToggleMessages(NO);
     [self refreshMinimapControls];
@@ -266,7 +267,7 @@ static uint32_t minimapColour(uint32_t value) {
     _side=side;_origin=origin;_flags=std::move(flags);
     _minU=minU;_minV=minV;_spanU=std::max(1.0,maxU-minU);_spanV=std::max(1.0,maxV-minV);_activeCells=activeCells;
     if(![self rebuildTerrainImage]){[self clearTerrain];return;}
-    _objects.clear();_roadMarks=nil;_buildingMarks=nil;_hasCamera=NO;_pressed=NO;
+    _objects.clear();_roadMarks=nil;_buildingMarks=nil;_houseMarks=nil;_hasCamera=NO;_pressed=NO;
     _showingMessages=NO;
     if(_onToggleMessages)_onToggleMessages(NO);
     [self refreshMinimapControls];
@@ -295,12 +296,12 @@ static uint32_t minimapColour(uint32_t value) {
     bool same=objects.size()==_objects.size();
     if(same)for(size_t i=0;i<objects.size();++i){
         const auto&a=objects[i];const auto&b=_objects[i];
-        if(a.x!=b.x||a.y!=b.y||a.width!=b.width||a.height!=b.height||a.road!=b.road){same=false;break;}
+        if(a.x!=b.x||a.y!=b.y||a.width!=b.width||a.height!=b.height||a.road!=b.road||a.house!=b.house){same=false;break;}
     }
     if(!same){
-        _objects=objects;_roadMarks=[NSBezierPath bezierPath];_buildingMarks=[NSBezierPath bezierPath];
+        _objects=objects;_roadMarks=[NSBezierPath bezierPath];_buildingMarks=[NSBezierPath bezierPath];_houseMarks=[NSBezierPath bezierPath];
         for(const auto&o:objects){
-            NSBezierPath* path=o.road?_roadMarks:_buildingMarks;
+            NSBezierPath* path=o.road?_roadMarks:o.house?_houseMarks:_buildingMarks;
             const double x=double(o.x),y=double(o.y);
             const double w=double(std::max(1u,o.width)),h=double(std::max(1u,o.height));
             [path moveToPoint:[self projectCellX:x y:y]];
@@ -459,15 +460,14 @@ static uint32_t minimapColour(uint32_t value) {
         [t scaleXBy:NSWidth(radar) yBy:NSHeight(radar)];
         [[NSColor colorWithCalibratedRed:.90 green:.82 blue:.55 alpha:.85] setFill];
         if(_roadMarks)[[t transformBezierPath:_roadMarks] fill];
-        [[NSColor colorWithCalibratedRed:.78 green:.34 blue:.22 alpha:.9] setFill];
+        [[NSColor colorWithSRGBRed:.12 green:.08 blue:.04 alpha:1] setFill];
         if(_buildingMarks)[[t transformBezierPath:_buildingMarks] fill];
+        [[NSColor colorWithSRGBRed:.91 green:.31 blue:.14 alpha:1] setFill];
+        if(_houseMarks)[[t transformBezierPath:_houseMarks] fill];
         if(_hasCamera){
-            // Original Emperor marks the visible camera window with one crisp
-            // red outline, not a thick black/white double box.
-            NSRect r=[self viewportRect];
+            NSRect r=NSInsetRect(NSIntegralRect([self viewportRect]),.5,.5);
             NSBezierPath* p=[NSBezierPath bezierPathWithRect:r];
-            [[NSColor colorWithCalibratedRed:.92 green:.18 blue:.12 alpha:.96] setStroke];
-            p.lineWidth=1.5;[p stroke];
+            [NSColor.whiteColor setStroke];p.lineWidth=1;[p stroke];
         }
         [NSGraphicsContext restoreGraphicsState];
     }

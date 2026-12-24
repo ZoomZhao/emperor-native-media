@@ -44,7 +44,10 @@ inline std::optional<OriginalWorldFileBinding> file(const ResourceRoot& root,con
  if(fstat(fd.n,&after)||fstatat(parent.n,leaf.c_str(),&named,AT_SYMLINK_NOFOLLOW)||!same(before,after)||!same(before,named)||digests[0]!=digests[1]){error="world_binding_changed";return std::nullopt;}
  out.digest=digests[0];error.clear();return out;
 }
-inline std::vector<std::string> resources(){std::vector<std::string> out{"Model/EmperorBuildingModels.txt","Model/EmperorFigureModels.txt","EmperorText.eng"};for(const char* name:{"China_General","China_Terrain","China_Elevation","SprAmbient","Destruction","SprMain","SprMain2","SprMain3"})for(const char* suffix:{".sg3",".555"})out.emplace_back(std::string("DATA/")+name+suffix);return out;}
+inline std::vector<std::string> resources(bool nuWa=false){std::vector<std::string> out{"Model/EmperorBuildingModels.txt","Model/EmperorFigureModels.txt","EmperorText.eng"};for(const char* name:{"China_General","China_Terrain","China_Elevation","SprAmbient","Destruction","SprMain","SprMain2","SprMain3"})for(const char* suffix:{".sg3",".555"})out.emplace_back(std::string("DATA/")+name+suffix);
+ if(nuWa)for(const char* suffix:{".sg3",".555"})out.emplace_back(std::string("DATA/China_NuWa")+suffix);
+ return out;
+}
 }
 inline std::optional<OriginalWorldBoundSource> bindOriginalWorldSource(const ResourceRoot& root,const std::string& relative,std::string& error,bool forCityPlayback){
  if(!original_world_binding_detail::saveSourcePath(relative)){error="world_binding_source_path";return std::nullopt;}
@@ -63,11 +66,13 @@ inline std::optional<OriginalWorldBoundSource> bindOriginalWorldSource(const Res
  const auto pool=evidenceFigurePrefix(decoded.payload,out.save.buildings.tableEnd,out.save.terrainOffset,goalCache+4000+out.save.buildings.declaredClasses);
  if(!pool.complete||pool.completed!=2000){error="world_binding_unknown_fsa_or_class";return std::nullopt;}
  out.binding.source=*source;out.binding.legacyRevision=out.save.snapshotRevision;out.payload=decoded.payload;out.binding.payloadDigest=originalWorldDigest(out.payload.data(),out.payload.size());out.save.readStable=true;
- for(const auto& name:original_world_binding_detail::resources()){const auto item=original_world_binding_detail::file(root,name,error);if(!item)return std::nullopt;out.binding.resources.push_back(*item);}error.clear();return out;
+ for(const auto& name:original_world_binding_detail::resources(originalHasSavedNuWa(*out.save.layers.figures))){const auto item=original_world_binding_detail::file(root,name,error);if(!item)return std::nullopt;out.binding.resources.push_back(*item);}error.clear();return out;
 }
 inline bool verifyOriginalWorldBinding(const ResourceRoot& root,const OriginalWorldSourceBinding& binding,std::string& error){
  if(binding.schema!=1||binding.contract!="original-world-1"||!binding.legacyRevision||!original_world_binding_detail::saveSourcePath(binding.source.relative)){error="world_binding_header";return false;}
- const auto names=original_world_binding_detail::resources();if(binding.resources.size()!=names.size()){error="world_binding_resource_set";return false;}
+ auto names=original_world_binding_detail::resources();
+ if(binding.resources.size()==names.size()+2)names=original_world_binding_detail::resources(true);
+ if(binding.resources.size()!=names.size()){error="world_binding_resource_set";return false;}
  auto verify=[&](const OriginalWorldFileBinding& f){const auto actual=original_world_binding_detail::file(root,f.relative,error);if(!actual)return false;if(actual->bytes!=f.bytes||actual->digest!=f.digest){error="world_binding_content_changed";return false;}return true;};
  if(!verify(binding.source))return false;for(size_t n=0;n<names.size();++n){if(binding.resources[n].relative!=names[n]){error="world_binding_resource_set";return false;}if(!verify(binding.resources[n]))return false;}error.clear();return true;
 }

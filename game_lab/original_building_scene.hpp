@@ -625,7 +625,11 @@ inline bool renderOriginalSceneOverlays(const OriginalMapTerrain& terrain,const 
         const bool millBay=object.mode==1&&object.role==53&&object.tileset==2&&s.type==30&&
             s.width==78&&s.uncompressedLength==3200&&s.bitmapId<t->archive->bitmaps.size()&&
             t->archive->bitmaps[s.bitmapId].filename=="China_Stor-bays.bmp";
-        if((s.type!=256&&!millBay&&!((object.mode==3||object.mode==4)&&s.type==0))||(s.mirrorOffset&&object.mode!=4)||s.width<=0||s.height<=0||s.width>4096||s.height>4096){++out.overlayInvalid;continue;}
+        const auto stall=originalMarketStallDescriptor(object.role);
+        const bool stocked=object.mode==1&&object.tileset==2&&s.type==0&&stall&&
+            object.physicalId==t->archive->imageIndex[stall->displayGroup&511]&&
+            s.bitmapId<t->archive->bitmaps.size()&&t->archive->bitmaps[s.bitmapId].filename=="China_StorNDist.bmp";
+        if((s.type!=256&&!millBay&&!stocked&&!((object.mode==3||object.mode==4)&&s.type==0))||(s.mirrorOffset&&object.mode!=4)||s.width<=0||s.height<=0||s.width>4096||s.height>4096){++out.overlayInvalid;continue;}
         // 0x5CE800 positions the78x40 surface at the scan's (left,top).
         // Existing projection names its centre, so the scan origin is(-39,-20).
         // 0x44F86B uses that same origin + object's signed offsets directly.

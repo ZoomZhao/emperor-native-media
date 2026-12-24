@@ -1137,7 +1137,7 @@ std::vector<GroundMapCell> groundMap(const OriginalTerrainState& state,uint32_t 
                     // FUN_00540140 0x540230..2E2: local coordinate parity,
                     // no random/orientation or stored draw input in this arm.
                     if(general)result[cell].selection={0x401,true,false,"0x20-general",false,
-                        uint8_t(2*(y&1)+(x&1))};
+                        originalGardenVariant(x,y,1,request.randomByte)};
                     working.image[cell]=1u;
                     working.subTile[cell]&=0xF0u;
                     if(twin)working.draw[cell]=0x40u; // 0x53F82B assigns, not ORs
@@ -1153,8 +1153,7 @@ std::vector<GroundMapCell> groundMap(const OriginalTerrainState& state,uint32_t 
                 // 0x53F7F1, constant-image stamp FUN_004B72B0 at 0x53F7FE.
                 if(general) {
                     // 0x54018B: 3x3 +7; 0x5401D7..23E: 2x2 +6/+5/+4.
-                    const unsigned random=request.randomByte&3u;
-                    selection.code=0x401;selection.variant=uint8_t(side==3?7:random<2?6:random==2?5:4);
+                    selection.code=0x401;selection.variant=originalGardenVariant(x,y,side,request.randomByte);
                 } else selection.variant=uint8_t(side==3?12u+(request.randomByte&1u):8u+(request.randomByte&3u));
                 selection.block=true;
                 for(int row=0;row<side;++row)for(int column=0;column<side;++column) {

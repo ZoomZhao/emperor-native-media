@@ -58,6 +58,19 @@ void marketCheckpoint(){OriginalKernelCheckpoint cp;cp.sourceRevision=99;cp.mode
     auto fresh=cp;fresh.marketBases.clear();
     need(originalKernelCheckpointIssue(fresh,true).empty()&&originalKernelCheckpointIssue(fresh)=="kernel_checkpoint_market_base_missing",
         "campaign-created suppliers and companions have no original SAV wire base");
+    {auto runtime=fresh;
+     need(originalKernelCheckpointIssue(runtime,false,true)=="kernel_checkpoint_market_base_missing",
+          "a missing SAV base cannot be explained by an absent shop");
+     OriginalCombinedBuilding shop{{},OriginalBuildingUpdateContext(OriginalBuildingUpdateScope::AdmittedTicks,true)};
+     shop.state.building.slot=66;shop.state.building.type=67;shop.state.inputs.alive=1;
+     runtime.city.buildings.emplace(66,shop);runtime.city.figures.buildings.emplace();
+     auto& link=runtime.city.figures.buildings->operator[](66);link.type=67;link.alive=1;
+     need(originalKernelCheckpointIssue(runtime,false,true).empty()&&
+          originalKernelCheckpointIssue(runtime)=="kernel_checkpoint_market_base_missing",
+          "post-load suppliers and companions can save without pretending they came from a SAV");
+     runtime.city.figures.figures.at(2).recordOffset=48000;
+     need(originalKernelCheckpointIssue(runtime,false,true)=="kernel_checkpoint_market_base_missing",
+          "wire-backed companion with no base still rejected");}
     auto convoy=fresh;live(convoy.city,3,20,25);
     auto& middle=convoy.city.figures.figures.at(2);auto& last=convoy.city.figures.figures.at(3);
     middle.follower=3;last.leaderLink=2;last.owner=middle.owner;

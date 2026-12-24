@@ -73,6 +73,9 @@ inline NSString* storageDispatchStatus(const OriginalBuildingUpdateState& target
 inline NSString* serviceDispatchStatus(size_t slot,unsigned type,const OriginalCombinedState& city){
     NSString* worker=nil;unsigned figureType=0;
     switch(type){
+        case 72:worker=@"水夫";figureType=28;break;
+        case 207:worker=@"草药医生";figureType=30;break;
+        case 211:worker=@"音乐家";figureType=34;break;
         case 124:worker=@"巡检员";figureType=39;break;
         case 127:worker=@"守卫";figureType=29;break;
         case 214:case 215:worker=@"祭司";figureType=35;break;
@@ -178,9 +181,40 @@ static inline NSTextField* storageLabel(NSView* parent,NSString* text,NSRect fra
     ImperialInstallCenteredCell(label,0.0);
     [parent addSubview:label];return label;
 }
-static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title,NSRect frame,
+// Warehouse orders are text on the panel. A small bevel marks each
+// limit arrow, while the whole 21-point cell remains clickable.
+@interface StorageCommand : ImperialChromeButton
+@property(nonatomic) BOOL warehouseText;
+@property(nonatomic) BOOL accepted;
+@property(nonatomic) NSInteger triangle;
+@end
+@implementation StorageCommand
+- (void)drawRect:(NSRect)dirty {
+    if(!self.warehouseText){[super drawRect:dirty];return;}
+    const bool down=_pressed||self.highlighted;
+    const CGFloat y=std::floor(NSMidY(self.bounds))-down,x=std::floor(NSMidX(self.bounds));
+    NSColor* gold=[NSColor colorWithSRGBRed:1 green:.84 blue:.27 alpha:1];
+    NSColor* tint=!self.enabled?OriginalAdvisorDimGoldColor():
+        (_hovered||down||self.accepted?gold:OriginalAdvisorIvoryColor());
+    if(self.triangle){
+        const CGFloat d=self.isFlipped?-self.triangle:self.triangle;
+        NSBezierPath* path=[NSBezierPath bezierPath];
+        [path moveToPoint:NSMakePoint(x-7,y-4*d)];
+        [path lineToPoint:NSMakePoint(x+7,y-4*d)];
+        [path lineToPoint:NSMakePoint(x,y+5*d)];[path closePath];
+        [[NSColor colorWithWhite:0 alpha:down?.65:.28] setFill];[path fill];
+        [[tint colorWithAlphaComponent:self.enabled&&_hovered?1:.58] setStroke];[path stroke];
+        return;
+    }
+    NSDictionary* attrs=@{NSFontAttributeName:OriginalAdvisorFont(13,NO),NSForegroundColorAttributeName:tint};
+    const NSSize size=[self.title sizeWithAttributes:attrs];
+    [self.title drawAtPoint:NSMakePoint(floor(x-size.width/2),floor(y-size.height/2)) withAttributes:attrs];
+}
+@end
+
+static inline StorageCommand* storageButton(NSView* parent,NSString* title,NSRect frame,
         id target,SEL action,NSString* label){
-    auto* button=[[ImperialChromeButton alloc] initWithFrame:frame];
+    auto* button=[[StorageCommand alloc] initWithFrame:frame];
     button.title=title;button.chromeFontSize=14;button.target=target;button.action=action;
     button.accessibilityLabel=label;button.toolTip=label;[parent addSubview:button];return button;
 }
@@ -194,11 +228,12 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 @property(nonatomic,readonly) NSTextField* admission;
 @property(nonatomic,readonly) NSTextField* limitNotice;
 @property(nonatomic,readonly) NSTextField* loads;
-@property(nonatomic,readonly) ImperialChromeButton* order;
-@property(nonatomic,readonly) ImperialChromeButton* down;
-@property(nonatomic,readonly) ImperialChromeButton* up;
-@property(nonatomic,readonly) ImperialChromeButton* restore;
+@property(nonatomic,readonly) StorageCommand* order;
+@property(nonatomic,readonly) StorageCommand* down;
+@property(nonatomic,readonly) StorageCommand* up;
+@property(nonatomic,readonly) StorageCommand* restore;
 - (instancetype)initWithItem:(const game_lab::StoragePanelItem&)item;
+- (void)useWarehouseLayoutWithIcon:(NSImage*)icon;
 - (void)refuse;
 - (BOOL)changed;
 @end
@@ -251,6 +286,29 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     _restore.accessibilityIdentifier=[NSString stringWithFormat:@"storage-restore-%u",_resource];
     [self refresh];return self;
 }
+- (void)useWarehouseLayoutWithIcon:(NSImage*)icon {
+    if(_units&&icon){
+        NSImageView* image=[NSImageView imageViewWithImage:icon];
+        image.frame=NSMakeRect(2,0,21,20);
+        image.imageScaling=NSImageScaleProportionallyUpOrDown;
+        image.accessibilityLabel=_name;[self addSubview:image];
+    }
+    _stock.frame=NSMakeRect(23,0,41,20);
+    _commodity.frame=NSMakeRect(75,0,96,20);
+    _admission.frame=NSMakeRect(142,0,52,20);
+    _admission.hidden=YES;
+    _order.frame=NSMakeRect(196,0,90,20);
+    _loads.frame=NSMakeRect(310,0,54,20);
+    _down.frame=NSMakeRect(364,0,21,20);
+    _up.frame=NSMakeRect(385,0,21,20);
+    _restore.frame=NSMakeRect(408,0,46,20);
+    _restore.title=@"恢复";
+    _down.triangle=-1;_up.triangle=1;
+    _order.warehouseText=_down.warehouseText=_up.warehouseText=_restore.warehouseText=YES;
+    for(NSTextField* cell in @[_stock,_loads])cell.font=OriginalAdvisorDigitFont(13);
+    _commodity.font=OriginalAdvisorFont(13,NO);
+    [self refresh];
+}
 - (void)refresh {
     NSString* const titles[]={@"接受",@"不接受",@"获取",@"清空"};
     _order.title=_mode<4?titles[_mode]:@"不可用";
@@ -268,6 +326,20 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     _limitNotice.accessibilityLabel=[NSString stringWithFormat:@"%@：%@",_name,_limitNotice.stringValue];
     for(NSTextField* cell in @[_stock,_admission,_commodity]){
         NSRect f=cell.frame;f.origin.y=_limitNotice.hidden?7:16;f.size.height=_limitNotice.hidden?21:19;cell.frame=f;
+    }
+    if(_order.warehouseText){
+        for(NSTextField* cell in @[_stock,_admission,_commodity]){
+            NSRect f=cell.frame;f.origin.y=_limitNotice.hidden?0:16;f.size.height=20;cell.frame=f;
+        }
+        _order.accepted=_mode==0||_mode==2;
+        _loads.textColor=_order.accepted?[NSColor colorWithSRGBRed:1 green:.84 blue:.27 alpha:1]:OriginalAdvisorIvoryColor();
+        _order.needsDisplay=YES;
+        _stock.toolTip=_commodity.toolTip=[NSString stringWithFormat:@"%@　存量 %llu 件　可收 %@ 件",
+            _name,(unsigned long long)_units,_admission.stringValue];
+        _stock.accessibilityHelp=_stock.toolTip;
+        _stock.textColor=_commodity.textColor=_units?
+            [NSColor colorWithSRGBRed:1 green:.84 blue:.27 alpha:1]:OriginalAdvisorIvoryColor();
+        [_order.superview.superview setNeedsLayout:YES];
     }
     _loads.stringValue=[NSString stringWithFormat:@"%g",_limit/100.0];
     const bool adjustable=_order.enabled&&(_mode<=1||(_mode==2&&_canGet));
@@ -304,6 +376,7 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 - (BOOL)changed {return _mode!=_initialMode||_limit!=_initialLimit;}
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
+    if(_order.warehouseText)return;
     if(self.rowIndex%2==1){
         [[NSColor colorWithCalibratedRed:0.20 green:0.13 blue:0.06 alpha:0.22] setFill];
         NSRectFillUsingOperation(self.bounds,NSCompositingOperationSourceOver);
@@ -314,7 +387,28 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
 }
 @end
 
+@interface StorageList : NSView
+@property(nonatomic) CGFloat minimumHeight;
+@end
+@implementation StorageList
+- (BOOL)isFlipped {return YES;}
+- (void)layout {
+    CGFloat y=0;
+    for(OriginalStorageRow* row in self.subviews){
+        CGFloat h=row.limitNotice.hidden?20:36;
+        row.frame=NSMakeRect(0,y,NSWidth(self.bounds),h);y+=h;
+    }
+    if(NSHeight(self.frame)!=MAX(y,_minimumHeight))[self setFrameSize:NSMakeSize(NSWidth(self.frame),MAX(y,_minimumHeight))];
+    [super layout];
+}
+@end
+
 @interface OriginalStoragePanel : NSPanel
+@property(nonatomic,copy) void (^onTopicHelp)(void);
+@property(nonatomic,readonly) ImperialChromeButton* help;
+@property(nonatomic,readonly) BOOL warehouseLayout;
+- (void)showWarehouseWithUnits:(uint64_t)total capacity:(uint64_t)capacity workers:(int)workers
+    needed:(int)needed stopped:(BOOL)stopped art:(CityPanelArt*)art icons:(NSDictionary<NSNumber*,NSImage*>*)icons;
 @property(nonatomic,readonly) NSArray<OriginalStorageRow*>* rows;
 @property(nonatomic,readonly) ImperialChromeButton* rejectAll;
 @property(nonatomic,readonly) ImperialChromeButton* confirm;
@@ -425,6 +519,62 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
     _cancel.hidden=!any;_confirm.keyEquivalent=@"\r";_cancel.keyEquivalent=@"\e";
     return self;
 }
+- (void)openHelp:(id)sender {
+    (void)sender;
+    if(_onTopicHelp)_onTopicHelp();
+}
+- (void)showWarehouseWithUnits:(uint64_t)total capacity:(uint64_t)capacity workers:(int)workers
+    needed:(int)needed stopped:(BOOL)stopped art:(CityPanelArt*)art icons:(NSDictionary<NSNumber*,NSImage*>*)icons {
+    _warehouseLayout=YES;
+    // DATA1024, Xia III. The list stays at the top even with only five
+    // goods. Keep exact units, admission and native warnings available.
+    [self setContentSize:NSMakeSize(480,512)];
+    auto* body=[[OriginalAdvisorBackdropView alloc] initWithFrame:NSMakeRect(0,0,480,512)];
+    self.contentView=body;body.art=art;
+    body.accessibilityHelp=_summary.stringValue;
+    storageLabel(body,self.title,NSMakeRect(10,478,460,24),NSTextAlignmentCenter,17,YES);
+    NSString* state=stopped?@"仓库已停工。":workers<=0?@"这座仓库没有工人。":
+        needed<0?@"仓库":workers>=needed?@"这座仓库有足够的工人。":
+        workers*2>=needed?@"这建筑还需要少量工人。":@"这座仓库需要更多工人。";
+    storageLabel(body,state,NSMakeRect(30,461,420,18),NSTextAlignmentLeft,13);
+    NSString* stored=[NSString stringWithFormat:@"存货  %g  担",total/100.0];
+    NSString* free=[NSString stringWithFormat:@"剩余空间  %g  担",(capacity>total?capacity-total:0)/100.0];
+    storageLabel(body,stored,NSMakeRect(30,438,208,19),NSTextAlignmentLeft,13).toolTip=_summary.stringValue;
+    storageLabel(body,free,NSMakeRect(278,438,182,19),NSTextAlignmentLeft,13).toolTip=_summary.stringValue;
+    for(int y:{460,440,420}){
+        auto* rule=[[NSView alloc] initWithFrame:NSMakeRect(14,y,452,1)];
+        rule.wantsLayer=YES;rule.layer.backgroundColor=OriginalAdvisorLacquerWellColor().CGColor;[body addSubview:rule];
+    }
+    storageLabel(body,@"存量",NSMakeRect(14,420,54,20),NSTextAlignmentCenter,13);
+    storageLabel(body,@"定购方式",NSMakeRect(204,420,100,20),NSTextAlignmentCenter,13);
+    storageLabel(body,@"存储限制",NSMakeRect(318,420,75,20),NSTextAlignmentCenter,13);
+    auto* scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(12,110,456,310)];
+    scroll.hasVerticalScroller=YES;scroll.autohidesScrollers=YES;scroll.scrollerStyle=NSScrollerStyleOverlay;
+    scroll.drawsBackground=NO;scroll.borderType=NSNoBorder;
+    auto* list=[[StorageList alloc] initWithFrame:NSMakeRect(0,0,456,310)];
+    list.minimumHeight=310;
+    for(OriginalStorageRow* row in _rows){[list addSubview:row];[row useWarehouseLayoutWithIcon:icons[@(row.resource)]];}
+    scroll.documentView=list;[body addSubview:scroll];[list layoutSubtreeIfNeeded];[list scrollPoint:NSZeroPoint];
+    auto* well=OriginalAdvisorMakeCardWell(NSMakeRect(44,28,400,80),.65);[body addSubview:well];
+    NSString* staff=needed>=0?[NSString stringWithFormat:@"%d 工人（%d 需要）",workers,needed]:
+        [NSString stringWithFormat:@"%d 工人",workers];
+    storageLabel(body,staff,NSMakeRect(72,87,352,19),NSTextAlignmentLeft,13).toolTip=_summary.stringValue;
+    // HYPOTHESIS(xia-warehouse-layout): Xia III shows the hiring hint
+    // with four of six jobs filled. Check other staffing levels separately.
+    if(!_dispatchStatus.stringValue.length&&workers<needed&&!stopped)_dispatchStatus.stringValue=@"你应该寻找工人。";
+    _dispatchStatus.hidden=!_dispatchStatus.stringValue.length;
+    _dispatchStatus.frame=NSMakeRect(60,69,378,18);_dispatchStatus.alignment=NSTextAlignmentLeft;
+    [body addSubview:_dispatchStatus];
+    _carts.frame=NSMakeRect(60,29,378,_dispatchStatus.hidden?57:40);
+    _carts.font=OriginalAdvisorFont(_carts.maximumNumberOfLines>2?11:12,NO);
+    _carts.alignment=NSTextAlignmentLeft;_carts.toolTip=_carts.stringValue;[body addSubview:_carts];
+    _rejectAll.title=@"×";_rejectAll.frame=NSMakeRect(445,62,22,22);[body addSubview:_rejectAll];
+    _cancel.frame=NSMakeRect(362,4,76,22);[body addSubview:_cancel];
+    _help=storageButton(body,@"?",NSMakeRect(14,11,24,24),self,@selector(openHelp:),@"仓库帮助");
+    if(art)bindCityPanelButton(_help,art,541);
+    _confirm.frame=NSMakeRect(444,11,24,24);[body addSubview:_confirm];
+    if(!_confirm.faceArt)_confirm.title=@"好";
+}
 - (void)rejectAllRows:(id)sender {
     (void)sender;if(_rejectAll.enabled)for(OriginalStorageRow* row in _rows)[row refuse];
 }
@@ -455,6 +605,8 @@ static inline ImperialChromeButton* storageButton(NSView* parent,NSString* title
             return;
         }
     }
-    [NSApp stopModalWithCode:NSModalResponseCancel];
+    // The original retains orders on right-click. Explicit Cancel and
+    // Escape still discard a draft, including an all-refuse operation.
+    [NSApp stopModalWithCode:_warehouseLayout?NSModalResponseOK:NSModalResponseCancel];
 }
 @end

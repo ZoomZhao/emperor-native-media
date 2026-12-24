@@ -15,7 +15,7 @@ inline constexpr unsigned originalFigureWildlifeGroupLimit(unsigned type){
     constexpr unsigned limits[]={3,2,2,3,4,4,7,7,7};
     return originalFigureWildlifeType(type)?limits[type-69]:0;
 }
-enum class OriginalFigureClass {Figure,Pheasant,Emissary};
+enum class OriginalFigureClass {Figure,Pheasant,Emissary,FriendlyHero};
 // Owned executable/hash and every field/branch: docs/SAV_FIGURES.md.
 // These are persisted draw inputs; no original factories or simulation execute.
 struct OriginalFigure {
@@ -563,9 +563,11 @@ inline std::optional<std::map<size_t,OriginalFigureBuildingLink>> originalFigure
             link.entertainment=std::array<uint8_t,3>{data[tail+93],data[tail+94],data[tail+95]};
             link.entertainmentRoad=data[tail+105];
         }
-        if((type==0x36||type==0x3a||type==0x3b||type==0x3c||type==0x47||type==0x7c||type==0x7d||originalCropHold(type))&&data.size()-at>=312&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
+        // Mill and warehouse both use Industry +6A/+6C for the supplier
+        // and second cart. Only the station has a cargo slot array.
+        if((type==0x35||type==0x36||type==0x3a||type==0x3b||type==0x3c||type==0x47||type==0x7c||type==0x7d||originalCropHold(type))&&data.size()-at>=312&&detail::u16(data.data()+tail)==1&&detail::u16(data.data()+tail+2)==1){
             for(unsigned n=0;n<2;++n)link.secondaryFigures[n]=detail::i16(data.data()+tail+106+2*n);
-            for(unsigned n=0;n<8;++n)link.cargoFigures[n]=detail::i16(data.data()+tail+112+2*n);
+            if(type!=0x35)for(unsigned n=0;n<8;++n)link.cargoFigures[n]=detail::i16(data.data()+tail+112+2*n);
             if((type==0x3b||type==0x3c)&&data.size()-tail>=266&&detail::u16(data.data()+tail+130)==2&&detail::u16(data.data()+tail+216)==6){
                 int64_t sum=0;bool framed=true;std::vector<OriginalStorageCompartment> storage;
                 for(unsigned n=0;n<6;++n){const size_t p=tail+132+14*n;
@@ -696,6 +698,7 @@ inline OriginalFigureProfile parseOriginalSavedFigures(const std::vector<uint8_t
             if(name=="Figure")kind=Class::Figure;
             else if(name=="cPheasantFig")kind=Class::Pheasant;
             else if(name=="cEmissaryDude")kind=Class::Emissary;
+            else if(name=="cFriendlyHero")kind=Class::FriendlyHero;
             else return fail(OriginalFigureStatus::Unsupported);
             classes.emplace(nextPID++,kind);
         }else if(tag&0x80000000u){
@@ -708,7 +711,13 @@ inline OriginalFigureProfile parseOriginalSavedFigures(const std::vector<uint8_t
         }
         if(nextPID>=32768)return fail(OriginalFigureStatus::BudgetExceeded);
         const size_t objectPID=nextPID++;
-        if(kind!=Class::Figure){if(!take(2))return fail(OriginalFigureStatus::Malformed);if(detail::u16(data.data()+at-2)!=2)return fail(OriginalFigureStatus::Unsupported);}
+        if(kind!=Class::Figure){
+            // Xia III December and February: cFriendlyHero version 1
+            // wraps Figure7 directly, with no extra payload after it.
+            if(!take(2))return fail(OriginalFigureStatus::Malformed);
+            if(detail::u16(data.data()+at-2)!=(kind==Class::FriendlyHero?1:2))
+                return fail(OriginalFigureStatus::Unsupported);
+        }
         if(!take(2))return fail(OriginalFigureStatus::Malformed);
         if(detail::u16(data.data()+at-2)!=7)return fail(OriginalFigureStatus::Unsupported);
         std::array<uint8_t,408> receiver{};
@@ -777,9 +786,21 @@ inline OriginalFigureProfile parseOriginalSavedFigures(const std::vector<uint8_t
     out.end=at;out.status=OriginalFigureStatus::Complete;
     out.factionModels=originalFigureFactionModels(data,at,limit,&out.empireTraders);return out;
 }
+inline bool originalSavedNuWa(const OriginalFigure& f){
+    return f.runtimeClass==OriginalFigureClass::FriendlyHero&&f.alive==1&&f.type==79&&f.subtype==0;
+}
+inline bool originalSavedShrineEffect(const OriginalFigure& f){
+    return f.type==9&&f.runtimeClass==OriginalFigureClass::Figure&&f.alive==1&&
+        !f.action&&!f.subtype&&!f.freeMovement&&!f.owner&&!f.route&&f.progress==20&&
+        f.x==f.destinationX&&f.y==f.destinationY&&f.frame<8;
+}
+inline bool originalHasSavedNuWa(const OriginalFigureProfile& profile){
+    return std::any_of(profile.live.begin(),profile.live.end(),originalSavedNuWa);
+}
 inline const char* originalFigureArchiveName(uint32_t slot){
     // Startup0x475CA3 (14),Destruction slot17,0x475D44/4F/5A (38/39/40).
-    switch(slot){case 14:return "SprAmbient.sg3";case 17:return "Destruction.sg3";case 38:return "SprMain.sg3";
+    switch(slot){case 14:return "SprAmbient.sg3";case 17:return "Destruction.sg3";
+        case 26:return "China_NuWa.sg3";case 38:return "SprMain.sg3";
         case 39:return "SprMain2.sg3";case 40:return "SprMain3.sg3";default:return nullptr;}
 }
 // 0x5CFDF0: groups contain frame-major, interleaved direction records.
@@ -792,7 +813,7 @@ inline std::optional<uint32_t> originalFigureFrameIndex(uint32_t base,unsigned f
 //0x46BA96..0x46BC1A /0x469690. Tables0x81E8D0/EA8C and
 //0x81EFC0/F068 are represented algebraically, not copied table listings.
 inline std::optional<std::pair<int32_t,int32_t>> originalFigureSubcell(const OriginalFigure& f){
-    if(f.direction>127||f.previousDirection>127||f.type==9)return std::nullopt;
+    if(f.direction>127||f.previousDirection>127||(f.type==9&&!originalSavedShrineEffect(f)))return std::nullopt;
     if(f.type==1&&((f.effectKind!=13&&f.effectKind!=0)||f.effectVariant||
         (f.effectKind==13?f.effectFlags!=0x24:f.effectFlags!=2)||f.secondaryImage))return std::nullopt;
     unsigned direction=f.direction;if(direction>7)direction=f.previousDirection>7?0:f.previousDirection;

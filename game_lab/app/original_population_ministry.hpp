@@ -8,7 +8,20 @@
 namespace game_lab {
 inline constexpr NSInteger kCityGroundwaterOverlay=1, kCitySuppliesOverlay=9, kCityWalkersOverlay=10,
     kCityHouseWaterOverlay=11, kCityAgricultureOverlay=12, kCityAncestorOverlay=13,
-    kCityMedicineOverlay=14, kCityHazardOverlay=15, kCityUnrestOverlay=16;
+    kCityMedicineOverlay=14, kCityHazardOverlay=15, kCityUnrestOverlay=16, kCityIndustryOverlay=17;
+// HYPOTHESIS(xia-safety-report): use the labor health bands, the seasonal
+// outbreak threshold and the highest occupied-house unrest reading.
+inline NSArray<NSString*>* citySafetyReport(const OriginalBuildingUpdateContext& c){
+    if(!c.labor||!c.buildingInputs)return nil;
+    const int health=std::clamp(c.labor->health,0,100);
+    int risk=0;
+    for(const auto& [slot,home]:*c.buildingInputs)
+        if(home.alive==1&&home.house&&home.residents>0)risk=std::max(risk,int(home.watchRisk));
+    NSString* grade=health>=80?@"很好":health>=65?@"良好":health>=35?@"一般":health>=20?@"较差":@"很差";
+    NSString* disease=health<40?@"有疫病风险":@"疫病风险低";
+    NSString* unrest=risk>70?@"居民不满加剧":risk>50?@"部分居民不满":@"居民情绪安定";
+    return @[@"城市的健康状况",[NSString stringWithFormat:@"%@  %d / 100\n%@\n\n动乱",grade,health,disease],unrest];
+}
 inline unsigned cityWaterBand(unsigned water){
     return water<5?0u:std::min(5u,1+water/20);
 }
@@ -19,9 +32,13 @@ inline bool cityHouseOverlay(NSInteger mode){
     return mode==kCitySuppliesOverlay||mode==kCityHouseWaterOverlay||cityColumnOverlay(mode);
 }
 inline CityBuildingFilter cityBuildingFilter(NSInteger mode){
+    if(mode==kCityHouseWaterOverlay)return CityBuildingFilter::Water;
+    if(mode==kCityMedicineOverlay)return CityBuildingFilter::Medicine;
+    if(mode==kCityHazardOverlay)return CityBuildingFilter::Hazard;
     if(mode==kCityAncestorOverlay)return CityBuildingFilter::Ancestors;
     if(mode==kCitySuppliesOverlay)return CityBuildingFilter::Supplies;
     if(mode==kCityAgricultureOverlay)return CityBuildingFilter::Agriculture;
+    if(mode==kCityIndustryOverlay)return CityBuildingFilter::Industry;
     if(mode==kCityWalkersOverlay||mode==kCityGroundwaterOverlay||cityColumnOverlay(mode))return CityBuildingFilter::None;
     return CityBuildingFilter::All;
 }
@@ -68,11 +85,11 @@ inline NSArray<NSString*>* cityPopulationLines(const OriginalBuildingUpdateConte
             effect=@"移民受到限制，原因是：";reason=@"缺乏住房";
         }else if(l.departures>0){
             effect=@"最近一次迁出";reason=[NSString stringWithFormat:@"%d 人",l.departures];
-        }else if(l.arrivals>0){
-            // Successful allocations, NOT a monthly count of completed moves.
-            effect=@"最近一次安排迁入";reason=[NSString stringWithFormat:@"%d 人",l.arrivals];
-        }else if(l.unplaced>0){
-            effect=@"最近一次未能安置";reason=[NSString stringWithFormat:@"%d 人",l.unplaced];
+        }else if(l.sentiment>=50){
+            // Population7+9834 is cleared at the month boundary (4AC70C).
+            // The last allocation pulse may instead report unplaced people.
+            effect=[NSString stringWithFormat:@"%d",l.yearArrivals];
+            reason=@"个新移民本月到达";
         }
     }
     return @[@"目前住宅还可容纳",count,@"人居住",trend,effect,reason];
@@ -135,6 +152,16 @@ inline std::vector<CityHouseSupplies> cityHouseSupplies(const OriginalBuildingUp
 // and colours against the same occupied plot at different service ages.
 inline void drawCityServiceColumn(NSPoint center,CGFloat step,const CityHouseSupplies& row,NSInteger mode,BOOL flipped){
     const auto bar=[&](CGFloat x,int value,int maximum,NSColor* color){
+        // An unused clinic or a new lot has no full-height dark meter.
+        if(mode==kCityHazardOverlay||mode==kCityMedicineOverlay){
+            if(value<=0)return;
+            const CGFloat h=std::max<CGFloat>(2,round(3*step*std::clamp(value,0,maximum)/maximum));
+            const CGFloat w=std::max<CGFloat>(4,round(step*.5));
+            NSRect r=NSMakeRect(round(x-w*.5),round(center.y-(flipped?h:0)),w,h);
+            [color setFill];NSRectFill(r);
+            [[NSColor colorWithWhite:0 alpha:.28] setFill];NSRectFill(NSMakeRect(NSMaxX(r)-2,r.origin.y,2,h));
+            return;
+        }
         const CGFloat width=std::max<CGFloat>(4,round(step*.44)),height=round(3*step);
         const CGFloat filled=round(height*std::clamp(value,0,maximum)/maximum);
         const auto box=[&](CGFloat h){return NSMakeRect(round(x-width*.5),round(center.y-(flipped?h:0)),width,h);};
@@ -176,8 +203,8 @@ inline void drawCityHouseWater(NSPoint center,CGFloat step,uint8_t water,BOOL fl
     [transform scaleXBy:step/13 yBy:(flipped?-step:step)/13];[transform concat];
     auto* vessel=[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(-7,-11,14,19) xRadius:5 yRadius:5];
     [vessel appendBezierPathWithRect:NSMakeRect(-3,7,6,5)];
-    [[NSColor colorWithWhite:.10 alpha:.90] setFill];[vessel fill];
-    [[NSColor colorWithWhite:.96 alpha:1] setStroke];vessel.lineWidth=1.5;[vessel stroke];
+    [[NSColor colorWithSRGBRed:.91 green:.86 blue:.67 alpha:1] setFill];[vessel fill];
+    [[NSColor colorWithSRGBRed:.33 green:.28 blue:.17 alpha:1] setStroke];vessel.lineWidth=1.5;[vessel stroke];
     [vessel addClip];
     if(water==1||water==2){
         [[NSColor colorWithSRGBRed:.10 green:.68 blue:1 alpha:1] setFill];
@@ -266,7 +293,8 @@ inline void drawCityMinistryWell(NSArray<NSImage*>* tiles) {
     const CGFloat centres[]={11,26,43,80,143,164};
     for(NSUInteger i=0;i<self.lines.count;++i){
         NSString* text=self.lines[i];if(!text.length)continue;
-        NSColor* ink=(i==1||i==5)?[NSColor colorWithSRGBRed:1 green:.84 blue:.34 alpha:1]:NSColor.whiteColor;
+        const bool monthly=[self.lines[5] isEqualToString:@"个新移民本月到达"];
+        NSColor* ink=(i==1||i==(monthly?4u:5u))?[NSColor colorWithSRGBRed:1 green:.84 blue:.34 alpha:1]:NSColor.whiteColor;
         NSDictionary* attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightLight],NSForegroundColorAttributeName:ink};
         const NSSize size=[text sizeWithAttributes:attrs];
         [text drawAtPoint:NSMakePoint(floor((160-size.width)/2),floor(224-centres[i]-size.height/2)) withAttributes:attrs];

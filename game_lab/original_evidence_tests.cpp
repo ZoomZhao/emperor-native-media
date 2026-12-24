@@ -16,7 +16,7 @@ std::vector<uint8_t> list(unsigned n){std::vector<uint8_t>d;word(d,1);word(d,n,4
 void record(std::vector<uint8_t>& d,unsigned type,const std::string& name="Figure",bool extension=false,
     const std::map<unsigned,uint32_t>& overrides={}){
     word(d,0xffff);word(d,0);word(d,name.size());d.insert(d.end(),name.begin(),name.end());
-    if(name!="Figure")word(d,2);word(d,7);
+    if(name!="Figure")word(d,name=="cFriendlyHero"?1:2);word(d,7);
     unsigned n=1;for(const auto& f:emperor::file_io::research::figure7_fields){
         unsigned v=n++;if(f.receiver_offset==18)v=type;if(f.receiver_offset==22)v=1;
         if(f.receiver_offset==65)v=0x1234;const auto override=overrides.find(f.receiver_offset);
@@ -174,6 +174,10 @@ int main(){try{
     check(u.unqualifiedClass=="cSalamanderFig");
     auto emissary=list(1);record(emissary,24,"cEmissaryDude");check(parse(emissary).complete);
     auto pheasant=list(1);record(pheasant,23,"cPheasantFig");check(parse(pheasant).complete);
+    auto hero=list(1);record(hero,79,"cFriendlyHero");
+    check(parse(hero).complete&&parse(hero).records.at(0).runtimeClass==OriginalFigureClass::FriendlyHero);
+    hero[12+std::string("cFriendlyHero").size()]=2;
+    check(parse(hero).reason=="own_version");
     bad=d;bad[0]=2;check(parse(bad).reason=="list_version");
     bad=list(8193);check(parse(bad).reason=="count_budget");
     check(evidenceFigurePrefix(d,1,0,1).reason=="bounds");

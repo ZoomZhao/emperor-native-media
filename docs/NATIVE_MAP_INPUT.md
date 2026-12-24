@@ -254,6 +254,14 @@ blue and gold tiles. The goods view shows the stock in each home and
 replaces unrelated buildings with grey footprints. Switch off the view
 to return to the normal city without changing any stock or terrain.
 
+Safety shows the city's health score, epidemic risk and household unrest.
+W shows wells and homes. H keeps homes and medical facilities visible.
+Z keeps inspection towers visible and marks building risk on the lots.
+Press the same key again to return to normal. Right-click a clinic,
+well, tower or school for staffing, the work switch and service details.
+A building can have a reachable street nearby while still lacking a road
+on its edge for dispatch.
+
 Sound Options retains separate music, voice, game effects and ambience
 settings for the running app. OK applies all four levels. Cancel discards
 the draft. The master gain and mute apply to every channel, including
@@ -609,17 +617,26 @@ entry. No test sets a victory flag in this route.
 
 ### Reproduce the real Xia IV to V handoff
 
+The goals panel shows annual merchandise production in loads (担).
+One load equals 100 internal units. A target of 400 therefore reads
+as 4, and 399 reads as 3.99. The progress bar and victory check still
+use full internal units. The saved trading-partner goal contains only
+its target. The panel reads the current count from the city's trade
+relations even before the first monthly update.
+
 Set `EMPEROR_GAMEDATA_ROOT` to the player's own data. The long
 `python3 -B scripts/app_map_surface.py xia-hemudu-playthrough-test` also runs
 the established Xia I–III paths in a temporary directory. For the separately
 validated leg, run the map-surface test binary with
 `--xia-hemudu-iv /absolute/path/to/disposable-copy.emworld` on the earned
-Xia IV opening (N33456) or its first-contact stage (N36720, before dispatch).
+Xia IV opening (currently N29376) or the pre-dispatch save at N36720.
 The test writes to new sibling paths without replacing old snapshots.
 
-The native headless replay dispatches and pays the Hemudu envoy, waits for
-the active treaty, builds the land station and orders jade and rice with
-normal player actions. The rice order is an alternative to growing wheat.
+After a January start the player pauses three hunting lodges, waits for
+the May event and saves before the October dispatch. The player pays the
+Hemudu envoy, waits for the agreement, opens the inherited warehouse to
+jade and carved jade, builds the station and orders jade and rice. The
+inherited mill also needs an explicit rice order.
 Physical cargo and imports must reconcile at every update. It then checks
 the natural yearly win, new Xia V terrain with empty stocks, and 100
 additional updates after a fresh-process reload. The AppKit companion
@@ -778,6 +795,23 @@ through the window. It reopens both saves and advances VI by 100 updates.
 An unfinished V save must fail this check. The separate
 `--xia-five-seeded-return PATH` control sets a temporary victory flag
 to test the transition in isolation.
+
+### Settle the final Xia mission
+
+The later 671-person route had 35 qualifying residents at N86496 and
+50 at N87312. Xia V ended with 2158 cash and peak annual silk production
+of 1400. Check the new 6000 treasury on entry to VI. At N97920 the city
+held 1339 residents and recorded 1700 annual weapons. Population reached
+1527 at N102816, then fell to 1417 at N104448. Both goals were satisfied
+at N107712 with 1586 residents and 3200 annual weapons. The treasury
+showed −344 at settlement.
+
+Run `sh game_lab/app/build.sh --campaign-window-test --xia-six-earned-complete PATH`
+on the earned, unsettled VI victory. The HUD and banner both offer
+“结算本关”. The test clicks the banner, checks “战役完成”, saves the
+settled state and reopens it. Clicking “返回主菜单” on the restored
+banner must show the title screen. This tests native controls. The
+original end screen still needs a paired comparison.
 
 ### Empire city identity and map selection
 
@@ -948,29 +982,28 @@ rounding, tax overlays or a tax-rate control in the sidebar.
 
 ### Religion: offering goods
 
-Select Religion and click its heading (manual pp. 79, 84–86). Pick a
-scenario-enabled hero with a staffed, connected sanctuary, a priced good,
-then a size. The native panel shows the quantity and balance before a
-separate confirmation. The available balance counts only goods eligible
-for the existing warehouse / trade depot withdrawal, not mill inventory.
-The city needs 100 residents and may offer to one hero per month. Labels
-come from the local Chinese commodity and hero tables (EmperorText lines
-5191–5202 for the latter); without verified names the action stays closed.
+Select Religion and click its heading (manual pp. 79, 84–86). Choose
+a scenario-enabled hero with a staffed, connected sanctuary. Then pick
+a good, select a size and click 举行祭祀. Closing the panel cancels the
+selection. The question mark opens help topic 107. The city needs 100
+residents and may make one offering per month. Hero and commodity names
+come from the local Chinese tables (EmperorText lines 5191–5202 for heroes).
 
-The heading route and monthly rule follow the manual. The confirmation
-step is a native guard, not a claim about the original click sequence.
-The existing 100/200/400 quantities and favor coefficients remain
-hypotheses. No favor gain, hero arrival or mission win is promised.
+The Xia III panel displays mill food and warehouse goods in loads.
+The native preview checks physical stock at eligible connected stores,
+including permitted trade depot bays, even on the first paused frame of
+a save. The debit repeats that check. One load is 100 units. Small,
+medium and large take two, four and eight loads in the observed cities.
+Quantities outside that population range and the favor gain remain
+hypotheses.
 
-Run the window harness with `--homage-world XIA_III_PRE_OFFER XIA_I_NO_GOODS`.
-The first checkpoint is the earned N=27438 city with 400 porcelain; the
-second has 254 residents and mill stock but no eligible offering at N=7344.
-The harness loads both via File, clicks the ministry, heading and modal
-controls, checks no-stock refusal, previews all three sizes, cancels,
-confirms 400 and reopens for the monthly refusal. Only the selected
-warehouse stock and hero's favor may change among the tested goods,
-treasury and deity values. Detached checks cover population 99/100, a
-disabled hero and an unstaffed sanctuary.
+Run the window harness with `--homage-world XIA_III_PORCELAIN XIA_III_MILL`.
+Both inputs are earned cities with an active shrine. The current route
+uses N=27540 with 400 porcelain and N=25032 with game meat and no
+porcelain. The harness checks mill selection, disabled oversize offers,
+cancellation, a 400-unit debit and the same-month guard. Separate
+copies check empty bays against a stale ledger, population 99/100,
+a disabled hero and an unstaffed sanctuary.
 
 ### Market food quality
 
@@ -1103,26 +1136,27 @@ See the [original desired-grade click sequence](MARKET_DESIRED_REFERENCE.md) for
 both have market 32, food shop 33, mill 31 and Goods1 policy 2. Only indices
 19 and 28 among 0–28 are zero in that policy; the other 27 are four. These
 are resource indices, not bay indices: food occupies bay 0 (479 or 707/800),
-ramie bay 2 (0/400). Preserve the zero byte. The right-click panel displays
-the separate framed floor/desired fields if the shop, bay, parent, ownership
-and policy mirrors agree. Those mirrors first exist after a normal simulation
-step. At N0 the panel withholds both values and never advances time to reveal
-them. A current quality of 40/100 is not the user's chosen grade.
+ramie bay 2 (0/400). Before the first update the loader has populated the
+figure links and the saved goods records. The editor checks these, the
+shop layout and the parent. It also checks both building-pass copies when
+present. Inspecting the market leaves the zero byte and city clock intact.
+The main panel groups occupied shops by commodity. The question mark opens
+the separate capacity, staffing and procurement details for each bay.
 
-For an unambiguous mode-0 common market with its single food shop, a locked
-minimum of 1 and a single working mill holding game meat and millet only,
-the native row offers desired grades 1 and 3. A saved grade 1 can return to 3
-if supply changes. Neither action enables stop/resume or changes the mode.
-Grades 4 and 5 were observed as options in the original UI, not as verified
-purchase settings. Modes 1 and 4 retain the separate native editor above.
+At the shared Xia III save, DATA1024 switched the ramie and food orders
+independently. Mode 1 prevents new trips. Resume sets 0. Native markets
+created with 4 also allow purchases. Changing the entertainment square
+updates the type 71 child independently. A common market can edit either
+bound within 1–3 before its first simulation update. Grades 4 and 5 in the
+original UI have no confirmed common-market pickup here.
 
 Use the AppKit harness with `--saved-market-bounds` and the original data
 root for both SAVs. On the 479-unit source, compare the N287 dispatch,
 N346/347 debit and N409/412 credits against the paired DATA1024 captures
 linked above. The native `--market-buying-world` case separately exercises
-modes 1 and 4.
+an initial mode 4, stopped mode 1 and resumed mode 0.
 
-With one live mill and no seasoning, dispatch counts distinct available
+With one stocked mill and no seasoning, dispatch counts distinct available
 basic foods with at least 100 units each (including split bays); arrival
 re-evaluates the live stock. Selection starts at the floor, without
 changing the original native preference among feasible higher offers.
@@ -1133,9 +1167,8 @@ No new support for seasoning or grand-market orders is implied.
 `HYPOTHESIS(common-market-food-cap)` interprets policy as an upper
 bound (manual p.62), not a lower one. With a single food available,
 a buyer with minimum 1 and desired 2 can still purchase grade 1.
-Changing either bound away from defaults requires exactly one live
-mill with no stocked seasoning. Returning to 1/3 remains available
-after adding a second mill or introducing seasoning.
+An empty extra mill does not affect the food order. Stocked seasoning
+prevents changing to non-default bounds. Restoring 1/3 remains available.
 
 Run `--market-buying-world PATH` on the earned N=20677 fixture above.
 The real market panel test selects a floor, saves to a disposable path,
