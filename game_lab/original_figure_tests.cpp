@@ -7755,6 +7755,25 @@ void authored(){
             need(priestArrival.state&&priestArrival.state->alive==1&&priestArrival.state->secondaryImage==0&&
                 !priestArrival.linkedWrites.count(1998)&&!priestArrival.linkedWrites.count(victim.slot),
                 "a priest first on the cell prevents an impact on a later pheasant");
+            // A herbalist (30) preceded a live pheasant in the full-year replay.
+            for(const auto& [type,category]:{std::pair{19,1},std::pair{25,0},std::pair{30,1},std::pair{56,2}}){
+                auto cell=cartCell;
+                cell.figures.at(1998).type=type;
+                cell.models[type].fill(0);cell.models[type][0]=category;
+                const auto blocked=originalFigureFirstUpdate(struck,shotRefs,&cell,0);
+                need(blocked.state&&blocked.state->alive==1&&blocked.state->secondaryImage==0&&
+                    blocked.state->projectileHits==struck.projectileHits&&!blocked.linkedWrites.count(1998)&&
+                    !blocked.linkedWrites.count(victim.slot)&&blocked.crtRandomCalls==cell.crtRandomCalls,
+                    "neutral first target stops Hunter collision by model category without consuming the shot or any RNG");
+                cell.figures.at(1998).action=4;
+                const auto behind=originalFigureFirstUpdate(struck,shotRefs,&cell,0);
+                need(behind.state&&behind.state->alive==2&&behind.linkedWrites.at(victim.slot).damage==3,
+                    "a dying civilian is skipped before the live pheasant");
+            }
+            auto animalCell=cartCell;
+            animalCell.figures.at(1998).type=75;animalCell.models[75].fill(0);
+            need(!originalFigureFirstUpdate(struck,shotRefs,&animalCell,0).state,
+                "an unhandled animal with a zero relation cannot take the civilian path");
             priestCell.models[35][0]=6;
             need(!originalFigureFirstUpdate(struck,shotRefs,&priestCell,0).state,
                 "an unexpected priest category is not assumed to be neutral");

@@ -4678,17 +4678,21 @@ inline bool originalBuildingStaffedHeroSanctuary(const OriginalBuildingUpdateCon
     });
 }
 
-//5A8170(0)->5A7580(1)->50FFE0 updates values BEFORE min/max/status.
+// 5A81D1 passes monthPart == 0 (4F89CE, C82EF0) to 5A7580.
+// At 5A75AC only the first part calls 50FFE0 before min/max/status.
 //Status2 uses853C18's difficulty row;515720 wraps then50FFC0 clamps.
 inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildingUpdateContext& c){
-    if(!c.religion||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.labor||!c.month||!c.statistics||!c.statistics->religionBonusEnabled)return OriginalBuildingUpdateBlocker::CityPhase;
+    if(!c.religion||!c.populationTotal||!c.buildingInputs||!c.buildings||!c.labor||!c.month||!c.monthPart||!c.statistics||!c.statistics->religionBonusEnabled)return OriginalBuildingUpdateBlocker::CityPhase;
+    const bool monthly=*c.monthPart==0;
     auto& r=*c.religion;if(!r.previousRating||!r.selected)return OriginalBuildingUpdateBlocker::CityPhase;
     int highest=-800,best=-1;constexpr int lower[]={-50,0,0,0};
     for(unsigned n=0;n<4;++n){auto& w=r.worship[n];if(!w.enabled)continue;w.minimum=150;w.maximum=lower[n];w.served=0;w.temple=false;int total=0,count=0;
         for(auto& e:w.entries){if(e.minimum>e.maximum)return OriginalBuildingUpdateBlocker::InvalidState;
-            if(e.status==2&&(c.labor->difficulty<0||c.labor->difficulty>4))return OriginalBuildingUpdateBlocker::MissingContext;
-            constexpr int activeDelta[]={-4,-5,-6,-7,-8};
-            e.value=std::clamp(originalBuildingAdd32(e.value,e.status==2?activeDelta[c.labor->difficulty]:-1),e.minimum,e.maximum);
+            if(monthly){
+                if(e.status==2&&(c.labor->difficulty<0||c.labor->difficulty>4))return OriginalBuildingUpdateBlocker::MissingContext;
+                constexpr int activeDelta[]={-4,-5,-6,-7,-8};
+                e.value=std::clamp(originalBuildingAdd32(e.value,e.status==2?activeDelta[c.labor->difficulty]:-1),e.minimum,e.maximum);
+            }
             w.minimum=std::min(w.minimum,e.value);w.maximum=std::max(w.maximum,e.value);
             if(e.type<0||e.type>=12)return OriginalBuildingUpdateBlocker::CityPhase;
             if(!r.scenarioEnabled[unsigned(e.type)])e.status=0;else{total=originalBuildingAdd32(total,e.value);++count;if(e.status!=2)e.status=1;}}
@@ -4698,7 +4702,8 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
         const uint16_t temple=n==0?214:n==1?216:n==2?218:219;
         for(const auto& e:*c.buildings)if((e.second.type==temple||(n==2&&e.second.type==217))&&(c.buildingInputs->at(e.first).alive==1||c.buildingInputs->at(e.first).alive==3))w.temple=true;
         const int rating=originalBuildingAdd32(originalBuildingAdd32(w.minimum/6,w.maximum/2),w.average/3);if(rating>highest){highest=rating;best=int(n);}}
-    if(r.worship[0].enabled){const auto& w=r.worship[0];const int rating=originalBuildingAdd32(originalBuildingAdd32(w.minimum/6,w.maximum/2),w.average/3);
+    // 5A8206 skips the ancestor threshold and summons between month starts.
+    if(monthly&&r.worship[0].enabled){const auto& w=r.worship[0];const int rating=originalBuildingAdd32(originalBuildingAdd32(w.minimum/6,w.maximum/2),w.average/3);
         const int limit=*c.populationTotal<100?-100:*c.populationTotal<400?-45:-40;
         // A group with no enabled entries has a fallback rating for the
         // religion summary. No ancestor is present to trigger a disaster.
@@ -4726,7 +4731,7 @@ inline OriginalBuildingUpdateBlocker originalBuildingReligionStep(OriginalBuildi
             for(auto& e:r.worship[0].entries)if(e.status==1)
                 e.value=std::clamp(0,e.minimum,e.maximum);
         }}
-    const bool summonMonth=*c.month==2||*c.month==5||*c.month==8||*c.month==11;
+    const bool summonMonth=monthly&&(*c.month==2||*c.month==5||*c.month==8||*c.month==11);
     // HYPOTHESIS(player-hero-residence): manual pp. 81, 85 and 87
     // describe one exalted hero visiting a served city until favor reaches
     // contented. Use the represented active bonus and status-2 decay on the

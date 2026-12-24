@@ -4904,32 +4904,27 @@ inline OriginalFigureFirstUpdate originalProjectileFirstUpdate(const OriginalFig
     if(f.cell>=51984)return out;
     if(arrived){ //5E34D0 has no soldier in this bounded cell;5E3400 first eligible candidate.
         std::set<size_t> seen;
+        const auto soldier=[](unsigned type){return (type>=58&&type<=62)||type==78;}; // 4E2560
         //The soldier query precedes the ordinary query even when an animal is
         //earlier in the cell list. Prove that whole query empty before impact.
         for(size_t slot=local.cellHeads[f.cell];slot;){const auto it=local.figures.find(slot);
             if(it==local.figures.end()||!seen.insert(slot).second)return out;
             const auto& other=it->second;
-            if(other.action!=4&&!other.hidden&&((other.type>=58&&other.type<=62)||other.type==78))return out;
+            if(other.action!=4&&!other.hidden&&soldier(other.type))return out;
             slot=other.next;}
         seen.clear();
         for(size_t slot=local.cellHeads[f.cell];slot;){const auto it=local.figures.find(slot);
             if(it==local.figures.end()||!seen.insert(slot).second)return out;
             const auto& other=it->second;
-            if(other.action!=4&&other.type!=0&&other.type!=1&&other.type!=2&&other.type!=4&&other.type!=5&&other.type!=9&&other.type!=52&&other.type!=54){
-                // 5E6326 checks the first selected figure. Relation(2,2)=0
-                // for any two Hunters, and a Hunter is not an animal; 5E6330
-                // skips impact and does not search farther, even for another Hunter.
-                if(other.type==40&&local.models.at(40)[0]==2)break;
-                // Types 11, 20 and 29 are non-animals (59A3B0); 84E578
-                // has zero for hunter category2 and categories0..2.
+            if(other.action!=4&&!soldier(other.type)&&other.type!=0&&other.type!=1&&other.type!=2&&other.type!=4&&other.type!=5&&other.type!=9&&other.type!=52&&other.type!=54){
+                // 5E6326 checks only the first ordinary target. 4E54D7 reads
+                // 84E578[shooter category][target category], zero for 2 vs
+                // 0..2. 5E633F still permits an animal hit. Hero formations
+                // use a separate gate at 4E5394.
                 const auto otherModel=local.models.find(other.type);
-                if((other.type==11||other.type==20||other.type==29)&&local.models.at(40)[0]==2&&otherModel!=local.models.end()&&
+                if(!originalFigureWildlifeType(other.type)&&other.type!=79&&
+                   local.models.at(40)[0]==2&&otherModel!=local.models.end()&&
                    otherModel->second[0]>=0&&otherModel->second[0]<=2)break;
-                // Farmer 26 and priest 35 both have category 1. The zero
-                // relation at 84E578[2][1] and the 59A3B0 animal check end
-                // the search even when a pheasant follows in the same cell.
-                if((other.type==26||other.type==35)&&local.models.at(40)[0]==2&&
-                   otherModel!=local.models.end()&&otherModel->second[0]==1)break;
                 if(other.type!=76||other.hidden||!originalFigureHunterImpact(local.figures.at(size_t(f.owner)),local.figures.at(slot),local))return out;
                 auto& prey=local.figures.at(slot);
                 if(!prey.attackerCount){prey.attackerCount=1;prey.attackers[0]=f.owner;}

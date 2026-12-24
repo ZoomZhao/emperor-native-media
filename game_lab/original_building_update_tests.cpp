@@ -907,10 +907,28 @@ void authored(){
     religionContext.statistics.emplace();religionContext.statistics->religionBonusEnabled=false;religionContext.religion.emplace();
     auto& religion=*religionContext.religion;religion.previousRating=73;religion.selected=3;religion.worship[1].enabled=true;religion.scenarioEnabled[3]=religion.scenarioEnabled[4]=1;
     religion.worship[1].entries={{{0,150,2,3,50},{0,150,1,4,20},{0,150,2,5,3}}};
+    // Phase 18 runs in all 16 parts. Only part zero advances favor.
+    religionContext.monthPart=0;
     auto worship=originalBuildingStateAfterUpdates(field(),religionContext,1);
     need(worship.state&&worship.context->religion->worship[1].entries[0].value==44&&worship.context->religion->worship[1].entries[1].value==19&&worship.context->religion->worship[1].entries[2].value==0,"religion difficulty decrement precedes aggregate and disabled status reset");
     need(worship.context->religion->worship[1].minimum==0&&worship.context->religion->worship[1].maximum==44&&worship.context->religion->worship[1].average==31,"religion min max includes disabled entry while average excludes it");
     need(worship.context->religion->previousRating==73&&worship.context->religion->selected==3,"ordinary religion mode preserves both process scratch inputs");
+    {
+        auto& c=*worship.context;
+        for(unsigned part=1;part<16;++part){
+            c.monthPart=part;
+            need(originalBuildingReligionStep(c)==OriginalBuildingUpdateBlocker::None&&
+                 c.religion->worship[1].entries[0].value==44&&c.religion->worship[1].entries[1].value==19,
+                 "religious favor must not decay again in the same month");
+        }
+        c.monthPart=0;
+        need(originalBuildingReligionStep(c)==OriginalBuildingUpdateBlocker::None&&
+             c.religion->worship[1].entries[0].value==38&&c.religion->worship[1].entries[1].value==18,
+             "active and ordinary deities decay once at the next month start");
+        c.monthPart.reset();
+        need(originalBuildingReligionStep(c)==OriginalBuildingUpdateBlocker::CityPhase,
+             "missing month part cannot authorize a monthly favor change");
+    }
     religionContext.labor->difficulty=-1;worship=originalBuildingStateAfterUpdates(field(),religionContext,1);
     need(!worship.state&&!worship.context&&worship.blocker==OriginalBuildingUpdateBlocker::MissingContext,"active deity needs explicit difficulty and refuses without prefix state");
     std::vector<uint8_t> religionBytes(57000);std::copy(festival.begin(),festival.end(),religionBytes.begin());
